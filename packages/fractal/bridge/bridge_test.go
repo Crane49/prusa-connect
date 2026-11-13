@@ -649,6 +649,33 @@ func TestAPrinterWithAUUIDHasANodeUnderItsIdentifier(t *testing.T) {
 	}
 }
 
+// TestOnlyAPrinterHasANode: the core holds devices that are no printers, such
+// as a camera. A node of the tree is a printer, so such a device gets none. A
+// listing and an event reach a device through the same place, and this test
+// goes through a listing.
+func TestOnlyAPrinterHasANode(t *testing.T) {
+	t.Parallel()
+
+	const (
+		machine = "0a29c74c-4984-4515-8267-d12b993a5373"
+		camera  = "7f1d2c3b-4a5e-4f60-8a9b-0c1d2e3f4a5b"
+	)
+
+	watching := printer(camera, telemetry())
+	watching.Kind = "camera"
+
+	fleet := newFleet(printer(machine, telemetry()), watching)
+	node := newNode()
+
+	if err := build(t, fleet, node, fixed(at())).Sync(t.Context()); err != nil {
+		t.Fatalf("read the devices: %v", err)
+	}
+
+	if got := node.nodes(); !reflect.DeepEqual(got, []string{machine}) {
+		t.Fatalf("the nodes are %v, want the one of the printer %s", got, machine)
+	}
+}
+
 // TestTwoPrintersHaveTwoNodes: each printer has a node of its own, so both
 // have a Printer1 with the instance id 1 and neither reports into the other.
 func TestTwoPrintersHaveTwoNodes(t *testing.T) {
@@ -853,5 +880,50 @@ func TestAPrinterWhoseNodeCannotStartIsLoggedOnce(t *testing.T) {
 
 	if want := []int{1, 1, 1, 2}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("after each listing the log has %v such lines, want %v", got, want)
+	}
+}
+
+// TestAPrinterWhoseNodeWasReplacedIsRegisteredAgain: the node of a printer can
+// stop while the printer stays connected, and the bridge is then handed a new
+// node at the next listing. Nothing is registered on a new node, so the bridge
+// registers every interface again and sends the whole state.
+func TestAPrinterWhoseNodeWasReplacedIsRegisteredAgain(t *testing.T) {
+	t.Parallel()
+
+	fleet := newFleet(printer(printerOne, telemetry()))
+	node := newNode()
+	made := build(t, fleet, node, fixed(at()))
+
+	if err := made.Sync(t.Context()); err != nil {
+		t.Fatalf("read the devices: %v", err)
+	}
+
+	made.Flush(t.Context())
+
+	first := node.seenOf("Printer1", instanceOne)
+
+	node.replace(printerOne)
+
+	if err := made.Sync(t.Context()); err != nil {
+		t.Fatalf("read the devices again: %v", err)
+	}
+
+	made.Flush(t.Context())
+
+	type outcome struct {
+		Instances int
+		Reports   int
+		Resent    bool
+	}
+
+	again := node.seenOf("Printer1", instanceOne)
+	got := outcome{Instances: len(node.instances), Reports: len(again)}
+
+	if got.Reports == 2 {
+		got.Resent = reflect.DeepEqual(again[1].props, first[0].props)
+	}
+
+	if want := (outcome{Instances: 7, Reports: 2, Resent: true}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the node was replaced: %+v, want %+v", got, want)
 	}
 }

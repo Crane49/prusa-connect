@@ -27,7 +27,7 @@ const reportBudget = 5 * time.Second
 
 // runners is the most goroutines parts.start starts. It is the size of
 // the error channel, so no goroutine blocks when it reports a failure.
-const runners = 7
+const runners = 8
 
 // ErrRelocated means the server above gave this node another Node Path. The
 // streams and records are named by the path, so the process stops and the
@@ -144,6 +144,7 @@ type parts struct {
 	// printers runs the node of each printer of this server.
 	printers *printerNodes
 	bridge   *bridge.Bridge
+	log      *slog.Logger
 	shadow   *bridge.ShadowView
 	stream   busapi.Opener
 
@@ -277,8 +278,9 @@ func build(
 	}
 
 	state.serve(binding, count)
-	below.serving(built.shadow, built.node, binding.Path)
+	// The guard is in place before the routes can send a call.
 	below.guarding(host.access, built.printers.Known)
+	below.serving(built.shadow, built.node, binding.Path)
 
 	return built, nil
 }
@@ -391,6 +393,7 @@ func assemble(
 		node:     node,
 		printers: printers,
 		bridge:   made,
+		log:      log,
 		shadow:   bridge.NewShadowView(store),
 		stream:   host.stream,
 		files:    part,
@@ -497,8 +500,8 @@ func run(ctx context.Context, built *parts, log *slog.Logger) error {
 	cancel()
 	group.Wait()
 
-	// The nodes of the printers stop first, while the node they joined still
-	// answers them.
+	// The parts have ended. The nodes of the printers stop next, then the node
+	// of this server and its transport.
 	built.printers.Close()
 
 	_ = built.node.Close()
@@ -522,6 +525,8 @@ func (p *parts) start(ctx context.Context, group *sync.WaitGroup, failed chan<- 
 		},
 	}
 
+	work["the printers of a server that listens"] = p.syncOnceListening
+
 	if p.publisher != nil {
 		work["the publisher"] = func(inner context.Context) error { return p.publisher.Run(inner, p.rescan) }
 		work["the content stores"] = p.stores.Run
@@ -541,6 +546,31 @@ func (p *parts) start(ctx context.Context, group *sync.WaitGroup, failed chan<- 
 			}
 		})
 	}
+}
+
+// syncOnceListening lists the printers once more when the node of this server
+// listens. The first listing of the bridge may run before that, when a server
+// with no accept block has no address for the nodes of its printers yet, and
+// the next one is a whole resync interval away.
+func (p *parts) syncOnceListening(ctx context.Context) error {
+	ticker := time.NewTicker(approvePoll)
+	defer ticker.Stop()
+
+	for p.binding.JoinAddress() == "" {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+	}
+
+	// The next resync lists them again, so one failed listing stops nothing.
+	if err := p.bridge.Sync(ctx); err != nil && ctx.Err() == nil {
+		p.log.WarnContext(ctx, "the printers could not be listed when this server began to listen",
+			"error", err.Error())
+	}
+
+	return nil
 }
 
 // watch passes every window of the host's event stream to the bridge. It

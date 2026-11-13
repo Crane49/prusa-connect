@@ -82,11 +82,16 @@ type Fleet interface {
 // the node of this server.
 type Nodes interface {
 	// Node returns the node of the printer with this identifier, and starts
-	// it when it does not run. The identifier is the Node ID of the node.
+	// it when it does not run. The identifier is the Node ID of the node. It
+	// returns the same value for as long as one node runs, and another value
+	// for a node it started anew, so the value must be comparable.
 	Node(ctx context.Context, device string) (Registrar, error)
 	// Leave stops the node of one printer. The servers above then mark that
 	// printer stale. It does nothing for a printer whose node does not run.
 	Leave(device string)
+	// Admitted reports whether the node of this server admits the node of
+	// this printer now. It is false once an operator revoked that node.
+	Admitted(device string) bool
 }
 
 // Registrar registers one interface instance with the Fractal node of one
@@ -383,6 +388,9 @@ func (b *Bridge) Sync(ctx context.Context) error {
 	return nil
 }
 
+// kindPrinter is the kind the core gives a printer.
+const kindPrinter = "printer"
+
 // usable reports whether a device identifier can be the Node ID of a
 // printer's node.
 func usable(id string) bool {
@@ -394,6 +402,12 @@ func usable(id string) bool {
 // instances on it and marks the device for the next flush. For one that is
 // away it stops the node. It skips a device whose identifier is not a Node ID.
 func (b *Bridge) observe(ctx context.Context, device deviceapi.Device) {
+	// The core holds devices that are no printers, such as a camera. A node of
+	// the tree is a printer.
+	if device.Kind != kindPrinter {
+		return
+	}
+
 	if !usable(device.ID) {
 		b.log.WarnContext(ctx, "a device is not shown to the network because its identifier "+
 			"is not a node id", "device", device.ID)
@@ -435,6 +449,13 @@ func (b *Bridge) observe(ctx context.Context, device deviceapi.Device) {
 		}
 
 		return
+	}
+
+	// A node that stopped by itself is started again as a new node, with
+	// nothing registered on it. The bridge then registers every interface
+	// again and sends the whole state.
+	if entry.node != nil && entry.node != node {
+		entry.leave()
 	}
 
 	entry.refused = ""

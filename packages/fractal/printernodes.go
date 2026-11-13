@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/url"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -27,6 +29,10 @@ const printersDir = "printers"
 // until an operator writes one.
 var ErrNoJoinToken = errors.New(
 	"this server checks join tokens and printers.join_credentials holds none for this printer")
+
+// ErrPrinterNodesClosed means Node was called after Close. This module stops
+// then, and a node started now would have nobody to stop it.
+var ErrPrinterNodesClosed = errors.New("the nodes of the printers are closed")
 
 // approvePoll is how often the module looks for the waiting join request of a
 // printer's node on a server that asks a person first.
@@ -55,6 +61,14 @@ type printerNodes struct {
 	// known has every printer the bridge asked a node for or gave one back
 	// for, so it also has a printer that is away.
 	known map[string]struct{}
+	// leaving has, for each printer whose node is being stopped, a channel
+	// that closes when it has stopped. A new node of that printer waits for
+	// it, because both use one folder and one Node ID.
+	leaving map[string]chan struct{}
+	// closing counts the nodes that are being stopped.
+	closing sync.WaitGroup
+	// closed is true after Close.
+	closed bool
 }
 
 // printerNode is the running node of one printer.
@@ -74,44 +88,131 @@ func newPrinterNodes(
 
 	return &printerNodes{
 		cfg: cfg, server: server, log: log, life: life, end: end,
-		running: make(map[string]*printerNode), known: make(map[string]struct{}),
+		running: make(map[string]*printerNode), known: hadNodes(ctx, cfg.DataDir, log),
+		leaving: make(map[string]chan struct{}),
 	}
 }
 
+// hadNodes returns the printers that had a node before this start, by the
+// folders of their nodes. The routes ask Known before the first listing of the
+// printers answered, and a printer they do not know gets no check of the
+// person.
+func hadNodes(ctx context.Context, dataDir string, log *slog.Logger) map[string]struct{} {
+	known := make(map[string]struct{})
+
+	// With no folder yet, no printer had a node.
+	entries, err := os.ReadDir(filepath.Join(dataDir, printersDir))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.WarnContext(ctx, "the folders of the printers' nodes could not be read, so a printer is "+
+			"known only once it is listed", "error", err.Error())
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() {
+			known[entry.Name()] = struct{}{}
+		}
+	}
+
+	return known
+}
+
 // Node returns the node of the printer with this identifier, and starts it
-// when it does not run. The identifier is the Node ID of the node.
+// when it does not run. The identifier is the Node ID of the node. While an
+// earlier node of that printer is still stopping, Node waits for it.
 func (p *printerNodes) Node(ctx context.Context, id string) (bridge.Registrar, error) {
+	for {
+		node, stopping, err := p.nodeOrWait(ctx, id)
+		if stopping == nil {
+			return node, err
+		}
+
+		select {
+		case <-stopping:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for the earlier node of printer %s to stop: %w", id, ctx.Err())
+		}
+	}
+}
+
+// nodeOrWait returns the node of one printer, or the channel that closes when
+// an earlier node of that printer has stopped.
+func (p *printerNodes) nodeOrWait(ctx context.Context, id string) (bridge.Registrar, <-chan struct{}, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.closed {
+		return nil, nil, ErrPrinterNodesClosed
+	}
+
+	p.known[id] = struct{}{}
+
+	if held, ok := p.running[id]; ok {
+		return registrar{node: held.node}, nil, nil
+	}
+
+	if stopping, ok := p.leaving[id]; ok {
+		return nil, stopping, nil
+	}
+
+	started, err := p.start(ctx, id)
+	if err != nil {
+		return nil, nil, fmt.Errorf("start the node of printer %s: %w", id, err)
+	}
+
+	p.running[id] = started
+
+	return registrar{node: started.node}, nil, nil
+}
+
+// Leave stops the node of one printer. The node of the server then finds the
+// connection lost, and the servers above mark the printer stale. Leave does
+// not wait for the node to stop, so the caller holds no lock that long.
+func (p *printerNodes) Leave(id string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	p.known[id] = struct{}{}
 
 	if held, ok := p.running[id]; ok {
-		return registrar{node: held.node}, nil
+		p.retire(id, held)
 	}
-
-	started, err := p.start(ctx, id)
-	if err != nil {
-		return nil, fmt.Errorf("start the node of printer %s: %w", id, err)
-	}
-
-	p.running[id] = started
-
-	return registrar{node: started.node}, nil
 }
 
-// Leave stops the node of one printer. The node of the server then finds the
-// connection lost, and the servers above mark the printer stale.
-func (p *printerNodes) Leave(id string) {
-	p.mu.Lock()
-	held, ok := p.running[id]
+// retire takes one node out of the running ones and stops it on another
+// goroutine. The caller holds p.mu.
+func (p *printerNodes) retire(id string, node *printerNode) {
 	delete(p.running, id)
-	p.known[id] = struct{}{}
-	p.mu.Unlock()
 
-	if ok {
-		held.close()
+	stopped := make(chan struct{})
+	p.leaving[id] = stopped
+
+	p.closing.Go(func() {
+		node.close()
+
+		p.mu.Lock()
+		delete(p.leaving, id)
+		p.mu.Unlock()
+
+		close(stopped)
+	})
+}
+
+// giveUp stops a node whose part stopped by itself. A goroutine of that node
+// calls it, and stopping a node waits for those goroutines, which is why
+// retire stops it on another one.
+func (p *printerNodes) giveUp(id string, stopped *printerNode) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.running[id] == stopped {
+		p.retire(id, stopped)
 	}
+}
+
+// Admitted reports whether the node of this server admits the node of this
+// printer now.
+func (p *printerNodes) Admitted(id string) bool {
+	return p.server.Admitted(fractal.NodeID(id))
 }
 
 // Known reports whether id names a printer of this server, whether or not its
@@ -126,11 +227,12 @@ func (p *printerNodes) Known(id string) bool {
 	return known
 }
 
-// Close stops every node.
+// Close stops every node and waits for each. No node starts after it.
 func (p *printerNodes) Close() {
 	p.end()
 
 	p.mu.Lock()
+	p.closed = true
 	held := p.running
 	p.running = make(map[string]*printerNode)
 	p.mu.Unlock()
@@ -138,6 +240,8 @@ func (p *printerNodes) Close() {
 	for _, one := range held {
 		one.close()
 	}
+
+	p.closing.Wait()
 }
 
 // start builds the transport and the node of one printer and runs both.
@@ -173,17 +277,33 @@ func (p *printerNodes) start(ctx context.Context, id string) (*printerNode, erro
 	running, stop := context.WithCancel(p.life)
 	started := &printerNode{binding: binding, node: node, stop: stop}
 
-	for name, runner := range map[string]func(context.Context) error{
-		"the transport": binding.Run,
-		"the node":      node.Start,
-	} {
-		started.done.Go(func() {
-			if runErr := runner(running); runErr != nil && running.Err() == nil {
-				p.log.ErrorContext(running, "a part of a printer's node stopped",
-					"printer", id, "part", name, "error", runErr.Error())
-			}
-		})
+	// A node with one part gone reports nothing. So when a part ends and
+	// nobody stopped the node, the node is given up, and the next call for
+	// this printer starts a new one.
+	gone := func(part string, err error) {
+		reason := "it returned"
+		if err != nil {
+			reason = err.Error()
+		}
+
+		p.log.ErrorContext(running, "a part of a printer's node stopped, so the node starts again",
+			"printer", id, "part", part, "error", reason)
+		p.giveUp(id, started)
 	}
+
+	// The transport runs until it is stopped, so any return of it counts.
+	started.done.Go(func() {
+		if err := binding.Run(running); running.Err() == nil {
+			gone("the transport", err)
+		}
+	})
+
+	// Start returns once the node runs, so only its error counts.
+	started.done.Go(func() {
+		if err := node.Start(running); err != nil && running.Err() == nil {
+			gone("the node", err)
+		}
+	})
 
 	if p.cfg.Accept != nil && p.cfg.Accept.AskFirst {
 		started.done.Go(func() { p.approve(running, id, binding) })
@@ -254,9 +374,13 @@ func (c Config) printerBinding(id, listening string) (natsbind.Config, error) {
 	}
 
 	cfg := natsbind.Config{
-		NodeID:           fractal.NodeID(id),
-		DataDir:          filepath.Join(c.DataDir, printersDir, id),
-		ParentAddr:       parent,
+		NodeID:     fractal.NodeID(id),
+		DataDir:    filepath.Join(c.DataDir, printersDir, id),
+		ParentAddr: parent,
+		// The node runs in the process of the node it joins, so it gains
+		// nothing by starting before that node answers. And the address it
+		// saved may be dead after a restart of this server.
+		SameProcess:      true,
 		StreamMaxBytes:   c.StreamMaxBytes,
 		MaxPayload:       c.MaxPayload,
 		LivenessMultiple: c.LivenessMultiple,

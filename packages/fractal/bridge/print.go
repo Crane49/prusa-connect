@@ -141,6 +141,11 @@ func (b *Bridge) startFetch(job fetchJob) {
 	}()
 }
 
+// ErrNodeRevoked means the node of this server revoked the admission of the
+// node of the printer. That node reads the file where this server holds it,
+// and a revoked node reads no object in place.
+var ErrNodeRevoked = errors.New("this server revoked the node of the printer, so it reads no file of the network")
+
 func (b *Bridge) fetchAndPrint(ctx context.Context, job fetchJob) {
 	storage, source, release, err := b.files.Obtain(ctx, job.url)
 	if err != nil {
@@ -169,6 +174,11 @@ func (b *Bridge) fetchAndPrint(ctx context.Context, job fetchJob) {
 // print sends the file to the first free path on the printer. A path taken
 // by another file is never printed, because nothing checked that file.
 func (b *Bridge) print(ctx context.Context, job fetchJob, storage, source string) (deviceapi.Started, error) {
+	// The fetch may have taken long, so this is asked only now.
+	if !b.nodes.Admitted(job.device) {
+		return deviceapi.Started{}, ErrNodeRevoked
+	}
+
 	params := deviceapi.PrintParams{Principal: job.principal, ID: job.device, Storage: storage, Source: source}
 	paths := b.files.PrinterPaths(ctx, job.url, storage, source)
 

@@ -339,11 +339,18 @@ func TestPrintFileEnds(t *testing.T) {
 		files    *fakeFiles
 		deadline time.Duration
 		refused  error
+		revoked  bool
 		outcome  string
 		reason   string
 		prints   int
 		released int
 	}{
+		// A node reads no object in place once the node it joined revoked
+		// its admission.
+		"a revoked node": {
+			files: &fakeFiles{reachable: true, storage: "library", source: "prints/cube.bgcode"}, revoked: true,
+			outcome: bridge.OutcomeFailed, reason: bridge.ErrNodeRevoked.Error(), released: 1,
+		},
 		"not available": {
 			files: &fakeFiles{reachable: true, failure: notAvailable}, outcome: bridge.OutcomeNotFound,
 			reason: notAvailable.Error(),
@@ -378,6 +385,7 @@ func TestPrintFileEnds(t *testing.T) {
 
 			fleet, node, made, logged := printingBridge(t, tc.files, "READY", tc.deadline)
 			fleet.printRefuse = tc.refused
+			node.revoke(tc.revoked)
 
 			_, err := node.owner(t, "Printer1", instanceOne).Invoke(t.Context(), fractalnode.Call{
 				Method: "PrintFile", Params: raws(strconv.Quote(cubeURL())), Caller: "hq",
