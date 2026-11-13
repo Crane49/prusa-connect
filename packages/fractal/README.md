@@ -303,11 +303,12 @@ connections open. The defaults are `127.0.0.1:4222` and `127.0.0.1:5222`, which
 only programs on the same machine can reach. Write addresses such as
 `0.0.0.0:4222` and `0.0.0.0:7422`, so servers on the network can connect.
 
-A server with no `accept:` block opens neither NATS port. Nothing outside the module
-connects to it: it sends its request to join to the server above, and it keeps
-that connection open from its own side. It binds one port on `127.0.0.1`, which
-the operating system picks and only this module uses. So you can run two such
-servers on one machine, and neither takes a port you need.
+A server with no `accept:` block opens both NATS ports on `127.0.0.1`, on
+numbers the operating system picks. The nodes of its own printers join it
+there, and no other machine can reach them. A program on the same machine can,
+so write an `accept:` block with `verification: jwt` on a machine you share
+with programs you do not trust. Two such servers run on one machine, and
+neither takes a port you need.
 
 A server with a `files:` block also opens the port `files`, whether or not it
 accepts others (see [Installation](#installation)).

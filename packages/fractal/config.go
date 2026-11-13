@@ -508,14 +508,26 @@ func missingField(key string, cause error) error {
 		With(fault.StringParam(paramField, key)).Wrap(cause)
 }
 
+// ownPrintersJoinsPerSecond is the join rate of a server with no accept
+// block. The rate limit holds back strangers on the network, and such a server
+// listens on the loopback address alone. The nodes of its own printers all
+// join when it starts, and the default rate would make a hundred of them take
+// half a minute.
+const ownPrintersJoinsPerSecond = 1000
+
 // Binding converts the settings into the configuration of the transport. It
 // leaves an empty setting at zero, and the transport applies its own default.
 // The one default it sets is the verification mode "tofu".
 func (c Config) Binding() (natsbind.Config, error) {
 	cfg := natsbind.Config{
-		NodeID:          fractal.NodeID(c.NodeID),
-		DataDir:         c.DataDir,
-		AcceptsChildren: c.Accept != nil,
+		NodeID:  fractal.NodeID(c.NodeID),
+		DataDir: c.DataDir,
+		// Every server accepts nodes below it, because the nodes of its own
+		// printers join it. With no accept block it accepts them on this
+		// machine alone.
+		AcceptsChildren: true,
+		LocalOnly:       c.Accept == nil,
+		Verification:    natsbind.ModeTOFU,
 		StreamMaxBytes:  c.StreamMaxBytes,
 		MaxPayload:      c.MaxPayload,
 	}
@@ -527,6 +539,10 @@ func (c Config) Binding() (natsbind.Config, error) {
 	if c.Join != nil {
 		cfg.ParentAddr = c.Join.Address
 		cfg.JoinCredential = fractal.JoinCredential(c.Join.Credential)
+	}
+
+	if c.Accept == nil {
+		cfg.JoinsPerSecond = ownPrintersJoinsPerSecond
 	}
 
 	if c.Accept != nil {

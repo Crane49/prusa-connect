@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/prusa3d/fractal-link/bridge"
 	"github.com/prusa3d/fractal-link/internal/testport"
 
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
@@ -48,7 +50,7 @@ func TestAPrinterNodeJoinsTheServer(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	nodes := newPrinterNodes(ctx, cfg, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
 	t.Cleanup(nodes.Close)
 
 	node, err := nodes.Node(ctx, printer)
@@ -111,7 +113,7 @@ func TestAPrinterThatIsAwayIsStale(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	nodes := newPrinterNodes(ctx, cfg, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
 	t.Cleanup(nodes.Close)
 
 	key := shadow.Key{Node: "hq/" + printer, Interface: "Printer1", Instance: "1"}
@@ -134,4 +136,57 @@ func TestAPrinterThatIsAwayIsStale(t *testing.T) {
 
 		awaitStatus(t, hq, key, shadow.StatusStale)
 	}
+}
+
+// TestAServerWithNoAcceptBlockTakesItsPrinters: a server whose settings let no
+// other server join it still takes the nodes of its own printers. It listens
+// for them on the loopback address, on ports the system chooses.
+func TestAServerWithNoAcceptBlockTakesItsPrinters(t *testing.T) {
+	if testing.Short() {
+		t.Skip("this test starts two NATS servers and joins one to the other")
+	}
+
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	record := fmt.Sprintf(`{
+		"node_id": "hq",
+		"data_dir": %q,
+		"dedup_window": "1m",
+		"heartbeat_interval": "100ms",
+		"max_heartbeat_interval": "200ms",
+		"poll_interval": "50ms",
+		"shadow": {"patterns": ["*"]}
+	}`, t.TempDir())
+	hq := started(ctx, t, record, noMachines{})
+
+	cfg, err := ParseConfig([]byte(record))
+	if err != nil {
+		t.Fatalf("read the settings: %v", err)
+	}
+
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	t.Cleanup(nodes.Close)
+
+	deadline := time.Now().Add(crossWait)
+
+	var node bridge.Registrar
+	for node == nil {
+		// The server has no address for its printers before it listens.
+		if node, err = nodes.Node(ctx, printer); err != nil && time.Now().After(deadline) {
+			t.Fatalf("start the node of the printer: %v", err)
+		}
+
+		time.Sleep(crossPoll)
+	}
+
+	if _, err = node.Register(fractalnode.Instance{
+		Owner: ready{}, Name: "Printer1", Instance: "1",
+	}); err != nil {
+		t.Fatalf("register the printer on its node: %v", err)
+	}
+
+	awaitStatus(t, hq, shadow.Key{Node: "hq/" + printer, Interface: "Printer1", Instance: "1"}, shadow.StatusOK)
 }

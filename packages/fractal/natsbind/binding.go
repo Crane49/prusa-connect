@@ -562,10 +562,12 @@ const savedPathJoinWait = 5 * time.Second
 
 // joinBeforeStart joins the node above and returns what keeps the credentials
 // current after Start. A node with a saved Node Path that gets no answer
-// within savedPathJoinWait starts anyway and joins again at once.
+// within savedPathJoinWait starts anyway and joins again at once. A node
+// with Config.SameProcess waits for the answer however long it takes,
+// because the leafnode address it saved may be dead.
 func (b *Binding) joinBeforeStart(ctx context.Context) (func(context.Context) error, error) {
 	joinCtx := ctx
-	if b.Path() != "" {
+	if b.Path() != "" && !b.cfg.SameProcess {
 		var cancel context.CancelFunc
 		joinCtx, cancel = context.WithTimeout(ctx, savedPathJoinWait)
 		defer cancel()

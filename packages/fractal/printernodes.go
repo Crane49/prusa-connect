@@ -21,9 +21,9 @@ import (
 // folder for each printer's node.
 const printersDir = "printers"
 
-// ErrNoWayToTheServer means the settings name no address a printer's node can
-// join the node of this server at.
-var ErrNoWayToTheServer = errors.New("the settings have no accept block, so a printer's node has nowhere to join")
+// ErrNoWayToTheServer means the node of this server has not started to
+// listen, so a printer's node has no address to join it at yet.
+var ErrNoWayToTheServer = errors.New("this server does not listen for the nodes of its printers yet")
 
 // printerNodes runs the Fractal node of each printer of this server. A printer
 // does not speak Fractal, so this process speaks it for the printer: one full
@@ -31,7 +31,10 @@ var ErrNoWayToTheServer = errors.New("the settings have no accept block, so a pr
 // the node of the server.
 type printerNodes struct {
 	cfg Config
-	log *slog.Logger
+	// server is the transport of the node of this server, which the nodes of
+	// the printers join.
+	server *natsbind.Binding
+	log    *slog.Logger
 	// life ends when Close runs, and with it every node of a printer.
 	life context.Context //nolint:containedctx // the lifetime of the nodes, not of one request.
 	end  context.CancelFunc
@@ -50,10 +53,14 @@ type printerNode struct {
 
 // newPrinterNodes returns a printerNodes with no node running. The nodes it
 // starts later end when ctx ends or Close runs.
-func newPrinterNodes(ctx context.Context, cfg Config, log *slog.Logger) *printerNodes {
+func newPrinterNodes(
+	ctx context.Context, cfg Config, server *natsbind.Binding, log *slog.Logger,
+) *printerNodes {
 	life, end := context.WithCancel(ctx)
 
-	return &printerNodes{cfg: cfg, log: log, life: life, end: end, running: make(map[string]*printerNode)}
+	return &printerNodes{
+		cfg: cfg, server: server, log: log, life: life, end: end, running: make(map[string]*printerNode),
+	}
 }
 
 // Node returns the node of the printer with this identifier, and starts it
@@ -105,7 +112,7 @@ func (p *printerNodes) Close() {
 
 // start builds the transport and the node of one printer and runs both.
 func (p *printerNodes) start(ctx context.Context, id string) (*printerNode, error) {
-	bindingCfg, err := p.cfg.printerBinding(id)
+	bindingCfg, err := p.cfg.printerBinding(id, p.server.JoinAddress())
 	if err != nil {
 		return nil, err
 	}
@@ -162,9 +169,10 @@ func (n *printerNode) close() {
 
 // printerBinding returns the configuration of the transport of one printer's
 // node. The node accepts nobody below it, keeps its data in its own folder,
-// and joins the node of this server at the address this server advertises.
-func (c Config) printerBinding(id string) (natsbind.Config, error) {
-	parent, err := c.ownJoinAddress()
+// and joins the node of this server. listening is the address the client
+// listener of this server got, and empty before it listens.
+func (c Config) printerBinding(id, listening string) (natsbind.Config, error) {
+	parent, err := c.ownJoinAddress(listening)
 	if err != nil {
 		return natsbind.Config{}, err
 	}
@@ -183,21 +191,26 @@ func (c Config) printerBinding(id string) (natsbind.Config, error) {
 	}
 
 	// The node checks the certificate of this server as any node below does.
-	// It serves nobody, so it needs no certificate of its own.
-	if c.TLS != nil && c.TLS.CertFile != "" {
+	// It serves nobody, so it needs no certificate of its own. A server with
+	// no accept block serves no TLS to its printers, so the node asks for none.
+	if c.Accept != nil && c.TLS != nil && c.TLS.CertFile != "" {
 		cfg.TLS = &natsbind.TLSMaterial{CAFiles: c.TLS.CAFiles}
 	}
 
 	return cfg, nil
 }
 
-// ownJoinAddress returns the address a node below reaches the join endpoint of
-// this server at: the host this server advertises and the port of its client
-// listener. The certificate of this server names the advertised host, so a
-// printer's node dials that host and not the loopback address.
-func (c Config) ownJoinAddress() (string, error) {
+// ownJoinAddress returns the address a printer's node sends its join request
+// to. With an accept block it is the advertised host, which the certificate
+// names, and the port of the client listener. With none it is listening, the
+// loopback address the server got.
+func (c Config) ownJoinAddress(listening string) (string, error) {
 	if c.Accept == nil {
-		return "", ErrNoWayToTheServer
+		if listening == "" {
+			return "", ErrNoWayToTheServer
+		}
+
+		return listening, nil
 	}
 
 	advertised, err := url.Parse(c.Accept.Advertise)
