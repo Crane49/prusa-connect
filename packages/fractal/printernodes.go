@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/prusa3d/fractal-link/bridge"
 	"github.com/prusa3d/fractal-link/natsbind"
@@ -20,6 +21,16 @@ import (
 // printersDir is the folder of the module's data directory that holds one
 // folder for each printer's node.
 const printersDir = "printers"
+
+// ErrNoJoinToken means this server checks a token for every node that joins
+// it, and the settings hold none for this printer. The printer has no node
+// until an operator writes one.
+var ErrNoJoinToken = errors.New(
+	"this server checks join tokens and printers.join_credentials holds none for this printer")
+
+// approvePoll is how often the module looks for the waiting join request of a
+// printer's node on a server that asks a person first.
+const approvePoll = 250 * time.Millisecond
 
 // ErrNoWayToTheServer means the node of this server has not started to
 // listen, so a printer's node has no address to join it at yet.
@@ -174,7 +185,53 @@ func (p *printerNodes) start(ctx context.Context, id string) (*printerNode, erro
 		})
 	}
 
+	if p.cfg.Accept != nil && p.cfg.Accept.AskFirst {
+		started.done.Go(func() { p.approve(running, id, binding) })
+	}
+
 	return started, nil
+}
+
+// approve approves the waiting join request of one printer's node, on a
+// server that asks a person before it admits a node it has not seen. A person
+// admitted the printer to this server already. The request is known by the key
+// of that node, so another node that asks under its Node ID keeps waiting.
+func (p *printerNodes) approve(ctx context.Context, id string, node *natsbind.Binding) {
+	ticker := time.NewTicker(approvePoll)
+	defer ticker.Stop()
+
+	said := ""
+
+	for node.Path() == "" {
+		for _, waiting := range p.server.Status().Nodes {
+			if string(waiting.ID) != id || waiting.Admission != natsbind.AdmissionPending ||
+				waiting.Identity != node.Identity() {
+				continue
+			}
+
+			if err := p.server.Approve(ctx, waiting.ID); err != nil {
+				// The request is tried again at every poll, so the log says each
+				// error once.
+				if said != err.Error() {
+					said = err.Error()
+					p.log.WarnContext(ctx, "the node of a printer of this server could not be approved",
+						"printer", id, "error", said)
+				}
+
+				continue
+			}
+
+			p.log.InfoContext(ctx, "this server approved the node of its own printer", "printer", id)
+
+			return
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // close stops the goroutines of the node, then the node, then its transport.
@@ -207,6 +264,18 @@ func (c Config) printerBinding(id, listening string) (natsbind.Config, error) {
 
 	if err = c.durations(&cfg); err != nil {
 		return natsbind.Config{}, err
+	}
+
+	// A server that checks tokens checks one for the node of its own printer
+	// too, because one verification mode holds for every node that joins a
+	// server. The server issues none itself.
+	if c.Accept != nil && natsbind.Mode(c.Accept.Verification) == natsbind.ModeJWT {
+		token := c.Printers.token(id)
+		if token == "" {
+			return natsbind.Config{}, fmt.Errorf("%w: %s", ErrNoJoinToken, id)
+		}
+
+		cfg.JoinCredential = fractal.JoinCredential(token)
 	}
 
 	// The node checks the certificate of this server as any node below does.

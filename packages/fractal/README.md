@@ -236,6 +236,7 @@ fails when a row differs from `module.yaml`.
 | `identity` | secret | none | The private key of this server, as NKEY seed text. By default the module creates one in `data_dir`. |
 | `join` | object | none | The server above this one. A server at the top of the network does not set it. |
 | `accept` | object | none | Lets other servers and printers join this server. A server that accepts nobody does not set it. |
+| `printers` | object | none | Settings for the nodes of this server's own printers. Only a server that checks join tokens needs it. |
 | `tls` | object | none | The TLS certificate of this server and the authorities it trusts. Without it, nothing is encrypted. |
 | `files` | object | none | Turns on file sharing in the Fractal network. Its base_url is the files address that every grant carries. |
 | `shadow` | object | `{}` | Selects which state of the servers and printers below is copied to this server. The default copies nothing. |
@@ -261,7 +262,7 @@ out, the node writes a new seed into the data directory at the first start and
 reads it from there afterwards. The smallest `liveness_multiple` is 2, and the
 interval it counts is `max_heartbeat_interval`.
 
-### Settings inside `join`, `accept`, `tls`, `files` and `shadow`
+### Settings inside `join`, `accept`, `printers`, `tls`, `files` and `shadow`
 
 | Key | What it is |
 | --- | --- |
@@ -277,6 +278,7 @@ interval it counts is `max_heartbeat_interval`.
 | `accept.pending_expires` | How long a server that waits for approval stays in the list. Leave it out to use 24h. |
 | `accept.max_joins_in_flight` | The most requests to join this server checks at the same time. Leave it out to use 8. |
 | `accept.joins_per_second` | The most requests to join this server accepts per second. Leave it out to use 4. |
+| `printers.join_credentials` | The join token of each printer of this server, by the identifier of the printer. It is read under `jwt` alone. |
 | `tls.cert_file`, `tls.key_file` | The certificate this node presents and its private key. |
 | `tls.ca_files` | The certificate authorities this node uses to check the server above. |
 | `files.base_url` | The https address where the servers below fetch files from this server. Required under `files:`. |
@@ -300,6 +302,26 @@ token in `join.credential`. This server fetches the public keys from
 `accept.jwks_url` and checks the signature, the expiry time and the Node ID the
 token names. Write `accept.jwks_url` as well, or the module refuses the
 settings at the start.
+
+The printers of this server are nodes under it, so under `jwt` each of them
+needs a token too. This server signs none. Ask the authority that signs the
+tokens of your network for one per printer. Its `nodeId` is the identifier of
+the printer and its `parentPath` is the path of this server. Write them down:
+
+```json
+"printers": {
+  "join_credentials": {
+    "5f0c7a2e-6b1d-4c3a-9e8f-2a4b6c8d0e1f": "eyJhbGciOiJSUzI1NiIs..."
+  }
+}
+```
+
+A printer with no token is not shown to the network, and the log names it.
+Keep the token in the settings: the node of the printer sends it at every
+start, and a printer whose token you removed has no node after the next one.
+
+With `accept.ask_first` the nodes of this server's own printers do not wait
+for a person. You admitted each printer to this server already.
 
 A server with a `files` block needs two grants. The operator approves the
 port `files` with `approve_listen` and the data directory with `approve`.

@@ -91,6 +91,9 @@ options:
   - key: accept
     type: object
     summary: Lets other servers and printers join this server. A server that accepts nobody does not set it.
+  - key: printers
+    type: object
+    summary: Settings for the nodes of this server's own printers. Only a server that checks join tokens needs it.
   - key: tls
     type: object
     summary: The TLS certificate of this server and the authorities it trusts. Without it, nothing is encrypted.
