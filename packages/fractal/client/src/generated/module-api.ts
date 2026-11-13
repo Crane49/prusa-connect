@@ -97,7 +97,7 @@ export interface paths {
         };
         /**
          * List the servers and printers below this one
-         * @description Answers one page of the nodes the copy of the state below holds interfaces for, with the place of each in the tree and whether the values it reported are current. It reads the copy in memory and sends nothing over the network. A page names the cursor of the page that follows as next. The host takes view_resource on this link before it forwards the request.
+         * @description Answers one page of the nodes the copy of the state below holds interfaces for, with the place of each in the tree and whether the values it reported are current. A server on the way to such a node is listed too, with no interface when it reports none of its own, and as connected while a node under it is. It reads the copy in memory and sends nothing over the network. A page names the cursor of the page that follows as next. The host takes view_resource on this link before it forwards the request.
          */
         get: operations["list-fractal-nodes"];
         put?: never;
@@ -182,7 +182,7 @@ export interface components {
             node: string;
             /** @description The interface name, such as Printer1. */
             interface: string;
-            /** @description Which instance of that interface, which is the identifier the owning server gave the printer. */
+            /** @description Which instance of that interface. On the node of a printer it is 1, or the number of a print head or a slot. */
             instance: string;
             /**
              * @description EMPTY before the first report, OK while the values are the ones the node last reported, and STALE when they may be out of date.
@@ -460,7 +460,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The node's place in the tree, such as hq/brno/workshop. It carries slashes. */
+                /** @description The node's place in the tree, such as hq/brno/workshop. A printer is a node under its server, named by the identifier that server gave it. It carries slashes. */
                 path: string;
             };
             cookie?: never;
@@ -484,11 +484,11 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The node's place in the tree, such as hq/brno/workshop. It carries slashes. */
+                /** @description The node's place in the tree, such as hq/brno/workshop. A printer is a node under its server, named by the identifier that server gave it. It carries slashes. */
                 path: string;
                 /** @description The interface name, such as PrintJob1. */
                 interface: string;
-                /** @description Which instance of that interface, which is the identifier the owning server gave the printer. */
+                /** @description Which instance of that interface. On the node of a printer it is 1, or the number of a print head or a slot. */
                 instance: string;
                 /** @description The method name, such as pause. */
                 method: string;

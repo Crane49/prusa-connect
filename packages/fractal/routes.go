@@ -169,7 +169,7 @@ func (t *tree) listNodes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	held := after(view.Nodes(), r.URL.Query().Get("after"), func(one bridge.ShadowNode) string {
+	held := after(view.Nodes(t.ownPath()), r.URL.Query().Get("after"), func(one bridge.ShadowNode) string {
 		return string(one.Path)
 	})
 

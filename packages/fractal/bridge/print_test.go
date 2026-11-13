@@ -112,7 +112,7 @@ func printingBridge(
 	logged := &logLines{}
 
 	made, err := bridge.New(bridge.Config{
-		Fleet: fleet, Node: node, Mapping: mapping(t),
+		Fleet: fleet, Nodes: node, Mapping: mapping(t),
 		Principal: func() string { return "node:hq" },
 		Files:     files, StartDeadline: deadline, MaxHold: deadline,
 		Logger: slog.New(slog.NewJSONHandler(logged, nil)),
@@ -266,7 +266,7 @@ func TestPrintFileRefuses(t *testing.T) {
 
 			fleet, node, _, _ := printingBridge(t, files, tc.state, 0)
 
-			_, err := node.owner(t, tc.iface, fractal.InstanceID(printerOne)).Invoke(t.Context(), fractalnode.Call{
+			_, err := node.owner(t, tc.iface, instanceOne).Invoke(t.Context(), fractalnode.Call{
 				Method: tc.method, Params: raws(strconv.Quote(tc.url)), Caller: "hq",
 			})
 
@@ -288,7 +288,7 @@ func TestPrintFilePrints(t *testing.T) {
 	files := &fakeFiles{reachable: true, storage: "library", source: "prints/cube.bgcode"}
 	fleet, node, made, _ := printingBridge(t, files, "READY", 0)
 
-	_, err := node.owner(t, "Printer1", fractal.InstanceID(printerOne)).Invoke(t.Context(), fractalnode.Call{
+	_, err := node.owner(t, "Printer1", instanceOne).Invoke(t.Context(), fractalnode.Call{
 		Method: "PrintFile", Params: raws(strconv.Quote(cubeURL())), Caller: "hq",
 	})
 	if err != nil {
@@ -379,7 +379,7 @@ func TestPrintFileEnds(t *testing.T) {
 			fleet, node, made, logged := printingBridge(t, tc.files, "READY", tc.deadline)
 			fleet.printRefuse = tc.refused
 
-			_, err := node.owner(t, "Printer1", fractal.InstanceID(printerOne)).Invoke(t.Context(), fractalnode.Call{
+			_, err := node.owner(t, "Printer1", instanceOne).Invoke(t.Context(), fractalnode.Call{
 				Method: "PrintFile", Params: raws(strconv.Quote(cubeURL())), Caller: "hq",
 			})
 			if err != nil {
@@ -428,7 +428,7 @@ func TestPrintFileStopsWithTheBridge(t *testing.T) {
 
 	go func() { ran <- made.Run(running) }()
 
-	_, err := node.owner(t, "Printer1", fractal.InstanceID(printerOne)).Invoke(t.Context(), fractalnode.Call{
+	_, err := node.owner(t, "Printer1", instanceOne).Invoke(t.Context(), fractalnode.Call{
 		Method: "PrintFile", Params: raws(strconv.Quote(cubeURL())), Caller: "hq",
 	})
 	if err != nil {
@@ -476,7 +476,7 @@ func TestPrintFileReleasesTheCopy(t *testing.T) {
 				}
 			}
 
-			_, err := node.owner(t, "Printer1", fractal.InstanceID(printerOne)).Invoke(t.Context(), fractalnode.Call{
+			_, err := node.owner(t, "Printer1", instanceOne).Invoke(t.Context(), fractalnode.Call{
 				Method: "PrintFile", Params: raws(strconv.Quote(cubeURL())), Caller: "hq",
 			})
 			if err != nil {
@@ -513,7 +513,7 @@ func TestPrintFileTransferFails(t *testing.T) {
 				}
 			}
 
-			_, err := node.owner(t, "Printer1", fractal.InstanceID(printerOne)).Invoke(t.Context(), fractalnode.Call{
+			_, err := node.owner(t, "Printer1", instanceOne).Invoke(t.Context(), fractalnode.Call{
 				Method: "PrintFile", Params: raws(strconv.Quote(cubeURL())), Caller: "hq",
 			})
 			if err != nil {
@@ -574,7 +574,7 @@ func TestPrintFileSettledTwiceCountsOnce(t *testing.T) {
 		files := &fakeFiles{reachable: true, storage: deviceapi.ModuleDataStorage, source: "sha256-cube"}
 		_, node, made, _ := printingBridge(t, files, "READY", 0)
 
-		_, err := node.owner(t, "Printer1", fractal.InstanceID(printerOne)).Invoke(t.Context(), fractalnode.Call{
+		_, err := node.owner(t, "Printer1", instanceOne).Invoke(t.Context(), fractalnode.Call{
 			Method: "PrintFile", Params: raws(strconv.Quote(cubeURL())), Caller: "hq",
 		})
 		if err != nil {
@@ -622,7 +622,7 @@ func TestPrintFileAfterRunDropsAtOnce(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	_, err := node.owner(t, "Printer1", fractal.InstanceID(printerOne)).Invoke(t.Context(), fractalnode.Call{
+	_, err := node.owner(t, "Printer1", instanceOne).Invoke(t.Context(), fractalnode.Call{
 		Method: "PrintFile", Params: raws(strconv.Quote(cubeURL())), Caller: "hq",
 	})
 	if err != nil {
@@ -654,7 +654,7 @@ func TestPrintFileWhileRunReturns(t *testing.T) {
 
 	files := &fakeFiles{reachable: true, block: true}
 	_, node, made, _ := printingBridge(t, files, "READY", 0)
-	owner := node.owner(t, "Printer1", fractal.InstanceID(printerOne))
+	owner := node.owner(t, "Printer1", instanceOne)
 
 	running, stop := context.WithCancel(t.Context())
 	ran := make(chan error, 1)
@@ -750,7 +750,7 @@ func TestPrintFileAsksTheHostFirst(t *testing.T) {
 			node := newNode()
 
 			made, err := bridge.New(bridge.Config{
-				Fleet: newFleet(printer(printerOne, reading)), Node: node, Mapping: mapping(t),
+				Fleet: newFleet(printer(printerOne, reading)), Nodes: node, Mapping: mapping(t),
 				Principal: func() string { return "node:hq" }, Files: files, Access: tc.access,
 				Logger: slog.New(slog.DiscardHandler),
 			})
@@ -762,7 +762,7 @@ func TestPrintFileAsksTheHostFirst(t *testing.T) {
 				t.Fatalf("read the devices: %v", err)
 			}
 
-			_, err = node.owner(t, "Printer1", fractal.InstanceID(printerOne)).Invoke(t.Context(),
+			_, err = node.owner(t, "Printer1", instanceOne).Invoke(t.Context(),
 				fractalnode.Call{Method: "PrintFile", Params: raws(strconv.Quote(cubeURL())), Caller: "hq"})
 
 			var got outcome
@@ -786,20 +786,23 @@ func TestPrintFileAsksTheHostFirst(t *testing.T) {
 	}
 }
 
-// TestAnOfflinePrinterPrintsNoFractalURL: an offline printer reports BLOCKED,
-// so a print of a fractal URL is refused before anything is fetched.
+// TestAnOfflinePrinterPrintsNoFractalURL: the node of an offline printer
+// stops. A print of a fractal URL that is on its way at that moment is
+// refused before anything is fetched, because the printer is not READY.
 func TestAnOfflinePrinterPrintsNoFractalURL(t *testing.T) {
 	t.Parallel()
 
 	files := &fakeFiles{reachable: true, storage: "library", source: "prints/cube.bgcode"}
 	fleet, node, made, _ := printingBridge(t, files, "READY", 0)
 
+	owner := node.owner(t, "Printer1", instanceOne)
+
 	away := fleet.devices[printerOne]
 	away.Connected = false
 	fleet.devices[printerOne] = away
 	made.Touch(t.Context(), printerOne)
 
-	_, err := node.owner(t, "Printer1", fractal.InstanceID(printerOne)).Invoke(t.Context(), fractalnode.Call{
+	_, err := owner.Invoke(t.Context(), fractalnode.Call{
 		Method: "PrintFile", Params: raws(strconv.Quote(cubeURL())), Caller: "hq",
 	})
 

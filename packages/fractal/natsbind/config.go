@@ -40,8 +40,12 @@ const (
 	// DefaultStreamMaxAge is how long a stream keeps a message for a node that
 	// cannot be reached. A stream is a JetStream queue stored on disk.
 	DefaultStreamMaxAge = 7 * 24 * time.Hour
-	// DefaultStreamMaxBytes is the most bytes one stream stores.
-	DefaultStreamMaxBytes = 256 << 20
+	// DefaultStreamMaxBytes is the most bytes one stream stores. The NATS
+	// server sets that much of the free disk aside for every stream when it
+	// creates it, and a node has one stream for each node below it. A server
+	// has one node below it for each of its printers, so the default is
+	// small: a waiting method invocation is a few hundred bytes.
+	DefaultStreamMaxBytes = 32 << 20
 	// DefaultMaxPayload is the largest NATS message the server accepts, in
 	// bytes.
 	DefaultMaxPayload = 8 << 20

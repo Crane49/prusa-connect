@@ -15,8 +15,8 @@ level higher, above many schools.
 
 The module does two jobs on your server:
 
-- it shows your printers to the server above, as Fractal interfaces that server
-  can read
+- it shows your printers to the server above. Each printer is a node of its
+  own under your server, with Fractal interfaces the server above can read
 - it receives commands from the server above and sends each one to your server,
   which checks its own permissions before a printer receives the command
 
@@ -230,7 +230,7 @@ fails when a row differs from `module.yaml`.
 | `liveness_multiple` | int | `3` | How many heartbeats in a row a server below may miss before this server marks it as disconnected. |
 | `ack_wait` | duration | `30s` | How long the module waits for the receiver to confirm a command before it sends the command again. |
 | `stream_max_age` | duration | `168h` | How long a command waits for a disconnected server before the module deletes the command. |
-| `stream_max_bytes` | int | `268435456` | The most disk space, in bytes, for the waiting commands of one server. When it is full, a new command fails. |
+| `stream_max_bytes` | int | `33554432` | Disk space, in bytes, set aside for the waiting commands of each node that joins. When it is full, a new command fails. |
 | `max_payload` | int | `8388608` | The largest message the module sends or accepts, in bytes. The default is 8 MiB. |
 | `poll_interval` | duration | `1s` | How often the module checks whether each server below is still connected. |
 | `flush_interval` | duration | `500ms` | How often the module sends changed printer state to the server above. It sends the changes together. |
@@ -346,6 +346,8 @@ sends no command.
 
 `GET /nodes` lists every server and printer below this one, with its place in
 the tree and whether the values it reported are current.
+A server that reports no interface of its own is listed with `interfaces: 0`,
+and as connected while a printer or a server under it is.
 
 `GET /nodes/{path}` lists the interfaces of one of them and of the servers
 below it, each with its instance, its status, when it was last updated and the
@@ -359,6 +361,15 @@ order the method declares them, and no body is a call with no parameters. The
 answer carries the result, or the error with the code of the Fractal
 specification. The server that receives the command checks its own permissions
 again, for `node:<name of the server directly above it>`.
+
+A printer is a node under the server that drives it, and the Node ID of that
+node is the identifier that server gave the printer. So the path of a printer
+of the server `hq/brno` is `hq/brno/<identifier>`, and its `Printer1` has the
+instance `1`:
+
+```
+POST /nodes/hq/brno/<identifier>/interfaces/Printer1/1/methods/PauseJob
+```
 
 Both GETs read the copy this server keeps of the state below it, which
 `shadow.patterns` selects. A server that keeps no copy answers an empty list.
@@ -531,15 +542,21 @@ sentence that goes with it.
 
 ## Printer data sent to the server above
 
-Each printer appears as a set of Fractal interfaces. The instance name of an
-interface is the identifier your server gave that printer. A print head and a
-slot of a multi-material unit add `_` and their number, counted from 1, such
-as `<identifier>_2`. The interfaces come from the Prusa interface
+Each printer is a Fractal node of its own, under the node of your server. Its
+Node ID is the identifier your server gave that printer. The node has one
+instance of each interface, with the instance `1`. A print head and a slot of
+a multi-material unit have their number, counted from 1. The interfaces come
+from the Prusa interface
 specification. They report the printer's identity, its
 firmware, its state and speed, the axes and the bed, and each print head. They
 also report each slot of a multi-material unit, and the current print job. The
 filament a print has used has a value only from a printer whose driver reports
 it, and a Prusa printer's driver does not.
+
+While a printer is switched off or out of reach, its node does not run. The
+servers above then mark the printer as stale, and keep the last values it
+reported. When the printer returns, its node joins again under the same Node
+ID. The keys of these nodes are in `printers/` of the module's data directory.
 
 When a printer does not report a reading, the property is `null`. This module
 does not provide the chamber, the controller board temperature or resin

@@ -141,9 +141,11 @@ type session struct {
 type parts struct {
 	binding *natsbind.Binding
 	node    *fractalnode.Node
-	bridge  *bridge.Bridge
-	shadow  *bridge.ShadowView
-	stream  busapi.Opener
+	// printers runs the node of each printer of this server.
+	printers *printerNodes
+	bridge   *bridge.Bridge
+	shadow   *bridge.ShadowView
+	stream   busapi.Opener
 
 	// publisher and stores publish the shared folders. Both are nil when the
 	// file extension is off.
@@ -254,7 +256,7 @@ func build(
 		holder.cache.Store(part.cache)
 	}
 
-	built, err := assemble(cfg, bindingCfg.Shadow, binding, holder, mapping, host, log, count, part)
+	built, err := assemble(ctx, cfg, bindingCfg.Shadow, binding, holder, mapping, host, log, count, part)
 	if err == nil && cfg.Files != nil {
 		err = built.publish(publisher, cfg.Files.Rescan, log)
 	}
@@ -312,8 +314,11 @@ func bindingConfig(
 }
 
 // assemble builds the shadow, the node and the bridge on one transport, and
-// stores the node in the engine so the transport's messages reach it.
+// stores the node in the engine so the transport's messages reach it. The
+// bridge registers no printer on this node: each printer has a node of its
+// own, which printerNodes runs until ctx ends.
 func assemble(
+	ctx context.Context,
 	cfg Config,
 	shadowCfg shadow.Config,
 	binding *natsbind.Binding,
@@ -361,9 +366,11 @@ func assemble(
 		return nil, err
 	}
 
+	printers := newPrinterNodes(ctx, cfg, binding, log)
+
 	made, err := bridge.New(bridge.Config{
 		Fleet:     host.fleet,
-		Node:      registrar{node: node},
+		Nodes:     printers,
 		Mapping:   mapping,
 		Principal: principalOf(cfg, binding),
 		Flush:     flush,
@@ -379,12 +386,13 @@ func assemble(
 	}
 
 	return &parts{
-		binding: binding,
-		node:    node,
-		bridge:  made,
-		shadow:  bridge.NewShadowView(store),
-		stream:  host.stream,
-		files:   part,
+		binding:  binding,
+		node:     node,
+		printers: printers,
+		bridge:   made,
+		shadow:   bridge.NewShadowView(store),
+		stream:   host.stream,
+		files:    part,
 	}, nil
 }
 
@@ -480,6 +488,10 @@ func run(ctx context.Context, built *parts, log *slog.Logger) error {
 
 	cancel()
 	group.Wait()
+
+	// The nodes of the printers stop first, while the node they joined still
+	// answers them.
+	built.printers.Close()
 
 	_ = built.node.Close()
 	_ = built.binding.Close()

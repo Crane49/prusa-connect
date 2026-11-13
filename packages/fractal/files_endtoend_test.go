@@ -348,15 +348,18 @@ func awaitTrue(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("waited in vain for %s", what)
 }
 
-// owns reports whether node has registered the interface instance.
-func owns(node *fractalnode.Node, name fractal.InterfaceName, instance fractal.InstanceID) bool {
-	for _, handle := range node.Interfaces() {
-		if handle.Name() == name && handle.Instance() == instance {
-			return true
-		}
+// printerPath returns the Node Path the node of one printer was granted, and
+// "" while the node does not run or has not joined.
+func printerPath(nodes *printerNodes, id string) fractal.NodePath {
+	nodes.mu.Lock()
+	defer nodes.mu.Unlock()
+
+	held, runs := nodes.running[id]
+	if !runs {
+		return ""
 	}
 
-	return false
+	return held.binding.Path()
 }
 
 // TestThreeServersPrintASharedFile: the grant, the proof, the relay and the
@@ -402,7 +405,9 @@ func TestThreeServersPrintASharedFile(t *testing.T) {
 		session{fleet: printerOnWorkshop, storage: &library{}}, workshopPorts.files, workshopData)
 
 	awaitTrue(t, "workshop to join brno", func() bool { return workshop.binding.Path() == "hq/brno/workshop" })
-	awaitTrue(t, "workshop to register its printer", func() bool { return owns(workshop.node, "Printer1", machine) })
+	awaitTrue(t, "the node of the printer to join workshop", func() bool {
+		return printerPath(workshop.printers, machine) == "hq/brno/workshop/"+machine
+	})
 
 	if got := answerOf(t, hqRoutes, http.MethodPut, "/files/shares/library/prints"); got != (answered{
 		status: http.StatusNoContent,
@@ -423,7 +428,7 @@ func TestThreeServersPrintASharedFile(t *testing.T) {
 		t.Helper()
 
 		answer, err := hq.node.Call(ctx, fractalnode.CallRequest{
-			Target: "hq/brno/workshop", Interface: "Printer1", Instance: fractal.InstanceID(machine),
+			Target: "hq/brno/workshop/" + machine, Interface: "Printer1", Instance: "1",
 			Method:  "PrintFile",
 			Params:  []json.RawMessage{json.RawMessage(strconv.Quote(sdkfiles.URL{ID: id, Name: name}.String()))},
 			Expires: fractal.TimestampOf(time.Now().Add(crossWait)),
