@@ -1,0 +1,137 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/prusa3d/fractal-link/internal/testport"
+
+	"github.com/prusa3d/prusa-connect/sdk/fractal"
+	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
+	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
+)
+
+// printer is the identifier of the printer in these tests, in the form the
+// host gives one.
+const printer = "5f0c7a2e-6b1d-4c3a-9e8f-2a4b6c8d0e1f"
+
+// ready is an owner whose full state is one property, so a test reads in the
+// shadow above what the node of a printer reported.
+type ready struct{ quiet }
+
+func (ready) Snapshot(context.Context) (fractal.Props, fractal.Timestamp, error) {
+	return fractal.Props{"state": json.RawMessage(`"READY"`)}, 0, nil
+}
+
+// TestAPrinterNodeJoinsTheServer: the node of a printer joins the node of its
+// server over the real transport, takes the Node Path below it, and its state
+// reaches the shadow of the server under that path.
+func TestAPrinterNodeJoinsTheServer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("this test starts two NATS servers and joins one to the other")
+	}
+
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	record := settingsAbove(t, t.TempDir(), testport.Free(t), testport.Free(t))
+	hq := started(ctx, t, record, noMachines{})
+
+	cfg, err := ParseConfig([]byte(record))
+	if err != nil {
+		t.Fatalf("read the settings: %v", err)
+	}
+
+	nodes := newPrinterNodes(ctx, cfg, slog.New(slog.DiscardHandler))
+	t.Cleanup(nodes.Close)
+
+	node, err := nodes.Node(ctx, printer)
+	if err != nil {
+		t.Fatalf("start the node of the printer: %v", err)
+	}
+
+	if _, err = node.Register(fractalnode.Instance{
+		Owner: ready{}, Name: "Printer1", Instance: "1",
+	}); err != nil {
+		t.Fatalf("register the printer on its node: %v", err)
+	}
+
+	key := shadow.Key{Node: "hq/" + printer, Interface: "Printer1", Instance: "1"}
+
+	got := awaitShadow(t, hq, key).Props
+	if want := (map[string]json.RawMessage{"state": json.RawMessage(`"READY"`)}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the shadow of hq has %v for the printer, want %v", got, want)
+	}
+}
+
+// awaitStatus waits until the shadow of the node above has key with the
+// status want.
+func awaitStatus(t *testing.T, above *parts, key shadow.Key, want shadow.Status) {
+	t.Helper()
+
+	deadline := time.Now().Add(crossWait)
+	for time.Now().Before(deadline) {
+		for _, held := range above.shadow.Subtree("hq") {
+			if held.Node == key.Node && held.Interface == key.Interface &&
+				held.Instance == key.Instance && held.Status == want.String() {
+				return
+			}
+		}
+
+		time.Sleep(crossPoll)
+	}
+
+	t.Fatalf("the shadow of the node above never had %s with the status %s", key, want)
+}
+
+// TestAPrinterThatIsAwayIsStale: when the node of a printer stops, the server
+// marks the printer stale. When the node starts again it keeps its Node ID,
+// and the printer is current again.
+func TestAPrinterThatIsAwayIsStale(t *testing.T) {
+	if testing.Short() {
+		t.Skip("this test starts two NATS servers and joins one to the other")
+	}
+
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	record := settingsAbove(t, t.TempDir(), testport.Free(t), testport.Free(t))
+	hq := started(ctx, t, record, noMachines{})
+
+	cfg, err := ParseConfig([]byte(record))
+	if err != nil {
+		t.Fatalf("read the settings: %v", err)
+	}
+
+	nodes := newPrinterNodes(ctx, cfg, slog.New(slog.DiscardHandler))
+	t.Cleanup(nodes.Close)
+
+	key := shadow.Key{Node: "hq/" + printer, Interface: "Printer1", Instance: "1"}
+
+	for _, round := range []string{"the first start", "the return"} {
+		node, startErr := nodes.Node(ctx, printer)
+		if startErr != nil {
+			t.Fatalf("%s: start the node of the printer: %v", round, startErr)
+		}
+
+		if _, startErr = node.Register(fractalnode.Instance{
+			Owner: ready{}, Name: "Printer1", Instance: "1",
+		}); startErr != nil {
+			t.Fatalf("%s: register the printer on its node: %v", round, startErr)
+		}
+
+		awaitStatus(t, hq, key, shadow.StatusOK)
+
+		nodes.Leave(printer)
+
+		awaitStatus(t, hq, key, shadow.StatusStale)
+	}
+}
