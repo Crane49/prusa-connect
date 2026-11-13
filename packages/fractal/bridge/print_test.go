@@ -113,7 +113,7 @@ func printingBridge(
 
 	made, err := bridge.New(bridge.Config{
 		Fleet: fleet, Nodes: node, Mapping: mapping(t),
-		Principal: func() string { return "node:hq" },
+		Principal: func(fractal.NodePath) string { return "node:hq" },
 		Files:     files, StartDeadline: deadline, MaxHold: deadline,
 		Logger: slog.New(slog.NewJSONHandler(logged, nil)),
 	})
@@ -751,7 +751,7 @@ func TestPrintFileAsksTheHostFirst(t *testing.T) {
 
 			made, err := bridge.New(bridge.Config{
 				Fleet: newFleet(printer(printerOne, reading)), Nodes: node, Mapping: mapping(t),
-				Principal: func() string { return "node:hq" }, Files: files, Access: tc.access,
+				Principal: func(fractal.NodePath) string { return "node:hq" }, Files: files, Access: tc.access,
 				Logger: slog.New(slog.DiscardHandler),
 			})
 			if err != nil {

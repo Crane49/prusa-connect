@@ -190,3 +190,42 @@ func TestAServerWithNoAcceptBlockTakesItsPrinters(t *testing.T) {
 
 	awaitStatus(t, hq, shadow.Key{Node: "hq/" + printer, Interface: "Printer1", Instance: "1"}, shadow.StatusOK)
 }
+
+// TestAServerCommandsItsOwnPrinter: a server calls a method on the node of its
+// own printer over the real transport, as it calls any node below it. The
+// node of the printer sees that its own server called, and the command runs
+// as this module.
+func TestAServerCommandsItsOwnPrinter(t *testing.T) {
+	if testing.Short() {
+		t.Skip("this test starts two NATS servers and joins one to the other")
+	}
+
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	machines := newMachine()
+	hq := started(ctx, t, settingsAbove(t, t.TempDir(), testport.Free(t), testport.Free(t)), machines)
+
+	awaitShadow(t, hq, shadow.Key{Node: "hq/" + machine, Interface: "Printer1", Instance: "1"})
+
+	answer, err := hq.node.Call(ctx, fractalnode.CallRequest{
+		Target: "hq/" + machine, Interface: "Printer1", Instance: "1", Method: "PauseJob",
+		Expires: fractal.TimestampOf(time.Now().Add(crossWait)),
+	})
+	if err != nil || answer.Error != nil {
+		t.Fatalf("the PauseJob call ended with %v and the answer %+v", err, answer.Error)
+	}
+
+	type ran struct{ Verb, Principal string }
+
+	var got []ran
+	for _, one := range machines.sent() {
+		got = append(got, ran{Verb: one.Verb, Principal: one.Principal})
+	}
+
+	if want := []ran{{Verb: "core.command.pause_print"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the printer received %+v, want %+v", got, want)
+	}
+}

@@ -95,7 +95,7 @@ func stand(t *testing.T, devices ...deviceapi.Device) *tree {
 		Fleet:     fleet,
 		Nodes:     engineRegistrar{node: below},
 		Mapping:   mapping(t),
-		Principal: func() string { return "node:hq" },
+		Principal: func(fractal.NodePath) string { return "node:hq" },
 		Now:       fixed(at()),
 	})
 	if err != nil {

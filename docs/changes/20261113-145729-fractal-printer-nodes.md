@@ -3,4 +3,5 @@
 - The Fractal module shows each printer of a server as a node of its own, at `<server path>/<printer identifier>`. Its interfaces have the instance `1`, or the number of a head or slot, so a call names the node of the printer and not the server.
 - A printer that is offline is marked stale on the servers above, and no longer reads `BLOCKED` with empty readings.
 - `GET <mount>/nodes` of the Fractal module lists a server that reports no interface of its own, with `interfaces: 0`. It is connected while a node under it is.
+- A call a person sends through the Fractal module to a printer of the same server needs that person's `operate` permission on the printer. Without it the answer is `CALL_DENIED`. The call runs as the module, so `sink:fractal` needs the operator role on that printer.
 - The default of `stream_max_bytes` of the Fractal module is 32 MiB, down from 256 MiB. A server sets that much free disk aside for each server and each printer below it, and refuses the one that no longer fits.

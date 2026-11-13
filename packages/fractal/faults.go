@@ -339,6 +339,15 @@ var (
 		fault.ShowDetail,
 	))
 
+	// CallDenied is a person who may operate this link and may not operate
+	// the printer of this server the call names.
+	CallDenied = fault.Register(domain, "CALL_DENIED", statusForbidden, fault.Document(
+		"You may not operate this printer",
+		"Ask the operator for the operator role on this printer, then send the call again.",
+		fault.RetryNever,
+		fault.ShowDetail,
+	))
+
 	// FilesOff is a share route on a server whose settings have no files
 	// block.
 	FilesOff = fault.Register(domain, "FILES_OFF", statusNotFound, fault.Document(

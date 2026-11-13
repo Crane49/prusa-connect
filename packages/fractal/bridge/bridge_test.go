@@ -30,7 +30,7 @@ func build(t *testing.T, fleet *fakeFleet, node *fakeNode, now func() time.Time)
 		Fleet:     fleet,
 		Nodes:     node,
 		Mapping:   mapping(t),
-		Principal: func() string { return "node:hq" },
+		Principal: func(fractal.NodePath) string { return "node:hq" },
 		Now:       now,
 	})
 	if err != nil {

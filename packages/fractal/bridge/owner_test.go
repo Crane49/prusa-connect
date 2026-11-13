@@ -782,3 +782,42 @@ func TestAMethodCallAndTelemetryRunTogether(t *testing.T) {
 
 	<-done
 }
+
+// TestACommandRunsAsWhoeverTheCallerIs: the bridge asks who a command runs as
+// with the node that sent the call, so a call from the server of this printer
+// and a call from a server above can run as different principals.
+func TestACommandRunsAsWhoeverTheCallerIs(t *testing.T) {
+	t.Parallel()
+
+	fleet := newFleet(printer(printerOne, telemetry()))
+	node := newNode()
+
+	made, err := bridge.New(bridge.Config{
+		Fleet: fleet, Nodes: node, Mapping: mapping(t), Now: fixed(at()),
+		Principal: func(caller fractal.NodePath) string { return "for:" + string(caller) },
+	})
+	if err != nil {
+		t.Fatalf("build the bridge: %v", err)
+	}
+
+	if err = made.Sync(t.Context()); err != nil {
+		t.Fatalf("read the devices: %v", err)
+	}
+
+	owner := node.owner(t, "Printer1", instanceOne)
+
+	for _, caller := range []fractal.NodePath{"hq", "hq/brno"} {
+		if _, err = owner.Invoke(t.Context(), fractalnode.Call{Method: "PauseJob", Caller: caller}); err != nil {
+			t.Fatalf("pause the print for %s: %v", caller, err)
+		}
+	}
+
+	var got []string
+	for _, command := range fleet.sent() {
+		got = append(got, command.principal)
+	}
+
+	if want := []string{"for:hq", "for:hq/brno"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the commands ran as %v, want %v", got, want)
+	}
+}

@@ -41,6 +41,9 @@ type printerNodes struct {
 
 	mu      sync.Mutex
 	running map[string]*printerNode
+	// known has every printer the bridge asked a node for or gave one back
+	// for, so it also has a printer that is away.
+	known map[string]struct{}
 }
 
 // printerNode is the running node of one printer.
@@ -59,7 +62,8 @@ func newPrinterNodes(
 	life, end := context.WithCancel(ctx)
 
 	return &printerNodes{
-		cfg: cfg, server: server, log: log, life: life, end: end, running: make(map[string]*printerNode),
+		cfg: cfg, server: server, log: log, life: life, end: end,
+		running: make(map[string]*printerNode), known: make(map[string]struct{}),
 	}
 }
 
@@ -68,6 +72,8 @@ func newPrinterNodes(
 func (p *printerNodes) Node(ctx context.Context, id string) (bridge.Registrar, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
+	p.known[id] = struct{}{}
 
 	if held, ok := p.running[id]; ok {
 		return registrar{node: held.node}, nil
@@ -89,11 +95,24 @@ func (p *printerNodes) Leave(id string) {
 	p.mu.Lock()
 	held, ok := p.running[id]
 	delete(p.running, id)
+	p.known[id] = struct{}{}
 	p.mu.Unlock()
 
 	if ok {
 		held.close()
 	}
+}
+
+// Known reports whether id names a printer of this server, whether or not its
+// node runs now. The routes use it to tell the node of a printer of this
+// server from another server that joined it.
+func (p *printerNodes) Known(id string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	_, known := p.known[id]
+
+	return known
 }
 
 // Close stops every node.

@@ -119,9 +119,10 @@ type Config struct {
 	Nodes Nodes
 	// Mapping is the table that maps a device to Fractal interfaces.
 	Mapping *Mapping
-	// Principal returns who a command runs as, and is called at every command.
-	// Empty or nil means the module itself.
-	Principal func() string
+	// Principal returns who a command runs as, for the node that sent the
+	// call, and is called at every command. caller is empty for a requested
+	// property change. Empty or nil means the module itself.
+	Principal func(caller fractal.NodePath) string
 	// Flush is how often the bridge sends the changed properties to the node
 	// above. Zero or less means DefaultFlush.
 	Flush time.Duration
@@ -160,7 +161,7 @@ type Bridge struct {
 	fleet     Fleet
 	nodes     Nodes
 	mapping   *Mapping
-	principal func() string
+	principal func(caller fractal.NodePath) string
 	flush     time.Duration
 	resync    time.Duration
 	now       func() time.Time
@@ -305,7 +306,7 @@ func New(cfg Config) (*Bridge, error) {
 	}
 
 	if built.principal == nil {
-		built.principal = func() string { return "" }
+		built.principal = func(fractal.NodePath) string { return "" }
 	}
 
 	return built, nil

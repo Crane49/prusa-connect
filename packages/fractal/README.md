@@ -141,6 +141,23 @@ The install does not write this one. `module.yaml` asks for `operate` as well as
 on the organization and no role above it, so nothing can hand a module the whole
 fleet to drive. You write `operate` on each printer you choose.
 
+### Let a person on this server send commands to its own printers
+
+A printer of this server is a node under it, so a command this server sends to
+that printer through the module is a Fractal call too. The module first asks
+your server whether the person may `operate` the printer, and answers
+`CALL_DENIED` when not. The call then runs as the module itself, `sink:fractal`,
+because a Fractal call names the server that sent it and no person. So the
+module needs the grant as well:
+
+```
+POST /api/v1/grants/device/{id}
+{"relation": "operator", "subject": "sink:fractal"}
+```
+
+A print of a `fractal` URL needs `read_storage` for `sink:fractal` too, as the
+grant on the storage kind above gives it to `node:brno`.
+
 ## Configuration
 
 `module.yaml` declares every key the module reads. Your server refuses a key

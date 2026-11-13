@@ -65,11 +65,13 @@ func (o *owner) printFractal(ctx context.Context, u sdkfiles.URL, caller fractal
 		return answerWith(CodeObjectUnreachable)
 	}
 
-	if !o.bridge.mayPrint(ctx, o.device) {
+	principal := o.bridge.principal(caller)
+
+	if !o.bridge.mayPrint(ctx, principal, o.device) {
 		return answerWith(CodeCallNotAllowed)
 	}
 
-	job := fetchJob{device: o.device, url: u, caller: caller, principal: o.bridge.principal()}
+	job := fetchJob{device: o.device, url: u, caller: caller, principal: principal}
 
 	o.bridge.startFetch(job)
 
@@ -88,12 +90,10 @@ const (
 
 // mayPrint asks the host what device.print asks, to refuse before the fetch.
 // On any error from the host it allows, and device.print decides afterwards.
-func (b *Bridge) mayPrint(ctx context.Context, device string) bool {
+func (b *Bridge) mayPrint(ctx context.Context, principal, device string) bool {
 	if b.access == nil {
 		return true
 	}
-
-	principal := b.principal()
 
 	for _, question := range []accessapi.CheckParams{
 		{Subject: principal, Action: actionOperate, ObjectType: objectDevice, ObjectID: device},

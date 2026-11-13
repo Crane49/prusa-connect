@@ -15,6 +15,7 @@ import (
 	"github.com/prusa3d/fractal-link/bridge"
 	"github.com/prusa3d/fractal-link/files"
 
+	"github.com/prusa3d/prusa-connect/sdk/accessapi"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
@@ -71,7 +72,66 @@ type tree struct {
 	// listing from above. Both are nil when the file extension is off.
 	ancestors *bridge.ShadowView
 	listings  listingSource
+	// access answers whether a person may operate a printer, and ownPrinter
+	// whether a Node ID names a printer of this server. Both are nil until
+	// guarding stores them.
+	access     bridge.Access
+	ownPrinter func(id string) bool
 }
+
+// guarding stores what callMethod asks before it sends a call to the node of a
+// printer of this server.
+func (t *tree) guarding(access bridge.Access, ownPrinter func(id string) bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	t.access, t.ownPrinter = access, ownPrinter
+}
+
+// mayCall answers a call for the node of a printer of this server that the
+// person who asked may not make, and reports whether the call may go on. A
+// Fractal call names the node that sent it and no person, so the person is
+// checked here. A node below that is no printer of this server decides for
+// itself.
+func (t *tree) mayCall(w http.ResponseWriter, r *http.Request, target fractal.NodePath) bool {
+	t.mu.RLock()
+	access, ownPrinter := t.access, t.ownPrinter
+	t.mu.RUnlock()
+
+	person := routesapi.PrincipalOf(r)
+	if access == nil || ownPrinter == nil || person == "" {
+		return true
+	}
+
+	above, below := target.Parent()
+	if !below || above != t.ownPath() || !ownPrinter(target.Last().String()) {
+		return true
+	}
+
+	decision, err := access.Check(r.Context(), accessapi.CheckParams{
+		Subject: person, Action: actionOperate, ObjectType: objectDevice, ObjectID: target.Last().String(),
+	})
+
+	switch {
+	case err != nil:
+		problem(w, statusUnavailable, CallFailed.Code().String(),
+			"This server could not check whether you may operate the printer", err.Error())
+	case !decision.Allowed:
+		problem(w, statusForbidden, CallDenied.Code().String(),
+			"You may not operate this printer",
+			fmt.Sprintf("%s has no operate permission on the printer %s", person, target.Last()))
+	default:
+		return true
+	}
+
+	return false
+}
+
+// The question mayCall asks the host, in the words device.command checks.
+const (
+	actionOperate = "operate"
+	objectDevice  = "device"
+)
 
 // serving stores the parts the routes read. It is called once, when the node
 // is built.
@@ -427,6 +487,10 @@ func (t *tree) callMethod(w http.ResponseWriter, r *http.Request) {
 			"The parameters are not a JSON array",
 			err.Error())
 
+		return
+	}
+
+	if !t.mayCall(w, r, target.node) {
 		return
 	}
 

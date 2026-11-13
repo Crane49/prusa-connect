@@ -278,6 +278,7 @@ func build(
 
 	state.serve(binding, count)
 	below.serving(built.shadow, built.node, binding.Path)
+	below.guarding(host.access, built.printers.Known)
 
 	return built, nil
 }
@@ -372,7 +373,7 @@ func assemble(
 		Fleet:     host.fleet,
 		Nodes:     printers,
 		Mapping:   mapping,
-		Principal: principalOf(cfg, binding),
+		Principal: principalOf(cfg, binding.Path),
 		Flush:     flush,
 		Resync:    resync,
 		Logger:    log,
@@ -433,17 +434,24 @@ const (
 	PrincipalSelf = "self"
 )
 
-// principalOf returns the function that names who a command from above runs
-// as. PrincipalNode gives "node:<Node ID of the server above>", and "" on a
-// server with none above. PrincipalSelf gives "", so the host checks the
-// permissions of this module.
-func principalOf(cfg Config, binding *natsbind.Binding) func() string {
+// principalOf returns the function the bridge asks for the principal of a
+// command, with the node that sent the call. A call from above runs as
+// "node:<Node ID of the server directly above this one>". A call this server
+// sent itself runs as this module, the empty principal: the route checked the
+// person before it sent the call. For PrincipalSelf every call runs as this
+// module.
+func principalOf(cfg Config, here func() fractal.NodePath) func(caller fractal.NodePath) string {
 	if cfg.CommandPrincipal == PrincipalSelf {
-		return func() string { return "" }
+		return func(fractal.NodePath) string { return "" }
 	}
 
-	return func() string {
-		above, ok := binding.Path().Parent()
+	return func(caller fractal.NodePath) string {
+		own := here()
+		if caller == own {
+			return ""
+		}
+
+		above, ok := own.Parent()
 		if !ok {
 			return ""
 		}

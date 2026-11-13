@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/prusa3d/fractal-link/bridge"
 
+	"github.com/prusa3d/prusa-connect/sdk/accessapi"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
@@ -655,4 +658,113 @@ func interfacesOf(t *testing.T, handler http.Handler, path, query string) interf
 // pathOf is a Node Path that does not change.
 func pathOf(path fractal.NodePath) func() fractal.NodePath {
 	return func() fractal.NodePath { return path }
+}
+
+// counted is a caller that counts the calls it was asked to send.
+type counted struct{ calls atomic.Int32 }
+
+func (c *counted) Call(context.Context, fractalnode.CallRequest) (fractal.RES, error) {
+	c.calls.Add(1)
+
+	return fractal.RES{}, nil
+}
+
+// deciding answers every question about a person with the same decision, or
+// with an error.
+type deciding struct {
+	allowed bool
+	err     error
+	asked   []accessapi.CheckParams
+}
+
+func (d *deciding) Check(_ context.Context, params accessapi.CheckParams) (accessapi.Decision, error) {
+	d.asked = append(d.asked, params)
+
+	return accessapi.Decision{Allowed: d.allowed}, d.err
+}
+
+// TestOnlyAPersonWhoMayOperateAPrinterCallsIt: before this server sends a call
+// to the node of one of its own printers, it asks its host whether the person
+// may operate that printer. The node of the printer sees only that this server
+// called. A node below that is not a printer of this server decides for itself.
+func TestOnlyAPersonWhoMayOperateAPrinterCallsIt(t *testing.T) {
+	t.Parallel()
+
+	const (
+		own     = "5f0c7a2e-6b1d-4c3a-9e8f-2a4b6c8d0e1f"
+		printed = "/nodes/hq/brno/" + own + "/interfaces/Printer1/1/methods/PauseJob"
+	)
+
+	type outcome struct {
+		Status int
+		Code   string
+		Sent   int32
+		Asked  []accessapi.CheckParams
+	}
+
+	question := []accessapi.CheckParams{
+		{Subject: reader, Action: "operate", ObjectType: "device", ObjectID: own},
+	}
+
+	for name, tc := range map[string]struct {
+		address   string
+		principal string
+		access    *deciding
+		want      outcome
+	}{
+		"a person who may operate the printer": {
+			address: printed, principal: reader, access: &deciding{allowed: true},
+			want: outcome{Status: http.StatusOK, Sent: 1, Asked: question},
+		},
+		"a person who may not": {
+			address: printed, principal: reader, access: &deciding{},
+			want: outcome{Status: http.StatusForbidden, Code: CallDenied.Code().String(), Asked: question},
+		},
+		"the host cannot say": {
+			address: printed, principal: reader, access: &deciding{err: errors.New("the host is busy")},
+			want: outcome{Status: http.StatusServiceUnavailable, Code: CallFailed.Code().String(), Asked: question},
+		},
+		"a server below, which decides for itself": {
+			address:   "/nodes/hq/brno/workshop/interfaces/Printer1/1/methods/PauseJob",
+			principal: reader, access: &deciding{},
+			want: outcome{Status: http.StatusOK, Sent: 1},
+		},
+		"a printer of a server below": {
+			address:   "/nodes/hq/brno/workshop/" + own + "/interfaces/Printer1/1/methods/PauseJob",
+			principal: reader, access: &deciding{},
+			want: outcome{Status: http.StatusOK, Sent: 1},
+		},
+		"a request the host did not forward": {
+			address: printed, access: &deciding{},
+			want: outcome{Status: http.StatusOK, Sent: 1},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			sender := &counted{}
+			state := &tree{}
+			state.serving(shadowOf(t), sender, pathOf("hq/brno"))
+			state.guarding(tc.access, func(id string) bool { return id == own })
+
+			recorded := askAs(t, routes(state), tc.principal, http.MethodPost, tc.address)
+
+			var refusal struct {
+				Code string `json:"code"`
+			}
+
+			if recorded.Code != http.StatusOK {
+				if err := json.Unmarshal(recorded.Body.Bytes(), &refusal); err != nil {
+					t.Fatalf("read the refusal %s: %v", recorded.Body, err)
+				}
+			}
+
+			got := outcome{
+				Status: recorded.Code, Code: refusal.Code, Sent: sender.calls.Load(), Asked: tc.access.asked,
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("the call ended as %+v, want %+v", got, tc.want)
+			}
+		})
+	}
 }
