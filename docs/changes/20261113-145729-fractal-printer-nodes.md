@@ -5,4 +5,5 @@
 - `GET <mount>/nodes` of the Fractal module lists a server that reports no interface of its own, with `interfaces: 0`. It is connected while a node under it is.
 - A call a person sends through the Fractal module to a printer of the same server needs that person's `operate` permission on the printer. Without it the answer is `CALL_DENIED`. The call runs as the module, so `sink:fractal` needs the operator role on that printer.
 - A server whose `accept.verification` is `jwt` needs a join token for each of its own printers, in the new setting `printers.join_credentials`. A printer with no token there is not shown to the network.
+- A server prints a shared file on its own printer with `PrintFile` and a `fractal` URL on the node of that printer. A file the server shares itself prints from its storage with no copy, and a file from a server above is fetched once.
 - The default of `stream_max_bytes` of the Fractal module is 32 MiB, down from 256 MiB. A server sets that much free disk aside for each server and each printer below it, and refuses the one that no longer fits.

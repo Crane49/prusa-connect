@@ -17,7 +17,9 @@ import (
 	"github.com/prusa3d/fractal-link/natsbind"
 
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
+	fractalfiles "github.com/prusa3d/prusa-connect/sdk/fractal/files"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
+	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
 )
 
 // printersDir is the folder of the module's data directory that holds one
@@ -259,19 +261,36 @@ func (p *printerNodes) start(ctx context.Context, id string) (*printerNode, erro
 		return nil, fmt.Errorf("build the transport: %w", err)
 	}
 
-	node, err := fractalnode.New(fractalnode.Config{
-		Binding:   binding,
-		Executed:  binding,
-		Processed: binding,
-		Logger:    bindingCfg.Logger,
-		Path:      binding.Path(),
-	})
-	if err != nil {
-		_ = binding.Close() // the start failed, and err says why
+	// With the file extension the node selects ContentStore1 of every node
+	// above it. It reads a file where the node of this server holds it, so it
+	// asks nobody for one.
+	ancestors, err := shadow.New(p.cfg.ancestorShadow())
+	if err == nil {
+		var node *fractalnode.Node
 
-		return nil, fmt.Errorf("build the node: %w", err)
+		node, err = fractalnode.New(fractalnode.Config{
+			Binding:   binding,
+			Ancestors: ancestors,
+			Executed:  binding,
+			Processed: binding,
+			Logger:    bindingCfg.Logger,
+			Path:      binding.Path(),
+		})
+		if err == nil {
+			return p.run(id, binding, holder, node), nil
+		}
 	}
 
+	_ = binding.Close() // the start failed, and err says why
+
+	return nil, fmt.Errorf("build the node: %w", err)
+}
+
+// run stores the node in the engine and starts the goroutines of the node and
+// of its transport.
+func (p *printerNodes) run(
+	id string, binding *natsbind.Binding, holder *engine, node *fractalnode.Node,
+) *printerNode {
 	holder.node.Store(node)
 
 	running, stop := context.WithCancel(p.life)
@@ -309,7 +328,7 @@ func (p *printerNodes) start(ctx context.Context, id string) (*printerNode, erro
 		started.done.Go(func() { p.approve(running, id, binding) })
 	}
 
-	return started, nil
+	return started
 }
 
 // approve approves the waiting join request of one printer's node, on a
@@ -400,6 +419,14 @@ func (c Config) printerBinding(id, listening string) (natsbind.Config, error) {
 		}
 
 		cfg.JoinCredential = fractal.JoinCredential(token)
+	}
+
+	// A deployment runs the file extension as a whole, so the node of a
+	// printer takes the files entry of its grant and checks it as any node
+	// does.
+	if c.Files != nil {
+		cfg.JoinExtensions = []fractal.Identifier{fractalfiles.ExtensionName}
+		cfg.CheckExtensions = c.Files.checkGrant
 	}
 
 	// The node checks the certificate of this server as any node below does.

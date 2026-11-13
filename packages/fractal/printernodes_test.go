@@ -391,6 +391,53 @@ func TestAStrangerUnderAPrintersNameStillWaits(t *testing.T) {
 	}
 }
 
+// TestAPrinterNodeRunsTheFileExtensionOfItsServer: on a server with a files
+// block the node of a printer takes the files entry of the grant and checks
+// it, as every node of a deployment that runs the file extension does. On a
+// server without one it asks for none.
+func TestAPrinterNodeRunsTheFileExtensionOfItsServer(t *testing.T) {
+	t.Parallel()
+
+	settings := func(files string) Config {
+		cfg, err := ParseConfig([]byte(`{
+			"node_id": "hq", "data_dir": "/d", "dedup_window": "5m",
+			"accept": {"advertise": "nats://hq.example:7422"}` + files + `
+		}`))
+		if err != nil {
+			t.Fatalf("read the settings: %v", err)
+		}
+
+		return cfg
+	}
+
+	type extension struct {
+		Asked   []fractal.Identifier
+		Checked bool
+	}
+
+	got := map[string]extension{}
+
+	for name, cfg := range map[string]Config{
+		"with files":    settings(`, "files": {"base_url": "https://hq.example:8443"}`),
+		"without files": settings(``),
+	} {
+		binding, err := cfg.printerBinding(printer, "")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		got[name] = extension{Asked: binding.JoinExtensions, Checked: binding.CheckExtensions != nil}
+	}
+
+	want := map[string]extension{
+		"with files":    {Asked: []fractal.Identifier{"files"}, Checked: true},
+		"without files": {},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the nodes of the printers ask for %+v, want %+v", got, want)
+	}
+}
+
 // TestAPrinterNodeStartsOnlyWithAFreshGrant: the node of a printer waits for
 // the answer to its join before it starts. A server with no accept block
 // listens on other ports after every start, so the leafnode address a node
