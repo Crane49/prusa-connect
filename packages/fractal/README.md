@@ -224,6 +224,19 @@ interface. When you leave `shadow` out, this server keeps no copy.
 
 A server in the middle of a tree writes both `join` and `accept`.
 
+Write `join` before this server has its first printer. A printer is a node
+under this server, and the Fractal protocol lets no server that has a node
+under it join another server. A server that ran with no server above it and
+then gets a `join` block asks nobody, and its link says so with
+`GRANT_REFUSED`. It stays at the top of its own tree, and its printers stay
+under it. To join, stop the module, delete its data directory and start it: the
+printers get new nodes under the new place of this server.
+
+The same holds the other way. A server that joined another one and has a
+printer keeps its place when you remove its `join` block. It opens no
+connection to the server above, and its printers stay under the place it had.
+To make it the top of its own tree, delete the data directory in the same way.
+
 ### All settings
 
 This table repeats the `options:` list of `module.yaml`. A test in this package

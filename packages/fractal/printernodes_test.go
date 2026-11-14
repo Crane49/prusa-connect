@@ -572,6 +572,174 @@ func startedUntil(ctx context.Context, t *testing.T, record string, fleet bridge
 	return built, stop
 }
 
+// TestAServerWithPrintersJoinsNoOtherServer: a printer of a server is a node
+// below it. The protocol lets no node that holds a child join a parent other
+// than the one that granted its Node Path, and no node granted the path of a
+// root. So a server that ran as a root with a printer and is then told to join
+// asks the server above nothing, and says why on its link. It stays the root
+// it was, so its printers keep their nodes.
+func TestAServerWithPrintersJoinsNoOtherServer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("this test starts three NATS servers")
+	}
+
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	hqClient := testport.Free(t)
+	hq := started(ctx, t, settingsAbove(t, t.TempDir(), hqClient, testport.Free(t)), noMachines{})
+
+	dir, client, leaf := t.TempDir(), testport.Free(t), testport.Free(t)
+	settings := func(join string) string {
+		return fmt.Sprintf(`{
+			"node_id": "brno", "data_dir": %q, "dedup_window": "1m",
+			"heartbeat_interval": "100ms", "max_heartbeat_interval": "200ms", "poll_interval": "50ms",
+			%s
+			"accept": {
+				"advertise": "nats://127.0.0.1:%d", "client_listen": "127.0.0.1:%d", "leaf_listen": "127.0.0.1:%d"
+			},
+			"flush_interval": "50ms"
+		}`, dir, join, leaf, client, leaf)
+	}
+
+	root, stop := startedUntil(ctx, t, settings(""), newMachine())
+	awaitTrue(t, "the node of the printer to join the root", func() bool {
+		return connectedBelow(root, machine) == "brno/"+machine
+	})
+	stop()
+
+	join := fmt.Sprintf(`"join": {"address": "127.0.0.1:%d"},`, hqClient)
+	told, _ := startedUntil(ctx, t, settings(join), newMachine())
+
+	awaitTrue(t, "the server to say that it joins nobody", func() bool {
+		return told.binding.Status().Uplink.State == natsbind.UplinkDenied
+	})
+	awaitTrue(t, "the node of the printer to join the server that stayed a root", func() bool {
+		return connectedBelow(told, machine) == "brno/"+machine
+	})
+
+	type outcome struct {
+		Refused bool
+		Reason  string
+		Path    fractal.NodePath
+		AtHQ    int
+	}
+
+	uplink := told.binding.Status().Uplink
+	got := outcome{
+		Refused: uplink.Refused, Reason: uplink.Reason,
+		Path: told.binding.Path(), AtHQ: len(hq.binding.Status().Nodes),
+	}
+	want := outcome{
+		Refused: true,
+		Reason: "this node refused the grant of the node above: a node that has nodes below it " +
+			"must not join under a different node: it holds its node path from no node",
+		Path: "brno",
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the server that was told to join ended as\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// TestAServerThatLosesItsJoinBlockKeepsItsPrinters: the node of a printer
+// refuses a grant of its server that names another Node Path. So a server
+// with a printer that joined another server, and whose settings then name no
+// server to join, keeps the Node Path it was granted. It opens no connection
+// to the server above.
+func TestAServerThatLosesItsJoinBlockKeepsItsPrinters(t *testing.T) {
+	if testing.Short() {
+		t.Skip("this test starts three NATS servers")
+	}
+
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	hqClient := testport.Free(t)
+	hq := started(ctx, t, settingsAbove(t, t.TempDir(), hqClient, testport.Free(t)), noMachines{})
+
+	dir, client, leaf := t.TempDir(), testport.Free(t), testport.Free(t)
+
+	below, stop := startedUntil(ctx, t, settingsBelow(t, dir, client, leaf, hqClient), newMachine())
+	awaitTrue(t, "the node of the printer to join the server below hq", func() bool {
+		return connectedBelow(below, machine) == "hq/workshop/"+machine
+	})
+	stop()
+	awaitTrue(t, "hq to lose the server below", func() bool {
+		return connectedBelow(hq, "workshop") == ""
+	})
+
+	alone := strings.Replace(settingsBelow(t, dir, client, leaf, hqClient),
+		fmt.Sprintf(`"join": {"address": "127.0.0.1:%d"},`, hqClient), "", 1)
+	left, _ := startedUntil(ctx, t, alone, newMachine())
+
+	awaitTrue(t, "the node of the printer to join the server that left hq", func() bool {
+		return connectedBelow(left, machine) == "hq/workshop/"+machine
+	})
+
+	type outcome struct {
+		Path   fractal.NodePath
+		Uplink natsbind.UplinkState
+		AtHQ   fractal.NodePath
+	}
+
+	got := outcome{
+		Path: left.binding.Path(), Uplink: left.binding.Status().Uplink.State,
+		AtHQ: connectedBelow(hq, "workshop"),
+	}
+	want := outcome{Path: "hq/workshop", Uplink: natsbind.UplinkNotConfigured}
+
+	if got != want {
+		t.Fatalf("the server that left hq ended as\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// TestAServerThatLeftWithNoPrinterIsARootForGood: a server that joined another
+// with no printer, and is then told to join nobody, is a root. The printers it
+// gets afterwards join under its own name, so it has to be that root again
+// after every restart, and not the place its former parent once granted.
+func TestAServerThatLeftWithNoPrinterIsARootForGood(t *testing.T) {
+	if testing.Short() {
+		t.Skip("this test starts three NATS servers")
+	}
+
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	hqClient := testport.Free(t)
+	hq := started(ctx, t, settingsAbove(t, t.TempDir(), hqClient, testport.Free(t)), noMachines{})
+
+	dir, client, leaf := t.TempDir(), testport.Free(t), testport.Free(t)
+
+	_, stop := startedUntil(ctx, t, settingsBelow(t, dir, client, leaf, hqClient), noMachines{})
+	awaitTrue(t, "the server with no printer to join hq", func() bool {
+		return connectedBelow(hq, "workshop") == "hq/workshop"
+	})
+	stop()
+
+	alone := strings.Replace(settingsBelow(t, dir, client, leaf, hqClient),
+		fmt.Sprintf(`"join": {"address": "127.0.0.1:%d"},`, hqClient), "", 1)
+
+	for _, round := range []string{"the first start with a printer", "the start after it"} {
+		root, stopRoot := startedUntil(ctx, t, alone, newMachine())
+		awaitTrue(t, round+": the node of the printer to join the root", func() bool {
+			return connectedBelow(root, machine) == "workshop/"+machine
+		})
+
+		if got := root.binding.Path(); got != "workshop" {
+			t.Fatalf("%s: the server runs as %s, want the root workshop", round, got)
+		}
+
+		stopRoot()
+	}
+}
+
 // connectedBelow returns the Node Path of the node with this Node ID that is
 // connected to server, and nothing when no such node is connected.
 func connectedBelow(server *parts, id string) fractal.NodePath {
