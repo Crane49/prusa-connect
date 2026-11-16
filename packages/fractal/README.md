@@ -347,7 +347,40 @@ The module reads the shared folders and prints a file with the permission
 `read_storage`. The identity named by `command_principal` needs it on this
 server too, as it needs `operate` on the printer.
 
+## How many printers one server takes
+
+Each printer of your server is a node of its own, and each node costs memory,
+open files and disk. These bound how many printers one server takes:
+
+- **Memory.** Your server stops a module that uses more than its memory
+  budget, and the budget is 128 MiB until you set one. Each printer adds to
+  what this module uses. When the server stops the module over its memory,
+  raise `memory_mib` of this module on the Memory tab of its page under
+  Extensions.
+- **Open files.** Each node keeps several files open, and a process may often
+  open 1024. For many tens of printers raise the limit of the server's
+  process, which is `LimitNOFILE` in a systemd unit.
+- **Disk.** The server sets `stream_max_bytes` of free disk aside for each
+  server and each printer below it, when that one joins. A printer that no
+  longer fits is not shown to the network, and the log of the module says that
+  the link could not be prepared. Keep that much disk free, or lower
+  `stream_max_bytes`.
+- **Time after a start.** Every printer joins again when the module starts.
+  A server with no `accept` block takes its printers at once. A server with
+  an `accept` block takes `accept.joins_per_second` requests each second, 4 by
+  default, and its own printers count. A printer that is refused over that
+  rate waits before it asks again, longer each time. With many printers, raise
+  `accept.joins_per_second`.
+
+A small computer such as a Raspberry Pi suits a small number of printers. For
+many tens of printers use a larger machine.
+
 ## Network ports
+
+The nodes of this server's own printers join it at the host of
+`accept.advertise` and the port of `client_listen`, because that host is the
+name on the certificate. So this server must reach its own advertised name.
+When it cannot, as behind some routers, it shows none of its printers.
 
 A server that accepts others opens two NATS ports. `client_listen` receives the
 requests to join. `leaf_listen` is where the servers below keep their
@@ -609,6 +642,9 @@ While a printer is switched off or out of reach, its node does not run. The
 servers above then mark the printer as stale, and keep the last values it
 reported. When the printer returns, its node joins again under the same Node
 ID. The keys of these nodes are in `printers/` of the module's data directory.
+The folder of a printer you removed stays there. Your server knows the node of
+a printer by that key, so a printer that comes back under the same identifier
+needs it. Delete a folder there only together with the whole data directory.
 
 When a printer does not report a reading, the property is `null`. This module
 does not provide the chamber, the controller board temperature or resin
