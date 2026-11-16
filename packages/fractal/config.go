@@ -355,6 +355,13 @@ func (f FilesConfig) checkGrant(held map[fractal.Identifier]json.RawMessage) err
 // that runs the file extension must shadow both.
 const contentStores fractal.Pattern = fractalfiles.InterfaceName
 
+// printerStates and deviceFacts select what a server needs to print a shared file on a
+// printer below: which printers are there, and whether each is ready.
+const (
+	printerStates fractal.Pattern = "Printer1"
+	deviceFacts   fractal.Pattern = "Device1"
+)
+
 // ancestorShadow is the configuration of the copy of the state above. It
 // selects nothing when the file extension is off.
 func (c Config) ancestorShadow() shadow.Config {
@@ -652,9 +659,10 @@ func (c Config) Binding() (natsbind.Config, error) {
 	}
 
 	// A node that browses the stores below it selects ContentStore1 on every
-	// node below.
+	// node below. It prints a shared file on a printer below, so it also
+	// keeps which printers are there and whether each is ready.
 	if c.Files != nil {
-		selection.Patterns = append(selection.Patterns, contentStores)
+		selection.Patterns = append(selection.Patterns, contentStores, printerStates, deviceFacts)
 	}
 
 	cfg.Shadow = shadow.Config{Selection: selection}

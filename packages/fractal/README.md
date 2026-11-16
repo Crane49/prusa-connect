@@ -222,7 +222,9 @@ with no scheme, such as `school.example:7422`.
 
 `shadow.patterns` selects the interfaces of the servers below that this server
 keeps a copy of. A `*` matches any characters, so `["*"]` keeps a copy of every
-interface. When you leave `shadow` out, this server keeps no copy.
+interface. When you leave `shadow` out, this server keeps no copy. A server
+with a `files` block always keeps the shared storages and the printers below
+it, so that a person can print a shared file on one of them.
 
 A server in the middle of a tree writes both `join` and `accept`.
 
