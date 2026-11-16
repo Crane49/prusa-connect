@@ -461,6 +461,9 @@ POST /nodes/hq/brno/<identifier>/interfaces/Printer1/1/methods/PauseJob
 
 Both GETs read the copy this server keeps of the state below it, which
 `shadow.patterns` selects. A server that keeps no copy answers an empty list.
+A printer of this server is in the answer only for a person who may observe
+that printer. A printer of a server below is in it for everyone who may view
+this link.
 
 ## Share a folder with the servers below
 

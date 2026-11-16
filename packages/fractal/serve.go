@@ -279,7 +279,7 @@ func build(
 
 	state.serve(binding, count)
 	// The guard is in place before the routes can send a call.
-	below.guarding(host.access, built.printers.Known)
+	below.guarding(host.access, built.printers.Known, log)
 	below.serving(built.shadow, built.node, binding.Path)
 
 	return built, nil

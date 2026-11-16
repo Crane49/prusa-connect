@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -745,7 +748,7 @@ func TestOnlyAPersonWhoMayOperateAPrinterCallsIt(t *testing.T) {
 			sender := &counted{}
 			state := &tree{}
 			state.serving(shadowOf(t), sender, pathOf("hq/brno"))
-			state.guarding(tc.access, func(id string) bool { return id == own })
+			state.guarding(tc.access, func(id string) bool { return id == own }, slog.New(slog.DiscardHandler))
 
 			recorded := askAs(t, routes(state), tc.principal, http.MethodPost, tc.address)
 
@@ -764,6 +767,153 @@ func TestOnlyAPersonWhoMayOperateAPrinterCallsIt(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("the call ended as %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// observing lets a person observe the printers it names, and no other. It
+// cannot answer for the printer named unanswered.
+type observing map[string]bool
+
+const unanswered = "3c5e7a9b-1d2f-4b6a-8c0e-9f1a2b3c4d5e"
+
+func (o observing) Check(_ context.Context, params accessapi.CheckParams) (accessapi.Decision, error) {
+	if params.ObjectID == unanswered {
+		return accessapi.Decision{Allowed: true}, errors.New("the host is busy")
+	}
+
+	return accessapi.Decision{Allowed: params.Action == "observe" && o[params.ObjectID]}, nil
+}
+
+// TestAPersonListsOnlyThePrintersTheyMayObserve: the lists of the nodes below
+// show a printer of this server only to a person who may observe that printer,
+// as the core does for its own list of devices. A node of a server below is
+// shown to everyone, because that server decides what it reports. A printer the
+// host cannot answer for is hidden.
+func TestAPersonListsOnlyThePrintersTheyMayObserve(t *testing.T) {
+	t.Parallel()
+
+	const (
+		seen   = "5f0c7a2e-6b1d-4c3a-9e8f-2a4b6c8d0e1f"
+		hidden = "7a1e9c3b-2d4f-4a6b-8c0d-1e2f3a4b5c6d"
+	)
+
+	store := newShadow(t)
+	report(t, store, "hq/brno/"+seen, "Device1", "1", `{"serialNumber":"SN-SEEN"}`)
+	report(t, store, "hq/brno/"+hidden, "Device1", "1", `{"serialNumber":"SN-HIDDEN"}`)
+	report(t, store, "hq/brno/workshop/"+hidden, "Device1", "1", `{"serialNumber":"SN-BELOW"}`)
+	report(t, store, "hq/brno/"+unanswered, "Device1", "1", `{"serialNumber":"SN-UNANSWERED"}`)
+
+	state := &tree{}
+	state.serving(bridge.NewShadowView(store), &counted{}, pathOf("hq/brno"))
+	var logged bytes.Buffer
+
+	state.guarding(observing{seen: true}, func(id string) bool {
+		return id == seen || id == hidden || id == unanswered
+	}, slog.New(slog.NewTextHandler(&logged, nil)))
+
+	type listed struct {
+		Nodes      []string
+		Interfaces []string
+	}
+
+	read := func(principal string) listed {
+		var nodes struct {
+			Items []struct {
+				Path string `json:"path"`
+			} `json:"items"`
+		}
+
+		var interfaces struct {
+			Items []struct {
+				Node string `json:"node"`
+			} `json:"items"`
+		}
+
+		for address, into := range map[string]any{"/nodes": &nodes, "/nodes/hq/brno": &interfaces} {
+			recorded := askAs(t, routes(state), principal, http.MethodGet, address)
+			if err := json.Unmarshal(recorded.Body.Bytes(), into); err != nil {
+				t.Fatalf("read the answer of %s, %s: %v", address, recorded.Body, err)
+			}
+		}
+
+		var got listed
+		for _, one := range nodes.Items {
+			got.Nodes = append(got.Nodes, one.Path)
+		}
+
+		for _, one := range interfaces.Items {
+			got.Interfaces = append(got.Interfaces, one.Node)
+		}
+
+		return got
+	}
+
+	// A request the person gave up is not the host failing to answer, so it
+	// warns of nothing.
+	gone, giveUp := context.WithCancel(t.Context())
+	giveUp()
+
+	abandoned, err := routesapi.Request{Method: http.MethodGet, Path: "/nodes", Principal: reader}.HTTP(gone)
+	if err != nil {
+		t.Fatalf("build the request: %v", err)
+	}
+
+	routes(state).ServeHTTP(httptest.NewRecorder(), abandoned)
+
+	if said := logged.String(); said != "" {
+		t.Errorf("a request that was given up wrote to the log:\n%s", said)
+	}
+
+	// One read as a person, outside the parallel cases, for what the log says.
+	read(reader)
+
+	if said := logged.String(); !strings.Contains(said, "level=WARN") || !strings.Contains(said, unanswered) ||
+		strings.Contains(said, hidden) {
+		t.Errorf("the log of a read with a printer the host cannot answer for is\n%s\n"+
+			"want one warning that names %s and none for a printer the host answered for", said, unanswered)
+	}
+
+	every := []string{
+		"hq/brno/" + seen, "hq/brno/" + hidden, "hq/brno/" + unanswered, "hq/brno/workshop/" + hidden,
+	}
+	sort.Strings(every)
+
+	some := []string{"hq/brno/" + seen, "hq/brno/workshop/" + hidden}
+
+	for name, tc := range map[string]struct {
+		principal string
+		want      listed
+	}{
+		"a person who may observe one printer": {
+			principal: reader,
+			want: listed{
+				Nodes:      []string{"hq/brno/" + seen, "hq/brno/workshop", "hq/brno/workshop/" + hidden},
+				Interfaces: some,
+			},
+		},
+		"a request the host did not forward": {
+			want: listed{
+				Nodes: []string{
+					"hq/brno/" + seen, "hq/brno/" + hidden, "hq/brno/" + unanswered,
+					"hq/brno/workshop", "hq/brno/workshop/" + hidden,
+				},
+				Interfaces: every,
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := read(tc.principal)
+			sort.Strings(got.Nodes)
+			sort.Strings(got.Interfaces)
+			sort.Strings(tc.want.Nodes)
+			sort.Strings(tc.want.Interfaces)
+
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("the lists show\n%+v\nwant\n%+v", got, tc.want)
 			}
 		})
 	}

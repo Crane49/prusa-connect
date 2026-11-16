@@ -97,7 +97,7 @@ export interface paths {
         };
         /**
          * List the servers and printers below this one
-         * @description Answers one page of the nodes the copy of the state below holds interfaces for, with the place of each in the tree and whether the values it reported are current. A server on the way to such a node is listed too, with no interface when it reports none of its own, and as connected while a node under it is. It reads the copy in memory and sends nothing over the network. A page names the cursor of the page that follows as next. The host takes view_resource on this link before it forwards the request.
+         * @description Answers one page of the nodes the copy of the state below holds interfaces for, with the place of each in the tree and whether the values it reported are current. A server on the way to such a node is listed too, with no interface when it reports none of its own, and as connected while a node under it is. It reads the copy in memory and sends nothing over the network. A page names the cursor of the page that follows as next. The host takes view_resource on this link before it forwards the request. A printer of this server is in the answer only for a person who may observe that printer.
          */
         get: operations["list-fractal-nodes"];
         put?: never;
@@ -117,7 +117,7 @@ export interface paths {
         };
         /**
          * List the interfaces of one node below
-         * @description Answers one page of the interfaces the copy holds for the node named and for the nodes below it, each with its instance, its status, when it was last updated and the property values the node reported. A page holds limit entries at most and is never larger than one mebibyte, it says truncated when it left entries out, and it names the cursor of the page that follows as next. One interface whose values alone are larger than a page is answered without them and marked. The host takes view_resource on this link before it forwards the request.
+         * @description Answers one page of the interfaces the copy holds for the node named and for the nodes below it, each with its instance, its status, when it was last updated and the property values the node reported. A page holds limit entries at most and is never larger than one mebibyte, it says truncated when it left entries out, and it names the cursor of the page that follows as next. One interface whose values alone are larger than a page is answered without them and marked. The host takes view_resource on this link before it forwards the request. A printer of this server is in the answer only for a person who may observe that printer.
          */
         get: operations["list-fractal-interfaces"];
         put?: never;
