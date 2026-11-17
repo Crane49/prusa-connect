@@ -1,4 +1,5 @@
 ### Added
+- The list of the folders other servers share has a print button on each print file. It prints on the printers under the server sharing the file, and on a printer of this server once an operator gave the Fractal link the operator role on it.
 - A server with a `files` block of the Fractal module keeps the state of every printer below it, whatever `shadow.patterns` selects.
 
 ### Security

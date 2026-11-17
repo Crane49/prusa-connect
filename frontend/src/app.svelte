@@ -386,6 +386,9 @@
     get fractalStores() {
       return person.fractalStores;
     },
+    get fractalPrinters() {
+      return person.fractalPrinters;
+    },
     transfers: person.transfers,
     get printerStorages() {
       return person.printerStorages;
