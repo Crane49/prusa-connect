@@ -92,6 +92,16 @@
     [],
   );
 
+  // The printers of this server the link may not operate yet, by their
+  // identifier. A print by a person who administers one writes that grant
+  // first, which only they may do.
+  let lacking = $state.raw<ReadonlySet<string>>(new Set());
+  // The printers the last read of the grants answered for. Until it is the
+  // list on screen, the dialog ticks nothing for the person.
+  let answeredFor = $state('');
+  // Counts the reads. An answer of an earlier read records nothing.
+  let asked = 0;
+
   // The file the send on its way, or the last one, was for.
   let sentFor: string | undefined;
 
@@ -160,6 +170,55 @@
       }
       ticked = keys;
     },
+  });
+
+  const idOf = (row: SharedPrintTarget): string =>
+    row.node.slice(here.length + 1);
+
+  // The printers of this server the person administers, which are the ones
+  // whose grants they may read and write.
+  const administered = $derived(
+    printers.canAllow
+      ? targets
+          .filter(
+            (row) =>
+              row.own &&
+              devices
+                .find((one) => one.id === idOf(row))
+                ?.actions?.includes('administer') === true,
+          )
+          .map(idOf)
+      : [],
+  );
+
+  const grants = (row: SharedPrintTarget): boolean =>
+    row.own && lacking.has(idOf(row));
+
+  const readGrants = async (ids: readonly string[]): Promise<void> => {
+    asked += 1;
+    const mine = asked;
+    const answers = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          return (await printers.linkOperates(id)) ? undefined : id;
+        } catch {
+          // The print is then refused by the server, which the dialog shows.
+          return undefined;
+        }
+      }),
+    );
+    if (mine !== asked) return;
+    lacking = new Set(answers.filter((id) => id !== undefined));
+    answeredFor = ids.join(' ');
+  };
+
+  $effect(() => {
+    const ids = administered;
+    if (!open) return;
+
+    untrack(() => {
+      void readGrants(ids);
+    });
   });
 
   const loadFault = $derived(
@@ -237,7 +296,16 @@
   $effect(() => {
     const answered =
       printers.loaded && !printers.loading && printers.error === undefined;
-    if (!open || picked || busy || !answered || targets.length === 0) return;
+    if (
+      !open ||
+      picked ||
+      busy ||
+      answeredFor !== administered.join(' ') ||
+      !answered ||
+      targets.length === 0
+    ) {
+      return;
+    }
 
     untrack(() => {
       picked = true;
@@ -256,16 +324,38 @@
   };
 
   // A printer that would be marked ready is never ticked for the person:
-  // marking it says its bed is clear, which only they can know.
+  // marking it says its bed is clear, which only they can know. Neither is
+  // one whose print lets the link operate it, which only they may decide.
   const pickTheOnlyOne = (): void => {
     const ready = targets.filter((row) => row.ready);
-    if (ready.length === 1 && ready[0]?.markReady === false) {
+    if (
+      ready.length === 1 &&
+      ready[0]?.markReady === false &&
+      !grants(ready[0])
+    ) {
       chosen.set([ready[0].node], true);
     }
   };
 
   const refresh = (): void => {
     void printers.load(here);
+  };
+
+  // The grant comes first, so the print is not refused for the lack of it.
+  const sendOne = async (
+    row: SharedPrintTarget,
+    sending: SharedEntry,
+  ): Promise<unknown> => {
+    if (grants(row)) {
+      try {
+        await printers.allow(idOf(row));
+        lacking = new Set([...lacking].filter((id) => id !== idOf(row)));
+      } catch (thrown) {
+        return thrown;
+      }
+    }
+
+    return printers.print(row.node, sending, row.markReady, row.own);
   };
 
   const send = async (): Promise<void> => {
@@ -279,7 +369,7 @@
     const answers = await Promise.all(
       rows.map(async (row) => ({
         row,
-        thrown: await printers.print(row.node, sending, row.markReady, row.own),
+        thrown: await sendOne(row, sending),
       })),
     );
     busy = false;
@@ -430,6 +520,11 @@
                 </span>
                 {#if reason !== ''}
                   <span class="text-xs text-muted-foreground">{reason}</span>
+                {/if}
+                {#if row.ready && grants(row)}
+                  <span class="text-xs text-muted-foreground">
+                    {t('app.fractal.print.willAllow')}
+                  </span>
                 {/if}
               </div>
             </div>

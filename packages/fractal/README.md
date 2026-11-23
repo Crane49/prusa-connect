@@ -155,6 +155,10 @@ POST /api/v1/grants/device/{id}
 {"relation": "operator", "subject": "sink:fractal"}
 ```
 
+The print dialog of a shared file writes this grant for you, when you
+administer the printer. It says so under the printer before you print. The
+grant stays after the print.
+
 A print of a `fractal` URL needs `read_storage` for `sink:fractal` too, as the
 grant on the storage kind above gives it to `node:brno`.
 

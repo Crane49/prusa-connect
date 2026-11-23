@@ -376,4 +376,73 @@ describe('FractalPrinters', () => {
       'com.github.aux.prusa3d.fractal-link/CALL_DENIED',
     );
   });
+
+  const grantsOf = (items: { relation: string; subject: string }[]) => {
+    const granted: unknown[] = [];
+
+    return {
+      granted,
+      grants: {
+        listGrants: () =>
+          Promise.resolve({
+            items: items.map((one) => ({ object: 'device:a', ...one })),
+          }),
+        writeGrant: (request: unknown) => {
+          granted.push(request);
+
+          return Promise.resolve({});
+        },
+      },
+    };
+  };
+
+  it('lets the link operate a printer, as the person on the page', async () => {
+    const { granted, grants } = grantsOf([]);
+    const store = new FractalPrinters(
+      bind(stubClient({}).client),
+      undefined,
+      grants,
+    );
+
+    await store.allow('a');
+
+    expect({ granted, canAllow: store.canAllow }).toEqual({
+      granted: [
+        {
+          path: { object_type: 'device', object_id: 'a' },
+          body: { relation: 'operator', subject: 'sink:fractal' },
+        },
+      ],
+      canAllow: true,
+    });
+  });
+
+  it('knows whether the link may operate a printer by its grants', async () => {
+    const stub = bind(stubClient({}).client);
+    const held = new FractalPrinters(
+      stub,
+      undefined,
+      grantsOf([
+        { relation: 'owner', subject: 'user:operator' },
+        { relation: 'operator', subject: 'sink:fractal' },
+      ]).grants,
+    );
+    const another = new FractalPrinters(
+      stub,
+      undefined,
+      grantsOf([
+        { relation: 'viewer', subject: 'sink:fractal' },
+        { relation: 'operator', subject: 'sink:queue' },
+      ]).grants,
+    );
+
+    expect({
+      held: await held.linkOperates('a'),
+      another: await another.linkOperates('a'),
+    }).toEqual({ held: true, another: false });
+  });
+
+  it('cannot let the link operate a printer without the grants of the core', () => {
+    expect(storeOver({}).store.canAllow).toBe(false);
+  });
 });

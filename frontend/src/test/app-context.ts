@@ -104,7 +104,7 @@ export const appContext = (
     storage,
     fractalShares: new FractalShares(bind(client)),
     fractalStores: new FractalStores(bind(client)),
-    fractalPrinters: new FractalPrinters(bind(client)),
+    fractalPrinters: new FractalPrinters(bind(client), undefined, client),
     transfers,
     printerStorages: new PrinterStorages(client),
     running,

@@ -1,6 +1,7 @@
 // The printers below this server in the Fractal tree, and the print of a
 // shared file on one of them. A printer is a node of its own under its
 // server, read through the Fractal module's own routes.
+import type { PrusaConnect } from '@prusa/connect';
 import type { components, Operations } from 'fractal-client';
 
 type Interface = components['schemas']['Interface'];
@@ -10,6 +11,21 @@ export type FractalPrintersClient = Pick<
   Operations,
   'listFractalInterfaces' | 'callFractalMethod'
 >;
+
+/** What lets the link operate a printer: the grants of the core. */
+export interface LinkGrants {
+  listGrants(request: {
+    path: Parameters<PrusaConnect['listGrants']>[0]['path'];
+  }): Promise<{ items?: { relation: string; subject: string }[] | null }>;
+  writeGrant(
+    request: Parameters<PrusaConnect['writeGrant']>[0],
+  ): Promise<unknown>;
+}
+
+// The name the core knows the Fractal link of this server by.
+// shortcut: the link is installed as fractal, read the name from the links of the core when a server can install it under another
+const LINK = 'sink:fractal';
+const OPERATOR = 'operator';
 
 const PRINTER = 'Printer1';
 const DEVICE = 'Device1';
@@ -96,6 +112,7 @@ const printersOf = (items: readonly Interface[]): SharedPrinter[] => {
 export class FractalPrinters {
   readonly #client: FractalPrintersClient;
   readonly #wait: (ms: number) => Promise<void>;
+  readonly #grants: LinkGrants | undefined;
   // The server owns the list, so it is replaced whole.
   #printers = $state.raw<readonly SharedPrinter[]>([]);
   #loading = $state(false);
@@ -106,13 +123,51 @@ export class FractalPrinters {
   // Counts the resets. A read that started before a reset records nothing.
   #resets = 0;
 
-  /** A test hands in its own wait, so it does not sit out the real one. */
+  /**
+   * A test hands in its own wait, so it does not sit out the real one.
+   * Without the grants of the core no page offers to let the link operate a
+   * printer.
+   */
   constructor(
     client: FractalPrintersClient,
     wait: (ms: number) => Promise<void> = pause,
+    grants?: LinkGrants,
   ) {
     this.#client = client;
     this.#wait = wait;
+    this.#grants = grants;
+  }
+
+  /** Whether this store can write the grant allow writes. */
+  get canAllow(): boolean {
+    return this.#grants !== undefined;
+  }
+
+  /**
+   * Whether the Fractal link may operate one printer of this server, by the
+   * grants written on that printer. Without the grants of the core it answers
+   * yes, so no page offers what it cannot write.
+   */
+  async linkOperates(device: string): Promise<boolean> {
+    if (this.#grants === undefined) return true;
+    const page = await this.#grants.listGrants({
+      path: { object_type: 'device', object_id: device },
+    });
+
+    return (page.items ?? []).some(
+      (one) => one.relation === OPERATOR && one.subject === LINK,
+    );
+  }
+
+  /**
+   * Lets the Fractal link operate one printer of this server. The person on
+   * the page writes the grant, so the core decides whether they may.
+   */
+  async allow(device: string): Promise<void> {
+    await this.#grants?.writeGrant({
+      path: { object_type: 'device', object_id: device },
+      body: { relation: OPERATOR, subject: LINK },
+    });
   }
 
   /** Every printer below this server. Read-only by design: the server owns it. */

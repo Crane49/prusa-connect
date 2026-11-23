@@ -29,6 +29,7 @@
   "app.fractal.print.sent": "{count, plural, one {Sent to # printer} other {Sent to # printers}}",
   "app.fractal.print.state.blocked": "Blocked",
   "app.fractal.print.title": "Print a shared file",
+  "app.fractal.print.willAllow": "The print gives the Fractal link the right to operate this printer.",
   "app.fractal.print.willMarkReady": "Idle. It is marked ready before the print.",
   "app.fractal.shared.caption": "The files and folders other servers share with this one",
   "app.fractal.shared.column.actions": "Actions",

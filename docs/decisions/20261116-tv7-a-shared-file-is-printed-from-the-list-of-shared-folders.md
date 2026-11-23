@@ -14,7 +14,7 @@ tags:
 
 <!-- nav:related -->
 > [!NOTE]
-> Index: [decisions](README.md) | Amends [ADR-20261023-7r3](20261023-7r3-fractal-files-are-shared-folders-fetched-over-https.md) rule 11 | Builds on [ADR-20261113-6t7](20261113-6t7-every-printer-of-a-server-is-a-fractal-node-of-its-own.md)
+> Index: [decisions](README.md) | Amends [ADR-20261023-7r3](20261023-7r3-fractal-files-are-shared-folders-fetched-over-https.md) rule 11 | Builds on [ADR-20261113-6t7](20261113-6t7-every-printer-of-a-server-is-a-fractal-node-of-its-own.md) and [ADR-20261119-fet](20261119-fet-a-person-lets-a-module-operate-one-printer-from-the-module.md)
 
 A person at a server sees the folders the other servers share with it. This
 record says how that person prints one of those files. The printers are the
@@ -67,6 +67,16 @@ ADR-20261023-7r3 rules 41 to 47.
     a printer carries its serial number and its state, and rule 10 puts it in
     the copy of every server with the file extension. A printer the host
     cannot answer for is left out, and the log of the module says so.
+12. A print on a printer of this server first writes the grant of
+    ADR-20261119-fet rule 1 for the link, when the link does not hold it. The
+    dialog writes it through the grant routes of the core with the client of
+    the person on the page, and sends the print after it. A printer whose
+    grant the core refuses gets no print, and the dialog shows the refusal.
+13. The dialog does that for a person whose actions on the printer include
+    `administer`. It reads the grants of each such printer when it opens, and
+    says under the printer that the print gives the link the right to operate
+    it. It ticks no such printer for the person. The dialog withdraws no
+    grant.
 
 ## what follows
 
@@ -85,9 +95,23 @@ ADR-20261023-7r3 rules 41 to 47.
 - a print on a printer of this server runs as the module, as ADR-20261113-6t7
   rule 16 says. An install gives a module the viewer role and no role above
   it. So an operator grants the link the operator role on each printer
-  it may print on, as the README of the module shows. Until then the print is
-  refused with `0x2011`, and the dialog says that the link needs the right to
-  operate the printer. This record does not change that rule of the core
+  it may print on. Until then the print is refused with `0x2011`, and the
+  dialog says that the link needs the right to operate the printer. Rules
+  12 and 13 let a person who administers the printer write that grant with
+  the print. This record does not change that rule of the core
+- a person who may operate a printer and does not administer it still meets
+  that refusal, and an administrator has to print there once or write the
+  grant
+- no page of the web app shows the grant of the link or withdraws it. The
+  access card of a printer lists people. A person withdraws the grant
+  through the grant routes of the core
+- the grant stays after the print. With `command_principal` set to `self` it
+  also lets the servers above command that printer, because their calls run
+  as the module then
+- the dialog asks the core once for each printer the person administers when
+  it opens
+- the dialog names the link `sink:fractal`. A server that installs the
+  module under another name gets a grant for a name nothing holds
 - the node of a printer takes `PrintFile` only once it heard the printer say
   it is ready, and the core hears that first. So for a printer of this
   server the page asks again for up to two seconds when the print is
@@ -109,6 +133,8 @@ ADR-20261023-7r3 rules 41 to 47.
 | 8, the read at the opening | `shared-stores.svelte.test.ts` in `frontend/src/lib/fractal/shared-stores` |
 | 10, the selection | `TestAServerWithFilesKeepsThePrintersBelow` in `packages/fractal` |
 | 11 | `TestAPersonListsOnlyThePrintersTheyMayObserve` in `packages/fractal` |
+| 12, 13 | `shared-print-dialog.svelte.test.ts` in `frontend/src/lib/fractal/shared-print` |
+| 12, the grant it reads and writes | `fractal-printers.svelte.test.ts` in `frontend/src/lib/stores` |
 
 ## rejected
 

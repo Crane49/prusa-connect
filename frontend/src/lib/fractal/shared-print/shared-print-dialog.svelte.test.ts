@@ -84,10 +84,40 @@ const over = async (
       };
     },
   };
-  const printers = new FractalPrinters(client);
+  // The grants the person on the page wrote, the printers the link may
+  // operate already, and a refusal a test may set.
+  const granted: unknown[] = [];
+  const grants = {
+    refuse: undefined as Error | undefined,
+    held: [] as string[],
+    asked: [] as string[],
+    listGrants: ({ path }: { path: { object_id: string } }) => {
+      grants.asked.push(path.object_id);
+
+      return Promise.resolve({
+        items: grants.held.includes(path.object_id)
+          ? [
+              {
+                object: `device:${path.object_id}`,
+                relation: 'operator',
+                subject: 'sink:fractal',
+              },
+            ]
+          : [],
+      });
+    },
+    writeGrant: (request: unknown) => {
+      if (grants.refuse !== undefined) return Promise.reject(grants.refuse);
+      granted.push(request);
+      sent.push({ node: 'grant', method: 'writeGrant' });
+
+      return Promise.resolve({});
+    },
+  };
+  const printers = new FractalPrinters(client, undefined, grants);
   await printers.load(HERE);
 
-  return { printers, sent, server };
+  return { printers, sent, server, granted, grants };
 };
 
 const file: SharedEntry = {
@@ -363,6 +393,83 @@ describe('SharedPrintDialog', () => {
     await expect.element(page.getByText('state is BLOCKED')).toBeVisible();
     await expect.element(send()).not.toHaveAttribute('aria-busy', 'true');
     expect(closed).toEqual([]);
+  });
+
+  const WILL_ALLOW =
+    'The print gives the Fractal link the right to operate this printer.';
+  const mine = (actions: string[]) => [
+    device({ id: 'a', name: 'Anna', state: { '/state': 'READY' }, actions }),
+  ];
+  const ADMIN = ['observe', 'operate', 'administer'];
+
+  it('gives the link the right to operate a printer, then prints', async () => {
+    const { printers, sent, granted } = await over(printerOf('a', 'READY'));
+    await open(printers, [], mine(ADMIN));
+
+    await expect.element(page.getByText(WILL_ALLOW)).toBeVisible();
+    await page.getByRole('checkbox', { name: 'Anna' }).click();
+    await send().click();
+
+    await expect
+      .poll(() => sent.map((one) => one.method))
+      .toEqual(['writeGrant', 'PrintFile']);
+    expect(granted).toEqual([
+      {
+        path: { object_type: 'device', object_id: 'a' },
+        body: { relation: 'operator', subject: 'sink:fractal' },
+      },
+    ]);
+  });
+
+  it('leaves a printer the link would be let operate for the person to tick', async () => {
+    const { printers } = await over(printerOf('a', 'READY'));
+    await open(printers, [], mine(ADMIN));
+
+    await expect.element(page.getByText(WILL_ALLOW)).toBeVisible();
+    await expect
+      .element(page.getByRole('checkbox', { name: 'Anna' }))
+      .not.toBeChecked();
+  });
+
+  it('writes no grant for a printer the link may operate already', async () => {
+    const { printers, sent, grants } = await over(printerOf('a', 'READY'));
+    grants.held = ['a'];
+    await open(printers, [], mine(ADMIN));
+
+    await expect
+      .element(page.getByRole('checkbox', { name: 'Anna' }))
+      .toBeChecked();
+    await expect.element(page.getByText(WILL_ALLOW)).not.toBeInTheDocument();
+    await send().click();
+
+    await expect
+      .poll(() => sent.map((one) => one.method))
+      .toEqual(['PrintFile']);
+  });
+
+  it('sends no print to a printer whose grant the server refused', async () => {
+    const { printers, sent, grants } = await over(printerOf('a', 'READY'));
+    grants.refuse = new Error('you may not write grants');
+    await open(printers, [], mine(ADMIN));
+
+    await page.getByRole('checkbox', { name: 'Anna' }).click();
+    await send().click();
+
+    await expect
+      .element(page.getByText('you may not write grants'))
+      .toBeVisible();
+    expect(sent).toEqual([]);
+  });
+
+  it('asks about no grant for a person who does not administer the printer', async () => {
+    const { printers, grants } = await over(printerOf('a', 'READY'));
+    await open(printers, [], mine(['observe', 'operate']));
+
+    await expect
+      .element(page.getByRole('checkbox', { name: 'Anna' }))
+      .toBeChecked();
+    await expect.element(page.getByText(WILL_ALLOW)).not.toBeInTheDocument();
+    expect(grants.asked).toEqual([]);
   });
 
   it('ticks the one printer that can print, and no more than one', async () => {

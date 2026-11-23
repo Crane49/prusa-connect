@@ -136,7 +136,7 @@ export const personStores = (
     storage,
     fractalShares: new FractalShares(fractal),
     fractalStores: new FractalStores(fractal),
-    fractalPrinters: new FractalPrinters(fractal),
+    fractalPrinters: new FractalPrinters(fractal, undefined, client),
     transfers,
     printerStorages: new PrinterStorages(client),
     running,
