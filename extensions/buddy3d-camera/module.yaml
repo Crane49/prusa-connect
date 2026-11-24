@@ -22,8 +22,11 @@ openapi: openapi.json
 
 # What this module cannot run without. camera.accept hands each picture to a
 # camera of the core (ADR-20261106-2er), and access.check asks whether a person
-# may see a camera before their live view is started.
+# may see a camera before their live view is started. The core range starts at
+# the first core that reads camera_overlay. An older core refuses a manifest
+# with a key it does not know, so a catalogue does not offer it this release.
 require:
+  core: ">=0.1.0-beta.3"
   core-camera.accept: "*"
   core-access.check: "*"
 
@@ -80,8 +83,9 @@ ui:
     settings:
       - id: cameras
         title: Buddy3D cameras
-    # Under each camera in a printer's Cameras tab (ADR-20261106-xm4).
-    camera_section:
+    # The camera's readings and controls over the picture of a Buddy3D
+    # camera, wherever the picture is drawn (ADR-20261126-hkw).
+    camera_overlay:
       - id: buddy3d
         title: Buddy3D camera
     # The live view of a Buddy3D camera: a direct WebRTC connection to the

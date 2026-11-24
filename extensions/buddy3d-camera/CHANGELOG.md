@@ -8,7 +8,17 @@ What changed in this module, newest first. The top heading is the version
 
 ### Added
 
+- The camera's readings and controls are drawn over its picture, in the core's `camera-overlay` slot. That is on a printer's Cameras and Now tabs, in the camera wall on the Printers page and on a dashboard's camera card. Over a small picture only a running timelapse shows, with how long it has run. Opened in full, the picture also shows the Wi-Fi, the snapshot interval and the SD card. It also has a snapshot button, the speaker volume, the movement controls and a button that opens the settings.
+- The settings open in a panel over the picture, in three tabs: Image, Storage and Device. Pairing a camera is in the same panel.
+- The camera tells the core what is wrong with it, such as being offline or having a full SD card, and the core marks the picture with it.
+- The SD card warns when at most 15% of it is free.
 - A camera's status carries `timelapse_since`, the time the module first read its timelapse as running, so every browser counts the timelapse from the same start. A restart of the module starts the count again at the next status.
+- The Buddy3D cameras page shows the cameras as cards, with filters and a picture of the product, and renames a camera that supports it. A connected camera on a printer links to that printer's Cameras tab.
+
+### Changed
+
+- Nothing is drawn under a camera in a printer's Cameras tab any more. What the section there held is over the picture.
+- The module needs a server release 0.1.0-beta.3 or later, the first that draws the `camera-overlay` slot. A catalogue does not offer it to an older server.
 
 ## 0.8.1 - 2026-11-26
 

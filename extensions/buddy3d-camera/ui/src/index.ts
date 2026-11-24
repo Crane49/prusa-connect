@@ -2,7 +2,7 @@
 // exports, handing it the one object a module receives.
 import { defineModule } from '@prusa/connect-ui/slots';
 
-import CameraSection from './camera-section.svelte';
+import CameraOverlay from './camera-overlay.svelte';
 import CameraView from './camera-view.svelte';
 import { hold } from './held';
 import SettingsPage from './settings-page.svelte';
@@ -13,6 +13,6 @@ export default defineModule((host) => {
 
   // The three the manifest declares under contributes.
   host.register.settings('cameras', SettingsPage);
-  host.register.cameraSection('buddy3d', CameraSection);
+  host.register.cameraOverlay('buddy3d', CameraOverlay);
   host.register.cameraView('buddy3d', CameraView);
 });
