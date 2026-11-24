@@ -267,6 +267,10 @@ const farm: readonly DeviceJson[] = [...recorded, ...copies]
   .map((device) => ({
     ...device,
     build_volume: device.build_volume ?? DEMO_BUILD_VOLUMES[device.model],
+    state:
+      device.serial === 'DEMO-02'
+        ? { ...device.state, '/state': 'PRINTING' }
+        : device.state,
   }))
   .map(withDemoJob)
   .map(withDemoFilaments)

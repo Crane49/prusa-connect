@@ -5,6 +5,8 @@ export interface ListingSortChoice {
   label: string;
   /** The direction a field picked from the menu starts in. */
   order: Sort['order'];
+  /** Names the direction buttons when "<label>: Ascending" would read wrong. */
+  directionLabels?: { asc: string; desc: string };
 }
 
 export interface ListingSortProps {

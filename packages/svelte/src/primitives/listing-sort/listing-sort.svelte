@@ -52,7 +52,8 @@
     <span data-slot="table-sort-directions" class="inline-flex items-stretch">
       <button
         type="button"
-        aria-label={`${choice.label}: ${t('primitives.listing.ascending')}`}
+        aria-label={choice.directionLabels?.asc ??
+          `${choice.label}: ${t('primitives.listing.ascending')}`}
         aria-pressed={order === 'asc'}
         onclick={() => onSort(choice.field, 'asc')}
         class="grid min-h-input-height min-w-sort-direction place-items-center rounded-sm text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-control-on"
@@ -61,7 +62,8 @@
       </button>
       <button
         type="button"
-        aria-label={`${choice.label}: ${t('primitives.listing.descending')}`}
+        aria-label={choice.directionLabels?.desc ??
+          `${choice.label}: ${t('primitives.listing.descending')}`}
         aria-pressed={order === 'desc'}
         onclick={() => onSort(choice.field, 'desc')}
         class="grid min-h-input-height min-w-sort-direction place-items-center rounded-sm text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-control-on"

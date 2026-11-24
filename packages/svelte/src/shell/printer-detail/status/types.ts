@@ -1,6 +1,7 @@
 // What the Status panel is handed, and the reading it draws.
 import type { DeviceDetail, DeviceIssueEntry, Transfers } from '../../../data';
 import type { Device, UploadBlock } from '../../../domain';
+import type { Snippet } from 'svelte';
 import type { CameraFeed } from '../../printer-cameras';
 import type { SendsIndicatorRow } from '../../sends-indicator';
 import type { SaveToStorageProps } from '../save-to-storage';
@@ -29,6 +30,8 @@ export interface PrinterStatusPanelProps {
   now?: Date | undefined;
   /** The camera drawn beside a running print, with the live view it can play. */
   camera?: CameraFeed | undefined;
+  /** The compact camera workspace supplied by the host application. */
+  cameraWorkspace?: Snippet<[CameraFeed]> | undefined;
   loading?: boolean | undefined;
   /** The files on their way to this printer. */
   transfers?: PrinterTransferSource | undefined;

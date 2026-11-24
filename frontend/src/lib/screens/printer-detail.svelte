@@ -78,6 +78,7 @@
   import { jobsOfPrinterHref } from '../routes';
   import type { AppContext } from '../screens';
   import { pendingSendsOf, printFirst } from '../stores/sends.svelte';
+  import CameraWorkspace from './camera-workspace.svelte';
 
   let { ctx }: { ctx: AppContext } = $props();
 
@@ -148,12 +149,6 @@
       return Promise.resolve();
     },
   });
-  const cameraPrinters = $derived(
-    fleet.devices.map((row) => ({
-      id: row.id,
-      label: row.name === '' ? row.id : row.name,
-    })),
-  );
   // Who may use this printer, read by the Printer tab's Access card.
   const access = $derived(
     new AccessGrants(client, (grants, signal) =>
@@ -1001,6 +996,7 @@
         {telemetry}
         commands={port}
         camera={feed}
+        cameraWorkspace={nowCameraWorkspace}
         issues={ctx.deviceIssues}
         problemHref={printerHref(deviceId, 'history')}
         history={detail}
@@ -1119,6 +1115,9 @@
 
 {#snippet camerasPanel()}
   <PrinterCamerasPanel
+    selectedCamera={ctx.hash.startsWith('#camera-')
+      ? ctx.hash.slice('#camera-'.length)
+      : undefined}
     {deviceId}
     {printerName}
     cameras={cameras.items}
@@ -1126,13 +1125,27 @@
     error={cameras.error}
     {picturesOf}
     settings={cameraSettings}
-    printers={cameraPrinters}
     pushUrlOf={(name: string) =>
       new URL(cameras.pushUrl(name), document.baseURI).href}
     {watch}
     foot={cameraFoot}
     {viewOf}
   />
+{/snippet}
+
+{#snippet nowCameraWorkspace(feed: CameraFeed)}
+  {#key feed.camera.name}
+    <div class="relative overflow-hidden rounded-sm">
+      <CameraWorkspace
+        {feed}
+        settings={cameraSettings}
+        pushUrlOf={(name: string) => cameras.pushUrl(name)}
+        go={(path: string) => {
+          ctx.go(path);
+        }}
+      />
+    </div>
+  {/key}
 {/snippet}
 
 {#snippet cameraView(camera: Camera)}

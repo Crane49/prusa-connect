@@ -45,6 +45,7 @@
   "printers.severity.info": "Notice",
   "printers.severity.warning": "Warning",
   "printers.sort.cameraFirst": "Cameras first",
+  "printers.sort.cameraLast": "Cameras last",
   "printers.sort.id": "Added",
   "printers.sort.last_seen": "Last seen",
   "printers.sort.model": "Type",
