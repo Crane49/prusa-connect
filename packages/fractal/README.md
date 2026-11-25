@@ -212,11 +212,13 @@ permission `0700`.
 }
 ```
 
-`advertise` is the address this server gives to the servers that join it. They
-connect to that address, and connect to it again after the connection drops, so
-it must be one they can reach from their network. Write it with the scheme in
-front, `tls://school.example:7422`. The module refuses a value with no scheme,
-such as `school.example:7422`.
+`advertise` is the address this server gives to the servers and printers that
+join it. They connect to that address, and connect to it again after the
+connection drops, so it must be one they can reach from their network. The
+printers of this server join it the same way, at the same address, as a printer
+on the network does. So this machine must reach that address too. Write it with
+the scheme in front, `tls://school.example:7422`. The module refuses a value
+with no scheme, such as `school.example:7422`.
 
 `shadow.patterns` selects the interfaces of the servers below that this server
 keeps a copy of. A `*` matches any characters, so `["*"]` keeps a copy of every
@@ -281,7 +283,7 @@ interval it counts is `max_heartbeat_interval`.
 | --- | --- |
 | `join.address` | The address of the server above, where this node sends its request to join. It is the `client_listen` port of that server. |
 | `join.credential` | The token this node sends with its request to join. Only a server above that checks tokens needs it. |
-| `accept.advertise` | The address this server gives to the servers that join it, such as `tls://school.example:7422`. Required under `accept:`. |
+| `accept.advertise` | The address servers and printers that join this one connect to, also from this machine. Required under `accept:`. |
 | `accept.client_listen` | The address and port where this server receives requests to join. Leave it out to use `127.0.0.1:4222`. |
 | `accept.leaf_listen` | Where the servers below keep their connections open. Leave it out to use the port of `client_listen` plus 1000. |
 | `accept.verification` | `tofu`, the default, trusts the key a server presents the first time. `jwt` checks a signed token. |
@@ -378,9 +380,9 @@ many tens of printers use a larger machine.
 ## Network ports
 
 The nodes of this server's own printers join it at the host of
-`accept.advertise` and the port of `client_listen`, because that host is the
-name on the certificate. So this server must reach its own advertised name.
-When it cannot, as behind some routers, it shows none of its printers.
+`accept.advertise` and the port of `client_listen`, as a printer on the network
+does. When this machine cannot reach that address, it shows none of its
+printers (see [Accept servers below](#accept-servers-below)).
 
 A server that accepts others opens two NATS ports. `client_listen` receives the
 requests to join. `leaf_listen` is where the servers below keep their
@@ -417,9 +419,10 @@ Publish ports on the machine only when a server outside that network joins.
 Such a server needs both NATS ports: `client_listen` for its request to join,
 and `leaf_listen` for the connection it keeps open. `advertise` is then the
 address of the published `leaf_listen` port as those servers see it, which is
-the address of the machine and not of the container. `module.yaml` declares the
-port `files` and not the NATS ports, so you publish both NATS ports in the
-compose file yourself.
+the address of the machine and not of the container. This server's own printers
+connect to `advertise` from inside the container, so the machine's address must
+be reachable from there too. `module.yaml` declares the port `files` and not
+the NATS ports, so you publish both NATS ports in the compose file yourself.
 
 ## Read the servers below over HTTP
 
