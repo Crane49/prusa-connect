@@ -1129,6 +1129,7 @@
       new URL(cameras.pushUrl(name), document.baseURI).href}
     {watch}
     foot={cameraFoot}
+    overlay={cameraOverlay}
     {viewOf}
   />
 {/snippet}
@@ -1156,6 +1157,20 @@
     namespace={moduleOf(camera.type)}
     class="size-full"
   />
+{/snippet}
+
+{#snippet cameraOverlay(camera: Camera)}
+  <!-- Only the module that offers the camera's type draws over its picture
+       (ADR-20261126-hkw). -->
+  {@const owner = moduleOf(camera.type)}
+  {#if owner !== undefined}
+    <SlotOutlet
+      screen="printer-detail"
+      name="camera-overlay"
+      camera={camera.name}
+      namespace={owner}
+    />
+  {/if}
 {/snippet}
 
 {#snippet cameraFoot(camera: string)}

@@ -7289,6 +7289,8 @@ export interface components {
             type: string;
         };
         ResourceContributes: {
+            /** @description The controls of a camera of a type the module offers, drawn over its picture wherever the picture is drawn. */
+            camera_overlay?: components["schemas"]["ResourceSection"][] | null;
             /** @description A section under each camera in a printer's Cameras tab. A module draws nothing for a camera it does not know. */
             camera_section?: components["schemas"]["ResourceSection"][] | null;
             /** @description The live view of a camera of a type the module offers, drawn over its picture while a person plays it. */

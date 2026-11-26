@@ -975,6 +975,7 @@ Sign in, and the app draws what the manifest declared:
 | `file-tab` | `file_tab` | A tab of the module's own on a file's page, after the core's tabs. |
 | `camera-section` | `camera_section` | A section under each camera in a printer's Cameras tab. A module draws nothing for a camera it does not know. |
 | `camera-view` | `camera_view` | The live view of a camera of a type the module offers, drawn over its picture while a person plays it. |
+| `camera-overlay` | `camera_overlay` | The controls of a camera of a type the module offers, drawn over its picture wherever the picture is drawn. |
 | `device-file-action` | `device_file_action` | An item in the action menu of each file on a printer's Files tab. A folder has none. |
 | `device-upload-action` | `device_upload_action` | A choice in the question a file dropped on a printer's page asks. The action runs once the copy is on its way. |
 | `device-header` | `device_header` | A place under a printer's header and telemetry, above its tabs, with no frame or heading of the host's. |

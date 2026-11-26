@@ -72,11 +72,22 @@
     class="size-full"
   />
 {/snippet}
+{#snippet overlay(camera: Camera)}
+  {#if owner !== undefined}
+    <SlotOutlet
+      screen="printer-detail"
+      name="camera-overlay"
+      camera={camera.name}
+      namespace={owner}
+    />
+  {/if}
+{/snippet}
 
 <CameraStage
   {...feed}
   overview
   view={drawsView ? view : undefined}
+  {overlay}
   alt={name}
   {declared}
   {deviceId}
