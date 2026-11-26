@@ -113,6 +113,8 @@
   "primitives.stepper.step": "Step {at} of {count}",
   "primitives.toaster.close": "Close toast",
   "primitives.toaster.label": "Notifications",
+  "primitives.valueEditor.above": "At most {max}{unit}",
+  "primitives.valueEditor.below": "At least {min}{unit}",
   "primitives.valueEditor.now": "Now {reading}",
   "primitives.valueEditor.set": "Set",
   "primitives.valueEditor.target": "Target ({unit})",

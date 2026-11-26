@@ -779,6 +779,54 @@ describe('PrinterControlsPanel', () => {
     );
   });
 
+  // A CORE One holds its chamber at 55 °C at most. A higher figure is refused
+  // in the editor, so nothing reaches the printer that it would lower.
+  it('refuses a chamber target above what a CORE One holds', async () => {
+    const onCommand = vi.fn();
+    const chamber: TelemetrySource = {
+      value: (path) =>
+        ({
+          ...READINGS,
+          '/temperature/chamber': 38.4,
+          '/temperature/chamber_target': 0,
+        })[path],
+      points: () => [],
+    };
+    await render(PrinterControlsPanel, {
+      props: props({
+        telemetry: chamber,
+        device: {
+          ...printer('IDLE', [
+            ...EVERY_VERB,
+            'core.command.set_chamber_target_temp',
+            'core.command.set_chamber_target_temp#chamber.target_temp',
+          ]),
+          model: 'COREONE',
+        },
+        commands: { onCommand },
+      }),
+    });
+
+    await page
+      .getByRole('button', { name: 'Set chamber target, currently 0°C' })
+      .click();
+    const surface = await openSurface();
+    const target = surface.getByRole('spinbutton', { name: 'Target (°C)' });
+    const set = surface.getByRole('button', { name: 'Set', exact: true });
+
+    await target.fill('56');
+    await expect.element(surface.getByText('At most 55°C')).toBeVisible();
+    await expect.element(set).toBeDisabled();
+    expect(onCommand).not.toHaveBeenCalled();
+
+    await target.fill('55');
+    await set.click();
+    expect(onCommand).toHaveBeenCalledWith(
+      'core.command.set_chamber_target_temp',
+      { 'chamber.target_temp': '55' },
+    );
+  });
+
   it('draws no chamber row on a printer without one', async () => {
     await render(PrinterControlsPanel, { props: props() });
 

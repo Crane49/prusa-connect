@@ -2395,6 +2395,8 @@
   "primitives.stepper.step": "Krok {at} z {count}",
   "primitives.toaster.close": "Zavřít oznámení",
   "primitives.toaster.label": "Oznámení",
+  "primitives.valueEditor.above": "Nejvýše {max}{unit}",
+  "primitives.valueEditor.below": "Nejméně {min}{unit}",
   "primitives.valueEditor.now": "Nyní {reading}",
   "primitives.valueEditor.set": "Nastavit",
   "primitives.valueEditor.target": "Cíl ({unit})",
