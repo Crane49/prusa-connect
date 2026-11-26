@@ -4954,7 +4954,7 @@ export interface components {
              * @description The value the listing's sort parameter takes to order by this field.
              * @enum {string}
              */
-            field: "urgency" | "name" | "model" | "state" | "last_seen" | "id";
+            field: "urgency" | "name" | "model" | "state" | "last_seen" | "id" | "camera";
         };
         DeviceStateEntry: {
             /** @description Every verb a device in this state accepts, when guarded is true. A verb missing here is one to offer as unavailable in this state. It is a hint: the device's answer to the command decides, and a verb a device's own capability list lacks is one it cannot carry out in any state. */
@@ -12539,8 +12539,8 @@ export interface operations {
                 retired?: "exclude" | "include" | "only";
                 /** @description Return only the devices carrying an issue of one of these severities, comma separated: error, warning, info. It narrows items and total and never the issues rollup. */
                 severity?: string[] | null;
-                /** @description Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. The order is applied before the page is cut, so paging through a sorted fleet walks it once. */
-                sort?: "urgency" | "name" | "model" | "state" | "last_seen" | "id";
+                /** @description Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. The order is applied before the page is cut, so paging through a sorted fleet walks it once. */
+                sort?: "urgency" | "name" | "model" | "state" | "last_seen" | "id" | "camera";
                 /** @description Which way to read the sort field. It is asc unless you say otherwise, and it applies to the sort field, or to urgency when sort is omitted. */
                 order?: "asc" | "desc";
             };
@@ -13136,6 +13136,10 @@ export interface operations {
                      *         {
                      *           "default_order": "asc",
                      *           "field": "id"
+                     *         },
+                     *         {
+                     *           "default_order": "asc",
+                     *           "field": "camera"
                      *         }
                      *       ],
                      *       "total": 12

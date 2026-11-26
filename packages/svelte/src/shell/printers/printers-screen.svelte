@@ -83,6 +83,7 @@
   ];
 
   const SORT_LABEL_KEY: Record<SortField, string> = {
+    camera: 'printers.sort.cameraFirst',
     urgency: 'printers.sort.urgency',
     name: 'printers.sort.name',
     model: 'printers.sort.model',

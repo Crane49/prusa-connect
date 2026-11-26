@@ -3822,7 +3822,8 @@
               "model",
               "state",
               "last_seen",
-              "id"
+              "id",
+              "camera"
             ],
             "type": "string"
           }
@@ -17816,19 +17817,20 @@
             }
           },
           {
-            "description": "Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. The order is applied before the page is cut, so paging through a sorted fleet walks it once.",
+            "description": "Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. The order is applied before the page is cut, so paging through a sorted fleet walks it once.",
             "explode": false,
             "in": "query",
             "name": "sort",
             "schema": {
-              "description": "Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. The order is applied before the page is cut, so paging through a sorted fleet walks it once.",
+              "description": "Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. The order is applied before the page is cut, so paging through a sorted fleet walks it once.",
               "enum": [
                 "urgency",
                 "name",
                 "model",
                 "state",
                 "last_seen",
-                "id"
+                "id",
+                "camera"
               ],
               "examples": [
                 "name"
@@ -18437,6 +18439,10 @@
                     {
                       "default_order": "asc",
                       "field": "id"
+                    },
+                    {
+                      "default_order": "asc",
+                      "field": "camera"
                     }
                   ],
                   "total": 12

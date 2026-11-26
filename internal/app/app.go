@@ -463,6 +463,7 @@ func serveOver(
 		types: declaredSettings{types: supervision.types}, org: bootstrapOrg, log: logger,
 	}
 	fleet.dropCameras = cameraBook.withdraw
+	fleet.cameras = cameraPlane.Cameras
 
 	// The graph a module asks about somebody it has served. It is the same
 	// store every other permission check reaches.
