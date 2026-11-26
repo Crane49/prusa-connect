@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.9.0 - 2026-11-26
+
+### Added
+
+- A camera's status carries `timelapse_since`, the time the module first read its timelapse as running, so every browser counts the timelapse from the same start. A restart of the module starts the count again at the next status.
+
 ## 0.8.1 - 2026-11-26
 
 ### Fixed
