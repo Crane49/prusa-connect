@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.10.2 - 2026-12-03
+
+### Added
+
+- The camera overlay, the How to and Buddy3D cameras pages and the names of the two settings show in Czech when the page is in Czech. The tab names, the setting descriptions and the camera type come from `module.yaml` and stay in English.
+
 ## 0.10.1 - 2026-12-02
 
 ### Fixed
