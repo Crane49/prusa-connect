@@ -3,3 +3,4 @@
 
 ### Added
 - When the page is in Czech, an error a Prusa printer reports shows in Czech, in the words of the printer's own Czech firmware.
+- When the page is in Czech, every error the server reports shows its title and what to do in Czech. The English message and the code stay beside it.
