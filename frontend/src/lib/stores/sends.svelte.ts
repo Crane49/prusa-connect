@@ -638,10 +638,16 @@ export class Sends {
    * its send kept while the person was asked, ahead of the files dropped
    * after it. It answers undefined when the person cancelled it before
    * `work` ran.
+   *
+   * `replacing` says whether `work` deletes the printer's file to make room.
+   * It is true by default. A send that keeps both files lands under a free
+   * name and deletes nothing, so it passes false, and its row reads as
+   * checking the printer and not as deleting a file.
    */
   async inTurn<T>(
     deviceId: string,
     work: () => Promise<T>,
+    { replacing = true }: { replacing?: boolean } = {},
   ): Promise<T | undefined> {
     const held = this.#held.get(deviceId);
     if (held !== undefined) {
@@ -671,7 +677,7 @@ export class Sends {
 
         return undefined;
       }
-      this.#put({ ...waiting, step: 'sending', replacing: true });
+      this.#put({ ...waiting, step: 'sending', replacing });
       try {
         return await work();
       } finally {

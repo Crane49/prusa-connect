@@ -1780,6 +1780,83 @@ describe('Sends and a name the printer holds', () => {
     expect(stepOf('a.bgcode')).toBeUndefined();
   });
 
+  // Keep both sends the file under a free name and deletes nothing on the
+  // printer. A row that reads "Deleting the file on the printer" while that
+  // happens is alarming and wrong, so only a send that replaces says it.
+  it('draws a send that keeps both files as checking, never as replacing', async () => {
+    const { f, sends } = await dropWithTakenPrint();
+    const stepOf = (name: string) =>
+      sends.rows.find((row) => row.name === name)?.step;
+
+    expect(stepOf('a.bgcode')).toBe('asking');
+
+    f.waiting.shift();
+    let finish = (): void => undefined;
+    const kept = sends.inTurn(
+      'p1',
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      { replacing: false },
+    );
+    await tick();
+    expect(stepOf('a.bgcode')).toBe('checking');
+
+    finish();
+    await kept;
+    expect(stepOf('a.bgcode')).toBeUndefined();
+  });
+
+  it('draws a send that keeps both files as checking once a transfer started elsewhere has ended', async () => {
+    const { f, sends } = await dropWithTakenPrint();
+    f.rows.push(elsewhere({ transferId: 't-tab', deviceId: 'p1' }));
+
+    f.waiting.shift();
+    let finish = (): void => undefined;
+    const kept = sends.inTurn(
+      'p1',
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      { replacing: false },
+    );
+    await tick();
+    const row = () => sends.rows.find((one) => one.name === 'a.bgcode');
+    expect(row()?.step).toBe('waiting');
+
+    f.endTransfer('t-tab', 'done');
+    flushSync();
+    await tick();
+    expect(row()?.step).toBe('checking');
+
+    finish();
+    await kept;
+  });
+
+  it('still draws a send that replaces the printer’s file as replacing', async () => {
+    const { f, sends } = await dropWithTakenPrint();
+
+    f.waiting.shift();
+    let finish = (): void => undefined;
+    const replaced = sends.inTurn(
+      'p1',
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      { replacing: true },
+    );
+    await tick();
+    expect(sends.rows.find((row) => row.name === 'a.bgcode')?.step).toBe(
+      'replacing',
+    );
+
+    finish();
+    await replaced;
+  });
+
   it('drops the file once the person keeps the one on the printer', async () => {
     const { f, sends } = await dropWithTakenPrint();
 
