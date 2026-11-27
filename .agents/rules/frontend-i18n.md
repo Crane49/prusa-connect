@@ -130,3 +130,8 @@ switch. A module's catalogue is the same file under the module's own `locales/`
 folder. The application's own texts, the `app` namespace with the menu entries,
 are in `frontend/src/locales/`. A `<tag>.json` put there is read with no code
 change.
+
+A translation speaks to the person the way the rest of the app does, except
+the `printerCode.*` lines. Those keep the printer firmware's own words, so the
+page says what the printer's screen says. Czech uses "ty" everywhere else and
+the firmware's "vy" in those lines, on purpose.
