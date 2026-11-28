@@ -29,8 +29,8 @@ own (SQLite or Postgres, the operator's choice at install).
   clears the reason and note. A printer that reads its NFC tag brings it back
   too.
 - **Upload ZIP.** On a server with no internet, a person downloads the
-  catalogue ZIP on a computer that has internet and uploads it from the
-  Catalogue tab, or with `POST /catalogue/upload` and the ZIP as the body.
+  catalogue ZIP on a computer that has internet. They upload it from the
+  Catalogue tab, or send it as the body of `POST /catalogue/upload`.
   The host writes the body to the data directory, up to the limit the
   operator approved for the route (64 MiB asked), and the module imports it
   from there. Until the operator approves the route in the Uploads tab of
@@ -154,9 +154,9 @@ of its own, so the run needs no network.
 - Search folds case for ASCII letters only on SQLite, whose `lower()` knows no
   more. `Prusament PLA` matches `prusament pla`, and `Šedá` matches `Šedá`,
   but `Ž` does not match `ž`. Postgres folds the whole alphabet.
-- Every request and response body is at most 1 MiB, except the body of
-  `POST /catalogue/upload`, which the host writes to disk up to the limit the
-  operator approved for that route. A list answers at most
+- Every request and response body is at most 1 MiB. The exception is the
+  body of `POST /catalogue/upload`, which the host writes to disk up to the
+  limit the operator approved. A list answers at most
   100 rows, as does a material's spools. Adding spools answers their ids, not
   the spools. A text a person writes is at most 200 bytes, notes 2000, with
   no control character but a tab or a line break.
