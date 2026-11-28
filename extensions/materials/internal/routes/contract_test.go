@@ -258,6 +258,19 @@ func TestEveryRouteAnswersWhatOpenAPISays(t *testing.T) {
 	h.sendHeld(t, doc, "/spools/{id}", http.MethodDelete, "/spools/1", "", http.StatusNoContent)
 
 	h.sendHeld(t, doc, "/custom-materials/{uuid}", http.MethodDelete, "/custom-materials/"+id, "", http.StatusNoContent)
+
+	// The upload's body is a file the host staged, so it goes past send.
+	status, answer := h.upload(t, h.stage(t))
+	if status != http.StatusAccepted {
+		t.Fatalf("POST /catalogue/upload answered %d %v", status, answer)
+	}
+
+	for _, problem := range doc.check("POST /catalogue/upload", answer,
+		doc.answerSchema(t, "/catalogue/upload", http.MethodPost, status)) {
+		t.Error(problem)
+	}
+
+	h.settle(t)
 	h.sendHeld(t, doc, "/catalogue/download", http.MethodPost, "/catalogue/download", "", http.StatusAccepted)
 }
 

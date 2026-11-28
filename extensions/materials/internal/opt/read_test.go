@@ -3,10 +3,12 @@ package opt
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -278,4 +280,60 @@ func deref(n *int) any {
 		return nil
 	}
 	return *n
+}
+
+// directory is a ZIP of n bare central directory records and nothing else,
+// whose end record states n modulo 65536, as zip.NewReader compares it.
+func directory(n int) []byte {
+	var buf bytes.Buffer
+
+	record := make([]byte, 46)
+	copy(record, "PK\x01\x02")
+
+	for range n {
+		buf.Write(record)
+	}
+
+	end := make([]byte, 22)
+	copy(end, "PK\x05\x06")
+	binary.LittleEndian.PutUint16(end[8:], uint16(n))
+	binary.LittleEndian.PutUint16(end[10:], uint16(n))
+	binary.LittleEndian.PutUint32(end[12:], uint32(n*46))
+	buf.Write(end)
+
+	return buf.Bytes()
+}
+
+// A directory of more records than the limit is refused before zip.NewReader
+// holds one File per record, which an upload could make hundreds of MiB.
+func TestReadRefusesADirectoryOverTheLimitBeforeHoldingIt(t *testing.T) {
+	b := directory(200_000)
+
+	var before, after runtime.MemStats
+
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+
+	_, err := Read(bytes.NewReader(b), int64(len(b)), DefaultLimits)
+
+	runtime.ReadMemStats(&after)
+
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("a directory of 200,000 records read as %v", err)
+	}
+
+	if held := after.TotalAlloc - before.TotalAlloc; held > 1<<20 {
+		t.Errorf("refusing it allocated %d bytes", held)
+	}
+}
+
+func TestDirectoryRecordsCountsASignatureAcrossTwoBlocks(t *testing.T) {
+	for _, at := range []int{0, 64<<10 - 3, 64<<10 - 2, 64<<10 - 1, 64 << 10, 128<<10 - 4} {
+		b := make([]byte, 128<<10)
+		copy(b[at:], "PK\x01\x02")
+
+		if n, err := directoryRecords(bytes.NewReader(b), int64(len(b))); n != 1 || err != nil {
+			t.Errorf("a signature at %d counted %d (%v)", at, n, err)
+		}
+	}
 }
