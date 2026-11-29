@@ -183,6 +183,14 @@ const MaxMemoryMiB = 8192
 
 The memory budget a module may recommend, in MiB.
 
+### `KindDriver` {#manifest-kinddriver}
+
+```go
+const KindDriver = "driver"
+```
+
+KindDriver is the kind of a module that serves a printer driver (ADR-20261123-sat).
+
 ### `MaxAllowedOrigins` {#manifest-maxallowedorigins}
 
 ```go
@@ -584,6 +592,22 @@ const AreaRowEnd Area = "row-end"
 
 AreaRowEnd is the trailing edge of each printer in the listing, in the cards, the rows, the table and the camera frames.
 
+#### `AreaJobColumns` {#manifest-areajobcolumns}
+
+```go
+const AreaJobColumns Area = "job-columns"
+```
+
+AreaJobColumns is the columns of the Jobs listing after the core's own, and the values of each print in its narrow rows.
+
+#### `AreaJobFoot` {#manifest-areajobfoot}
+
+```go
+const AreaJobFoot Area = "job-foot"
+```
+
+AreaJobFoot is the part of a print's page under the core's details.
+
 #### `Areas` {#manifest-areas}
 
 ```go
@@ -799,6 +823,22 @@ func (s DeviceSelector) IsZero() bool
 ```
 
 IsZero reports a selector that names no condition. A selector cannot be compared with ==, so test it with IsZero.
+
+### `Driver` {#manifest-driver}
+
+```go
+type Driver struct {
+    // Dialect is a connectorapi.Dialect: what an endpoint needs, the models,
+    // the admission and the state set.
+    Dialect json.RawMessage `json:"dialect"`
+    // Baseline is a connectorapi.Set: what the driver can do for any printer.
+    Baseline json.RawMessage `json:"baseline"`
+}
+```
+
+Driver is the driver block of a driver module: what the host needs of the driver before its process runs. The host reads it at install and never from the process (ADR-20261123-sat rule 3).
+
+Both halves are JSON in the shape sdk/connectorapi defines, and they stay JSON here. The host decodes and checks them, so a package that reads a manifest does not reach the printer contract.
 
 ### `Egress` {#manifest-egress}
 
@@ -1058,6 +1098,9 @@ type Manifest struct {
     // CameraTypes is the camera types the module offers, and nil for a module
     // that offers none (ADR-20261106-km2).
     CameraTypes []CameraType
+    // Driver is the printer driver a driver module serves, and nil for any
+    // other module (ADR-20261123-sat).
+    Driver *Driver
 }
 ```
 
@@ -1451,6 +1494,22 @@ const ScreenPrintDialog Screen = "print-dialog"
 ```
 
 ScreenPrintDialog is the dialog that sends one file to the printers a person ticks.
+
+#### `ScreenJobs` {#manifest-screenjobs}
+
+```go
+const ScreenJobs Screen = "jobs"
+```
+
+ScreenJobs is the listing of the prints the printers ran.
+
+#### `ScreenJobDetail` {#manifest-screenjobdetail}
+
+```go
+const ScreenJobDetail Screen = "job-detail"
+```
+
+ScreenJobDetail is the page of one print.
 
 #### `Screens` {#manifest-screens}
 
@@ -1846,6 +1905,22 @@ const SlotDeviceRow SlotName = "device-row"
 
 SlotDeviceRow is a place at the trailing edge of each printer in every view of the listing, drawn only for what a bundle registers (ADR-20261112-62y).
 
+#### `SlotJobColumn` {#manifest-slotjobcolumn}
+
+```go
+const SlotJobColumn SlotName = "job-column"
+```
+
+SlotJobColumn is a column of the module's own in the Jobs listing, one value for each print. The manifest names its heading.
+
+#### `SlotJobSection` {#manifest-slotjobsection}
+
+```go
+const SlotJobSection SlotName = "job-section"
+```
+
+SlotJobSection is a section of the module's own on a print's page, under the core's details.
+
 #### `SlotName.Field` {#manifest-slotname-field}
 
 ```go
@@ -2000,6 +2075,14 @@ const SubjectPrinterFile
 ```
 
 SubjectPrinterFile hands a printer file reference: the device id, a colon, and the file's path on the printer, such as usb/part.bgcode. A device id never holds a colon, so the first one splits the two, the way it splits a file reference.
+
+#### `SubjectJob` {#manifest-subjectjob}
+
+```go
+const SubjectJob
+```
+
+SubjectJob hands the id of one print, the one the core's jobs routes and the job events carry.
 
 #### `Subject.Doc` {#manifest-subject-doc}
 

@@ -13,6 +13,10 @@
 #
 # An author GitHub links to no account cannot be matched to a signature, so it
 # fails too. Bots sign nothing, as in cla.yml.
+#
+# A fork also accepts the signatures its parent repository recorded. Merging
+# the parent's commits into a fork brings their authors in, and those authors
+# signed CLA.md in the parent, not in the fork.
 set -euo pipefail
 
 REPO="${1:?usage: $0 <owner/repo> <pull request number>}"
@@ -22,18 +26,36 @@ PR="${2:?usage: $0 <owner/repo> <pull request number>}"
 # check, because a check that cannot read the list must not pass.
 err=$(mktemp)
 trap 'rm -f "$err"' EXIT
-if ! signed_json=$(gh api "repos/$REPO/contents/signatures/cla.json?ref=cla-signatures" --jq .content 2>"$err"); then
-	if grep -q "Not Found" "$err"; then
-		signed_json=""
-	else
+
+# signers prints the names signatures/cla.json on the branch cla-signatures of
+# a repository holds, one to a line.
+signers() {
+	local json
+	if ! json=$(gh api "repos/$1/contents/signatures/cla.json?ref=cla-signatures" --jq .content 2>"$err"); then
+		if grep -q "Not Found" "$err"; then
+			return 0
+		fi
 		cat "$err" >&2
-		echo "::error::could not read signatures/cla.json on the branch cla-signatures"
-		exit 1
+		echo "::error::could not read signatures/cla.json on the branch cla-signatures of $1"
+		return 1
 	fi
+	if [ -n "$json" ]; then
+		printf '%s' "$json" | base64 -d | jq -r '.signedContributors[].name'
+	fi
+}
+
+signed=$(signers "$REPO")
+
+if ! parent=$(gh api "repos/$REPO" --jq '.parent.full_name // empty' 2>"$err"); then
+	cat "$err" >&2
+	echo "::error::could not ask GitHub whether $REPO is a fork"
+	exit 1
 fi
-signed=""
-if [ -n "$signed_json" ]; then
-	signed=$(printf '%s' "$signed_json" | base64 -d | jq -r '.signedContributors[].name')
+# A plain assignment, so that set -e stops the check when the list of the
+# parent cannot be read.
+if [ -n "$parent" ]; then
+	parent_signed=$(signers "$parent")
+	signed=$(printf '%s\n%s' "$signed" "$parent_signed")
 fi
 
 authors=$(gh api --paginate "repos/$REPO/pulls/$PR/commits" \

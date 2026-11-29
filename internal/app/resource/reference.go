@@ -27,9 +27,9 @@ var Keys = map[string]config.Key{
 		Default: "`true`",
 	},
 	"resources.<kind>.<name>.hidden_contributions": {
-		Doc: "The places of the module's UI hidden from every viewer, as `<slot>/<id>`, such as " +
-			"`file_action/plan` or `pages/<path>`. A hidden page still opens by link. " +
-			"A dashboard card cannot be hidden.",
+		Doc: "The places of the module's UI hidden from every viewer, as `<slot>/<id>`. " +
+			"A hidden page still opens by link. " +
+			"Dashboard cards, settings tabs and Printer tab cards cannot be hidden.",
 		Default: "none",
 	},
 	"resources.<kind>.<name>.required": {
@@ -206,6 +206,13 @@ var Keys = map[string]config.Key{
 	"resources.<kind>.<name>.module.camera_types": {
 		Doc: "The camera types the module offers, from its manifest's camera_types. A camera added as " +
 			"<namespace>/<name> runs on the generic camera, and the module feeds it its pictures.",
+	},
+	"resources.<kind>.<name>.module.driver.dialect": {
+		Doc: "A driver module's dialect from its manifest: what an endpoint needs and the states its " +
+			"printers report, in connectorapi.Dialect's JSON. The server never asks the process for it.",
+	},
+	"resources.<kind>.<name>.module.driver.baseline": {
+		Doc: "What the module's driver can do for any printer, as connectorapi.Set spells it in JSON.",
 	},
 	"resources.<kind>.<name>.module.options": {
 		Doc: "The settings the module declares, each with its type, its default and its description. " +

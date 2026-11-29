@@ -1796,7 +1796,7 @@
         "additionalProperties": false,
         "properties": {
           "address": {
-            "description": "What the connector dials. The dialect decides what it means: a host and port, a URL, or a serial device path.",
+            "description": "What the connector dials. The dialect decides what it means: a host and port, a URL, or a serial device path. An address carries no user name or password.",
             "maxLength": 253,
             "minLength": 1,
             "type": "string"
@@ -1840,7 +1840,7 @@
         "additionalProperties": false,
         "properties": {
           "address": {
-            "description": "What the connector dials. The dialect decides what it means: a host and port, a URL, or a serial device path.",
+            "description": "What the connector dials. The dialect decides what it means: a host and port, a URL, or a serial device path. An address carries no user name or password.",
             "maxLength": 253,
             "minLength": 1,
             "type": "string"
@@ -2125,7 +2125,7 @@
         "additionalProperties": false,
         "properties": {
           "expires_at": {
-            "description": "When this server stops accepting it. Empty takes ninety days. The latest allowed is 365 days away.",
+            "description": "When this server stops accepting it. Empty takes ninety days. At most 365 days away. Up to five minutes past is taken as 365 days.",
             "format": "date-time",
             "type": "string"
           },
@@ -9787,6 +9787,26 @@
               "null"
             ]
           },
+          "job_column": {
+            "description": "A column of the module's own in the Jobs listing, after the core's. The title is its heading.",
+            "items": {
+              "$ref": "#/components/schemas/ResourceSection"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "job_section": {
+            "description": "A section on a print's page, under the core's details.",
+            "items": {
+              "$ref": "#/components/schemas/ResourceSection"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "pages": {
             "description": "A whole screen with a route of its own, and an entry in the sidebar unless it is hidden.",
             "items": {
@@ -9912,7 +9932,7 @@
             "type": "integer"
           },
           "hidden_contributions": {
-            "description": "UI contributions of a module hidden for every viewer, each as slot key and identity joined by one /: pages/\u003cpath\u003e, or settings, device_card, device_section, device_info_section, device_tab, device_action, file_action or print_section followed by /\u003cid\u003e. Dashboard cards cannot be hidden. At most 64, each at most 200 characters, no duplicates. This hides a menu entry or a block and grants or removes no access: a hidden page still answers a direct link. An entry the module does not declare is kept and has no effect. Omitted or empty hides nothing.",
+            "description": "UI contributions of a module hidden for every viewer, each as slot key and identity joined by one /: pages/\u003cpath\u003e, or device_card, device_section, device_tab, device_action, file_action or print_section followed by /\u003cid\u003e. Dashboard cards, a module's settings tabs and its Printer tab cards cannot be hidden. At most 64, each at most 200 characters, no duplicates. This hides a menu entry or a block and grants or removes no access: a hidden page still answers a direct link. An entry the module does not declare is kept and has no effect. Omitted or empty hides nothing.",
             "examples": [
               [
                 "device_card/fleet-stats"
@@ -10637,7 +10657,7 @@
             "type": "integer"
           },
           "hidden_contributions": {
-            "description": "UI contributions of a module hidden for every viewer, each as slot key and identity joined by one /: pages/\u003cpath\u003e, or settings, device_card, device_section, device_info_section, device_tab, device_action, file_action or print_section followed by /\u003cid\u003e. Dashboard cards cannot be hidden. At most 64, each at most 200 characters, no duplicates. This hides a menu entry or a block and grants or removes no access: a hidden page still answers a direct link. An entry the module does not declare is kept and has no effect. Omitted or empty hides nothing.",
+            "description": "UI contributions of a module hidden for every viewer, each as slot key and identity joined by one /: pages/\u003cpath\u003e, or device_card, device_section, device_tab, device_action, file_action or print_section followed by /\u003cid\u003e. Dashboard cards, a module's settings tabs and its Printer tab cards cannot be hidden. At most 64, each at most 200 characters, no duplicates. This hides a menu entry or a block and grants or removes no access: a hidden page still answers a direct link. An entry the module does not declare is kept and has no effect. Omitted or empty hides nothing.",
             "examples": [
               [
                 "device_card/fleet-stats"
@@ -10918,7 +10938,7 @@
             "type": "array"
           },
           "hidden": {
-            "description": "The entries of its own interface the running module hides now, each as slot key and identity joined by one /, in the form hidden_contributions takes: pages/\u003cpath\u003e, or settings, device_card, device_section, device_info_section, device_tab, device_action, file_action or print_section followed by /\u003cid\u003e. The module states it while it runs, such as when a feature of its own is switched off, and it is empty after each start until the module states it again. A client hides an entry that is here or in hidden_contributions. Like those, a hidden page still answers a direct link. Omitted or empty hides nothing.",
+            "description": "The entries of its own interface the running module hides now, each as slot key and identity joined by one /: pages/\u003cpath\u003e, or settings, device_card, device_section, device_info_section, device_tab, device_action, file_action or print_section followed by /\u003cid\u003e. The module states it while it runs, such as when a feature of its own is switched off, and it is empty after each start until the module states it again. A client hides an entry that is here or in hidden_contributions. Like those, a hidden page still answers a direct link. Omitted or empty hides nothing.",
             "examples": [
               [
                 "pages/customers"
@@ -14390,7 +14410,7 @@
         ]
       },
       "post": {
-        "description": "Mints a bearer token and returns it once; this server keeps only a hash of it. It is accepted wherever a session is on the HTTP surface and resolves to the same principal, with the same grants. A mint takes a sign-in, which is a session or a Prusa Account token that a pairing names a person with. An api credential cannot mint another one, and neither can a token paired to a service account. The expiry is at most 365 days away. Your own takes no grant beyond being signed in. One for another person or for a service account takes configure_resource on the auth resource kind, which is what administering this server's identity means in the graph. The scopes limit what the credential may use of the principal's grants: read observes, operate also acts on printers and writes files, administer allows every grant the principal holds. A credential never reaches more than its principal does. Empty scopes take read.",
+        "description": "Mints a bearer token and returns it once; this server keeps only a hash of it. It is accepted wherever a session is on the HTTP surface and resolves to the same principal, with the same grants. A mint takes a sign-in, which is a session or a Prusa Account token that a pairing names a person with. An api credential cannot mint another one, and neither can a token paired to a service account. The expiry is at most 365 days away, and one up to five minutes past that is taken as 365 days. Your own takes no grant beyond being signed in. One for another person or for a service account takes configure_resource on the auth resource kind, which is what administering this server's identity means in the graph. The scopes limit what the credential may use of the principal's grants: read observes, operate also acts on printers and writes files, administer allows every grant the principal holds. A credential never reaches more than its principal does. Empty scopes take read.",
         "operationId": "create-credential",
         "requestBody": {
           "content": {
