@@ -167,7 +167,7 @@ func (a accounts) ChangePassword(ctx context.Context, id, current, next string) 
 
 	token, cred, err := auth.IssueAtGeneration(ctx, a.sessions, id, auth.KindSession, time.Now(), generation)
 	if err != nil {
-		return httpapi.Session{}, httpfault.Unexpected("open a session after the password change")
+		return httpapi.Session{}, httpfault.Unexpected("open a session after the password change").Wrap(err)
 	}
 
 	return httpapi.Session{Token: string(token), ExpiresAt: cred.ExpiresAt}, nil
@@ -196,7 +196,10 @@ func (a accounts) ResetPassword(ctx context.Context, id, next string) error {
 func (a accounts) endCredentials(ctx context.Context, id string) error {
 	ended, err := revokeAccountCredentials(ctx, a.verifier, a.pairings, id)
 	if err != nil {
-		return httpfault.Unexpected("end the sessions and api credentials of the account that changed")
+		// A cancellation stays a failure here, unlike in accountRefusal. The
+		// password has changed and the old credentials may still work, which an
+		// operator has to see even when the caller has left.
+		return httpfault.Unexpected("end the sessions and api credentials of the account that changed").Wrap(err)
 	}
 
 	if ended != (endedCredentials{}) {
@@ -452,7 +455,13 @@ func accountRefusal(err error) error {
 		return raised
 	}
 
-	return httpfault.Unexpected("read or write the account store")
+	// A caller who hung up is not a failure of this store. The HTTP surface
+	// tells the two apart, and only while the cancellation is not a fault.
+	if errors.Is(err, context.Canceled) {
+		return fmt.Errorf("read or write the account store: %w", err)
+	}
+
+	return httpfault.Unexpected("read or write the account store").Wrap(err)
 }
 
 // invalidAccountFault names the field the store refused, so a caller is not

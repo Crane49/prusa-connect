@@ -295,7 +295,7 @@ export interface paths {
         put?: never;
         /**
          * Mint an api credential
-         * @description Mints a bearer token and returns it once; this server keeps only a hash of it. It is accepted wherever a session is on the HTTP surface and resolves to the same principal, with the same grants. A mint takes a sign-in, which is a session or a Prusa Account token that a pairing names a person with. An api credential cannot mint another one, and neither can a token paired to a service account. The expiry is at most 365 days away. Your own takes no grant beyond being signed in. One for another person or for a service account takes configure_resource on the auth resource kind, which is what administering this server's identity means in the graph. The scopes limit what the credential may use of the principal's grants: read observes, operate also acts on printers and writes files, administer allows every grant the principal holds. A credential never reaches more than its principal does. Empty scopes take read.
+         * @description Mints a bearer token and returns it once; this server keeps only a hash of it. It is accepted wherever a session is on the HTTP surface and resolves to the same principal, with the same grants. A mint takes a sign-in, which is a session or a Prusa Account token that a pairing names a person with. An api credential cannot mint another one, and neither can a token paired to a service account. The expiry is at most 365 days away, and one up to five minutes past that is taken as 365 days. Your own takes no grant beyond being signed in. One for another person or for a service account takes configure_resource on the auth resource kind, which is what administering this server's identity means in the graph. The scopes limit what the credential may use of the principal's grants: read observes, operate also acts on printers and writes files, administer allows every grant the principal holds. A credential never reaches more than its principal does. Empty scopes take read.
          */
         post: operations["create-credential"];
         delete?: never;
@@ -4075,7 +4075,7 @@ export interface components {
             state: "connected" | "connecting" | "disconnected" | "error" | "unknown";
         };
         ConnectorEndpoint: {
-            /** @description What the connector dials. The dialect decides what it means: a host and port, a URL, or a serial device path. */
+            /** @description What the connector dials. The dialect decides what it means: a host and port, a URL, or a serial device path. An address carries no user name or password. */
             address: string;
             /** @description The connector instance that dials this address, by the name it is declared under in core.connectors. */
             connector: string;
@@ -4091,7 +4091,7 @@ export interface components {
             version: string;
         };
         ConnectorEndpointBody: {
-            /** @description What the connector dials. The dialect decides what it means: a host and port, a URL, or a serial device path. */
+            /** @description What the connector dials. The dialect decides what it means: a host and port, a URL, or a serial device path. An address carries no user name or password. */
             address: string;
             /** @description The connector instance that dials this address, by the name it is declared under in core.connectors. */
             connector: string;
@@ -4202,7 +4202,7 @@ export interface components {
         CredentialBody: {
             /**
              * Format: date-time
-             * @description When this server stops accepting it. Empty takes ninety days. The latest allowed is 365 days away.
+             * @description When this server stops accepting it. Empty takes ninety days. At most 365 days away. Up to five minutes past is taken as 365 days.
              */
             expires_at?: string;
             /** @description A label for the listing: which script or machine holds this one. */
@@ -7319,6 +7319,10 @@ export interface components {
             file_tab?: components["schemas"]["ResourceSection"][] | null;
             /** @description What the file holds, drawn in place of the core's part, in the Contents tab of the file's page. */
             file_view?: components["schemas"]["ResourceSection"][] | null;
+            /** @description A column of the module's own in the Jobs listing, after the core's. The title is its heading. */
+            job_column?: components["schemas"]["ResourceSection"][] | null;
+            /** @description A section on a print's page, under the core's details. */
+            job_section?: components["schemas"]["ResourceSection"][] | null;
             /** @description A whole screen with a route of its own, and an entry in the sidebar unless it is hidden. */
             pages?: components["schemas"]["ResourcePage"][] | null;
             /** @description A section of the print dialog, below the printers, for a file on a storage of this server. */
@@ -7373,7 +7377,7 @@ export interface components {
              */
             generation: number;
             /**
-             * @description UI contributions of a module hidden for every viewer, each as slot key and identity joined by one /: pages/<path>, or settings, device_card, device_section, device_info_section, device_tab, device_action, file_action or print_section followed by /<id>. Dashboard cards cannot be hidden. At most 64, each at most 200 characters, no duplicates. This hides a menu entry or a block and grants or removes no access: a hidden page still answers a direct link. An entry the module does not declare is kept and has no effect. Omitted or empty hides nothing.
+             * @description UI contributions of a module hidden for every viewer, each as slot key and identity joined by one /: pages/<path>, or device_card, device_section, device_tab, device_action, file_action or print_section followed by /<id>. Dashboard cards, a module's settings tabs and its Printer tab cards cannot be hidden. At most 64, each at most 200 characters, no duplicates. This hides a menu entry or a block and grants or removes no access: a hidden page still answers a direct link. An entry the module does not declare is kept and has no effect. Omitted or empty hides nothing.
              * @example [
              *       "device_card/fleet-stats"
              *     ]
@@ -7692,7 +7696,7 @@ export interface components {
              */
             generation?: number;
             /**
-             * @description UI contributions of a module hidden for every viewer, each as slot key and identity joined by one /: pages/<path>, or settings, device_card, device_section, device_info_section, device_tab, device_action, file_action or print_section followed by /<id>. Dashboard cards cannot be hidden. At most 64, each at most 200 characters, no duplicates. This hides a menu entry or a block and grants or removes no access: a hidden page still answers a direct link. An entry the module does not declare is kept and has no effect. Omitted or empty hides nothing.
+             * @description UI contributions of a module hidden for every viewer, each as slot key and identity joined by one /: pages/<path>, or device_card, device_section, device_tab, device_action, file_action or print_section followed by /<id>. Dashboard cards, a module's settings tabs and its Printer tab cards cannot be hidden. At most 64, each at most 200 characters, no duplicates. This hides a menu entry or a block and grants or removes no access: a hidden page still answers a direct link. An entry the module does not declare is kept and has no effect. Omitted or empty hides nothing.
              * @example [
              *       "device_card/fleet-stats"
              *     ]
@@ -7831,7 +7835,7 @@ export interface components {
             /** @description The components this bundle hands other modules' bundles. */
             exports?: components["schemas"]["ResourceUIExport"][];
             /**
-             * @description The entries of its own interface the running module hides now, each as slot key and identity joined by one /, in the form hidden_contributions takes: pages/<path>, or settings, device_card, device_section, device_info_section, device_tab, device_action, file_action or print_section followed by /<id>. The module states it while it runs, such as when a feature of its own is switched off, and it is empty after each start until the module states it again. A client hides an entry that is here or in hidden_contributions. Like those, a hidden page still answers a direct link. Omitted or empty hides nothing.
+             * @description The entries of its own interface the running module hides now, each as slot key and identity joined by one /: pages/<path>, or settings, device_card, device_section, device_info_section, device_tab, device_action, file_action or print_section followed by /<id>. The module states it while it runs, such as when a feature of its own is switched off, and it is empty after each start until the module states it again. A client hides an entry that is here or in hidden_contributions. Like those, a hidden page still answers a direct link. Omitted or empty hides nothing.
              * @example [
              *       "pages/customers"
              *     ]

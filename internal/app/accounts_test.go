@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/platform/auth"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth/dbstore"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
+	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
 )
 
@@ -783,4 +785,45 @@ func TestAPasswordChangeEndsAChainThroughAnotherPerson(t *testing.T) {
 		_, err = pairingRows.Lookup(t.Context(), "prusa-account", subject)
 		require.ErrorIsf(t, err, auth.ErrNoPairing, "the pairing %q survived the root's change", subject)
 	}
+}
+
+// TestAnAccountStoreThatCannotBeWrittenKeepsItsCause is the account store
+// failing under a request. The answer is redacted, so the cause carried here
+// is what reaches the log line under the trace id.
+func TestAnAccountStoreThatCannotBeWrittenKeepsItsCause(t *testing.T) {
+	t.Parallel()
+
+	host := testHost(t)
+	local, _ := wiredAccountsOn(t, localCore(t), host)
+
+	_, err := local.Setup(t.Context(), httpapi.NewAccount{Username: testOwner, Password: testPassword})
+	require.NoError(t, err)
+
+	require.NoError(t, host.db.Close())
+
+	_, err = local.Create(t.Context(), httpapi.NewAccount{Username: "grace@example.com", Password: testPassword})
+	requireFaultCode(t, err, httpfault.CodeUnexpected())
+	require.ErrorContains(t, err, "database is closed")
+}
+
+// TestACallerThatLeavesDuringAnAccountCallIsNotAFailure is the account store
+// answering a request whose caller hung up. The cancellation reaches the HTTP
+// surface as itself, so it is answered as an abandoned request and not logged
+// as a failure of this server.
+func TestACallerThatLeavesDuringAnAccountCallIsNotAFailure(t *testing.T) {
+	t.Parallel()
+
+	local, _ := wiredAccounts(t, localCore(t))
+
+	_, err := local.Setup(t.Context(), httpapi.NewAccount{Username: testOwner, Password: testPassword})
+	require.NoError(t, err)
+
+	caller, hangUp := context.WithCancel(t.Context())
+	hangUp()
+
+	_, err = local.List(caller)
+	require.ErrorIs(t, err, context.Canceled)
+
+	_, isFault := errors.AsType[*fault.Fault](err)
+	require.False(t, isFault, "the cancellation was turned into a fault, which the HTTP surface logs as a failure")
 }
