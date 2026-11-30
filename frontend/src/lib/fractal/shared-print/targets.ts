@@ -10,6 +10,20 @@ export interface OwnPrinter {
   readonly operable: boolean;
 }
 
+/**
+ * The printers of this server the person on the page administers, by their
+ * identifier. They are the ones whose grants that person may read and write.
+ */
+export const administeredOf = (
+  devices: readonly {
+    readonly id: string;
+    readonly actions?: readonly string[] | null;
+  }[],
+): string[] =>
+  devices
+    .filter((device) => device.actions?.includes('administer') === true)
+    .map((device) => device.id);
+
 export type SharedPrintReason = 'stale' | 'notAllowed' | 'notReady' | 'busy';
 
 /** One printer as the dialog draws it. */

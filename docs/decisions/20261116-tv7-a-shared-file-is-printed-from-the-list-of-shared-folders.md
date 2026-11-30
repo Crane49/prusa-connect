@@ -73,9 +73,10 @@ ADR-20261023-7r3 rules 41 to 47.
     the person on the page, and sends the print after it. A printer whose
     grant the core refuses gets no print, and the dialog shows the refusal.
 13. The dialog does that for a person whose actions on the printer include
-    `administer`. It reads the grants of each such printer when it opens, and
-    says under the printer that the print gives the link the right to operate
-    it. It ticks no such printer for the person. The dialog withdraws no
+    `administer`. It reads the grants of each such printer with the printers:
+    when it opens, on Refresh and after a send. It says under the printer that
+    the print gives the link the right to operate it, and that the right
+    stays. It ticks no such printer for the person. The dialog withdraws no
     grant.
 
 ## what follows
@@ -108,8 +109,8 @@ ADR-20261023-7r3 rules 41 to 47.
 - the grant stays after the print. With `command_principal` set to `self` it
   also lets the servers above command that printer, because their calls run
   as the module then
-- the dialog asks the core once for each printer the person administers when
-  it opens
+- each read of the printers asks the core once for each printer the person
+  administers. A change of the devices of this server asks nothing
 - the dialog names the link `sink:fractal`. A server that installs the
   module under another name gets a grant for a name nothing holds
 - the node of a printer takes `PrintFile` only once it heard the printer say

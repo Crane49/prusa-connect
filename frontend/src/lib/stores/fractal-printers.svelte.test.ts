@@ -417,29 +417,51 @@ describe('FractalPrinters', () => {
     });
   });
 
-  it('knows whether the link may operate a printer by its grants', async () => {
-    const stub = bind(stubClient({}).client);
-    const held = new FractalPrinters(
-      stub,
-      undefined,
-      grantsOf([
-        { relation: 'owner', subject: 'user:operator' },
-        { relation: 'operator', subject: 'sink:fractal' },
-      ]).grants,
-    );
-    const another = new FractalPrinters(
-      stub,
-      undefined,
-      grantsOf([
-        { relation: 'viewer', subject: 'sink:fractal' },
-        { relation: 'operator', subject: 'sink:queue' },
-      ]).grants,
-    );
+  it('reads with the printers which of them the link may not operate', async () => {
+    const lacking = (items: { relation: string; subject: string }[]) =>
+      new FractalPrinters(
+        bind(stubClient(tree).client),
+        undefined,
+        grantsOf(items).grants,
+      );
+    const held = lacking([
+      { relation: 'owner', subject: 'user:operator' },
+      { relation: 'operator', subject: 'sink:fractal' },
+    ]);
+    const another = lacking([
+      { relation: 'viewer', subject: 'sink:fractal' },
+      { relation: 'operator', subject: 'sink:queue' },
+    ]);
+    const unasked = lacking([]);
+
+    await Promise.all([
+      held.load('hq/brno', ['a']),
+      another.load('hq/brno', ['a']),
+      unasked.load('hq/brno'),
+    ]);
 
     expect({
-      held: await held.linkOperates('a'),
-      another: await another.linkOperates('a'),
-    }).toEqual({ held: true, another: false });
+      held: held.lacks('a'),
+      another: another.lacks('a'),
+      unasked: unasked.lacks('a'),
+    }).toEqual({ held: false, another: true, unasked: false });
+  });
+
+  it('knows the link may operate a printer once it was let', async () => {
+    const store = new FractalPrinters(
+      bind(stubClient(tree).client),
+      undefined,
+      grantsOf([]).grants,
+    );
+    await store.load('hq/brno', ['a']);
+
+    const before = store.lacks('a');
+    await store.allow('a');
+
+    expect({ before, after: store.lacks('a') }).toEqual({
+      before: true,
+      after: false,
+    });
   });
 
   it('cannot let the link operate a printer without the grants of the core', () => {

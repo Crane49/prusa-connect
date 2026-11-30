@@ -49,7 +49,11 @@
     type FractalPrinters,
   } from '../../stores/fractal-printers.svelte';
   import type { SharedEntry } from '../../stores/fractal-stores.svelte';
-  import { sharedPrintTargetsOf, type SharedPrintTarget } from './targets';
+  import {
+    administeredOf,
+    sharedPrintTargetsOf,
+    type SharedPrintTarget,
+  } from './targets';
 
   let {
     open,
@@ -91,16 +95,6 @@
   let failures = $state.raw<{ node: string; name: string; fault: FaultText }[]>(
     [],
   );
-
-  // The printers of this server the link may not operate yet, by their
-  // identifier. A print by a person who administers one writes that grant
-  // first, which only they may do.
-  let lacking = $state.raw<ReadonlySet<string>>(new Set());
-  // The printers the last read of the grants answered for. Until it is the
-  // list on screen, the dialog ticks nothing for the person.
-  let answeredFor = $state('');
-  // Counts the reads. An answer of an earlier read records nothing.
-  let asked = 0;
 
   // The file the send on its way, or the last one, was for.
   let sentFor: string | undefined;
@@ -175,51 +169,10 @@
   const idOf = (row: SharedPrintTarget): string =>
     row.node.slice(here.length + 1);
 
-  // The printers of this server the person administers, which are the ones
-  // whose grants they may read and write.
-  const administered = $derived(
-    printers.canAllow
-      ? targets
-          .filter(
-            (row) =>
-              row.own &&
-              devices
-                .find((one) => one.id === idOf(row))
-                ?.actions?.includes('administer') === true,
-          )
-          .map(idOf)
-      : [],
-  );
-
+  // A print on such a printer writes the grant first, which the person on
+  // the page may do because they administer it.
   const grants = (row: SharedPrintTarget): boolean =>
-    row.own && lacking.has(idOf(row));
-
-  const readGrants = async (ids: readonly string[]): Promise<void> => {
-    asked += 1;
-    const mine = asked;
-    const answers = await Promise.all(
-      ids.map(async (id) => {
-        try {
-          return (await printers.linkOperates(id)) ? undefined : id;
-        } catch {
-          // The print is then refused by the server, which the dialog shows.
-          return undefined;
-        }
-      }),
-    );
-    if (mine !== asked) return;
-    lacking = new Set(answers.filter((id) => id !== undefined));
-    answeredFor = ids.join(' ');
-  };
-
-  $effect(() => {
-    const ids = administered;
-    if (!open) return;
-
-    untrack(() => {
-      void readGrants(ids);
-    });
-  });
+    row.own && printers.lacks(idOf(row));
 
   const loadFault = $derived(
     printers.error === undefined ? undefined : describeFault(printers.error),
@@ -296,14 +249,7 @@
   $effect(() => {
     const answered =
       printers.loaded && !printers.loading && printers.error === undefined;
-    if (
-      !open ||
-      picked ||
-      busy ||
-      answeredFor !== administered.join(' ') ||
-      !answered ||
-      targets.length === 0
-    ) {
+    if (!open || picked || busy || !answered || targets.length === 0) {
       return;
     }
 
@@ -338,7 +284,7 @@
   };
 
   const refresh = (): void => {
-    void printers.load(here);
+    void printers.load(here, administeredOf(devices));
   };
 
   // The grant comes first, so the print is not refused for the lack of it.
@@ -349,7 +295,6 @@
     if (grants(row)) {
       try {
         await printers.allow(idOf(row));
-        lacking = new Set([...lacking].filter((id) => id !== idOf(row)));
       } catch (thrown) {
         return thrown;
       }

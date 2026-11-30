@@ -61,7 +61,7 @@
     type SharedPlace,
     type SharedStore,
   } from '../../stores/fractal-stores.svelte';
-  import { SharedPrintDialog } from '../shared-print';
+  import { administeredOf, SharedPrintDialog } from '../shared-print';
 
   let {
     stores,
@@ -104,7 +104,7 @@
   const print = (row: SharedEntry): void => {
     printing = row;
     printOpen = true;
-    void printers?.load(stores.node);
+    void printers?.load(stores.node, administeredOf(devices ?? []));
   };
 
   onMount(() => {

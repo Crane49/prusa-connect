@@ -12,6 +12,7 @@ import {
 } from '../../stores/fractal-printers.svelte';
 import type { SharedEntry } from '../../stores/fractal-stores.svelte';
 import SharedPrintDialog from './shared-print-dialog.svelte';
+import { administeredOf } from './targets';
 
 const HERE = 'hq/brno';
 
@@ -129,12 +130,17 @@ const file: SharedEntry = {
   identity: 'sha256:x3AP',
 };
 
-const open = (
+// The page reads the grants with the printers when it opens the dialog, so a
+// test with a printer the person administers reads them the same way.
+const open = async (
   printers: FractalPrinters,
   closed: boolean[] = [],
   devices = [device({ id: 'none' })],
-) =>
-  render(SharedPrintDialog, {
+) => {
+  const administered = administeredOf(devices);
+  if (administered.length > 0) await printers.load(HERE, administered);
+
+  return render(SharedPrintDialog, {
     props: {
       open: true,
       onOpenChange: (next: boolean) => {
@@ -146,6 +152,7 @@ const open = (
       devices,
     },
   });
+};
 
 const send = () => page.getByRole('button', { name: 'Print', exact: true });
 
@@ -396,7 +403,7 @@ describe('SharedPrintDialog', () => {
   });
 
   const WILL_ALLOW =
-    'The print gives the Fractal link the right to operate this printer.';
+    'The print gives the Fractal link the right to operate this printer. The right stays after the print.';
   const mine = (actions: string[]) => [
     device({ id: 'a', name: 'Anna', state: { '/state': 'READY' }, actions }),
   ];
@@ -459,6 +466,19 @@ describe('SharedPrintDialog', () => {
       .element(page.getByText('you may not write grants'))
       .toBeVisible();
     expect(sent).toEqual([]);
+  });
+
+  it('reads no grant again when the devices of this server change', async () => {
+    const { printers, grants } = await over(printerOf('a', 'READY'));
+    const screen = await open(printers, [], mine(ADMIN));
+    await expect.element(page.getByText(WILL_ALLOW)).toBeVisible();
+
+    for (let patch = 0; patch < 5; patch += 1) {
+      await screen.rerender({ devices: mine(ADMIN) });
+    }
+
+    await expect.element(page.getByText(WILL_ALLOW)).toBeVisible();
+    expect(grants.asked).toEqual(['a']);
   });
 
   it('asks about no grant for a person who does not administer the printer', async () => {

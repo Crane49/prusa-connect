@@ -118,6 +118,9 @@ export class FractalPrinters {
   #loading = $state(false);
   #loaded = $state(false);
   #error = $state<unknown>(undefined);
+  // The printers of this server the link may not operate, as the last read
+  // found them.
+  #lacking = $state.raw<readonly string[]>([]);
   // One flight per piece of data.
   #flight: Promise<void> | undefined;
   // Counts the resets. A read that started before a reset records nothing.
@@ -144,19 +147,12 @@ export class FractalPrinters {
   }
 
   /**
-   * Whether the Fractal link may operate one printer of this server, by the
-   * grants written on that printer. Without the grants of the core it answers
-   * yes, so no page offers what it cannot write.
+   * Whether the last read found that the Fractal link may not operate this
+   * printer of this server. It is false for a printer the read did not ask
+   * about.
    */
-  async linkOperates(device: string): Promise<boolean> {
-    if (this.#grants === undefined) return true;
-    const page = await this.#grants.listGrants({
-      path: { object_type: 'device', object_id: device },
-    });
-
-    return (page.items ?? []).some(
-      (one) => one.relation === OPERATOR && one.subject === LINK,
-    );
+  lacks(device: string): boolean {
+    return this.#lacking.includes(device);
   }
 
   /**
@@ -168,6 +164,7 @@ export class FractalPrinters {
       path: { object_type: 'device', object_id: device },
       body: { relation: OPERATOR, subject: LINK },
     });
+    this.#lacking = this.#lacking.filter((id) => id !== device);
   }
 
   /** Every printer below this server. Read-only by design: the server owns it. */
@@ -189,9 +186,13 @@ export class FractalPrinters {
     return this.#error;
   }
 
-  /** Reads the printers below the server at this place in the tree. */
-  load(node: string): Promise<void> {
-    this.#flight ??= this.#read(node).finally(() => {
+  /**
+   * Reads the printers below the server at this place in the tree. For each
+   * printer of this server named in administered it also reads whether the
+   * link may operate it, which only a person who administers it may ask.
+   */
+  load(node: string, administered: readonly string[] = []): Promise<void> {
+    this.#flight ??= this.#read(node, administered).finally(() => {
       this.#flight = undefined;
     });
 
@@ -237,6 +238,7 @@ export class FractalPrinters {
     this.#loading = false;
     this.#loaded = false;
     this.#error = undefined;
+    this.#lacking = [];
     this.#flight = undefined;
   }
 
@@ -250,7 +252,32 @@ export class FractalPrinters {
     }
   }
 
-  async #read(node: string): Promise<void> {
+  // A printer whose grants cannot be read counts as one the link may operate.
+  // The server then refuses the print, and the page shows that.
+  async #lacks(devices: readonly string[]): Promise<string[]> {
+    const grants = this.#grants;
+    if (grants === undefined) return [];
+    const lacking = await Promise.all(
+      devices.map(async (device) => {
+        try {
+          const page = await grants.listGrants({
+            path: { object_type: 'device', object_id: device },
+          });
+          const held = (page.items ?? []).some(
+            (one) => one.relation === OPERATOR && one.subject === LINK,
+          );
+
+          return held ? undefined : device;
+        } catch {
+          return undefined;
+        }
+      }),
+    );
+
+    return lacking.filter((device) => device !== undefined);
+  }
+
+  async #read(node: string, administered: readonly string[]): Promise<void> {
     const resets = this.#resets;
     this.#loading = true;
     try {
@@ -264,9 +291,11 @@ export class FractalPrinters {
         items.push(...answer.items);
         after = answer.next;
       } while (after !== undefined);
+      const lacking = await this.#lacks(administered);
       if (resets !== this.#resets) return;
 
       this.#printers = printersOf(items);
+      this.#lacking = lacking;
       this.#error = undefined;
     } catch (thrown) {
       if (resets !== this.#resets) return;
