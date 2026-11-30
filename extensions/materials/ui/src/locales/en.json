@@ -434,5 +434,6 @@
   "error.materials/SPOOL_ON_ANOTHER_TOOL": "This spool is on another printer tool. Unassign it there first.",
   "error.materials/SPOOL_INVALID": "One field of this spool is outside what the module accepts.",
   "error.materials/STORE_FAILED": "The record store did not answer. Try again in a moment.",
-  "error.materials/TOOL_REFUSED": "The material on this tool cannot be changed in the printer's current state."
+  "error.materials/TOOL_REFUSED": "The material on this tool cannot be changed in the printer's current state.",
+  "error.materials/UPLOAD_NOT_APPROVED": "The operator has not approved catalogue uploads yet."
 }

@@ -328,3 +328,28 @@ func TestEveryCodeThisModuleAnswersIsInTheDocument(t *testing.T) {
 		}
 	}
 }
+
+// TestEveryCodeThisModuleAnswersHasAText holds the code table to the texts
+// the pane shows. A code without an error line in a locale reaches the
+// person as the server's raw English detail.
+func TestEveryCodeThisModuleAnswersHasAText(t *testing.T) {
+	t.Parallel()
+
+	for _, locale := range []string{"en", "cs"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "ui", "src", "locales", locale+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var texts map[string]string
+		if err = json.Unmarshal(raw, &texts); err != nil {
+			t.Fatalf("read %s.json: %v", locale, err)
+		}
+
+		for _, code := range routes.Codes() {
+			if strings.TrimSpace(texts["error."+code.Name]) == "" {
+				t.Errorf("%s.json has no text for %s", locale, code.Name)
+			}
+		}
+	}
+}

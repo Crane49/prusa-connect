@@ -434,5 +434,6 @@
   "error.materials/SPOOL_ON_ANOTHER_TOOL": "Tato cívka je v jiném nástroji tiskárny. Nejdřív ji tam odeber.",
   "error.materials/SPOOL_INVALID": "Jedno pole této cívky je mimo hodnoty, které modul přijímá.",
   "error.materials/STORE_FAILED": "Úložiště záznamů neodpovědělo. Zkus to za chvíli znovu.",
-  "error.materials/TOOL_REFUSED": "Materiál v tomto nástroji nelze změnit v aktuálním stavu tiskárny."
+  "error.materials/TOOL_REFUSED": "Materiál v tomto nástroji nelze změnit v aktuálním stavu tiskárny.",
+  "error.materials/UPLOAD_NOT_APPROVED": "Správce zatím nepovolil nahrávání katalogu."
 }
