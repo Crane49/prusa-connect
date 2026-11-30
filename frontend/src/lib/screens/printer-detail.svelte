@@ -1002,6 +1002,7 @@
         history={detail}
         recent={detail.recent}
         files={detail}
+        outlines={detail}
         {transfers}
         {thumbnailFor}
         historyHref={jobsOfPrinterHref(deviceId)}

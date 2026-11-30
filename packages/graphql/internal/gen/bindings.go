@@ -322,6 +322,7 @@ var objects = []objectBinding{
 			"path", "name", "display_name", "folder", "size", "modified", "read_only", "estimated_seconds",
 			"printer_model", "layer_height_mm", "material",
 		},
+		Absent: map[string]string{"objects": absentNotOnWire},
 	},
 	{
 		Schema: "DeviceStorages",

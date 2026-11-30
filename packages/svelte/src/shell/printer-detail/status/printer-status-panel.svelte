@@ -48,6 +48,7 @@
     wireStateOf,
   } from './presentation';
   import PrintControls from './print-controls.svelte';
+  import PrintObjects from './print-objects.svelte';
   import PrinterDialog from './printer-dialog.svelte';
   import type { PrinterStatusPanelProps } from './types';
 
@@ -67,6 +68,7 @@
     history,
     recent,
     files,
+    outlines,
     historyHref,
     thumbnailFor,
     onUpload,
@@ -641,6 +643,16 @@
           </div>
         {:else}
           {@render compactPrint()}
+        {/if}
+        {#if split}
+          <PrintObjects
+            {device}
+            {telemetry}
+            {commands}
+            wireState={wireStateOf(telemetry, device)}
+            path={job.path}
+            {outlines}
+          />
         {/if}
       </CardContent>
     </Card>

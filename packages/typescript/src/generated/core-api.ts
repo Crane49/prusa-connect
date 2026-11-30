@@ -4608,6 +4608,8 @@ export interface components {
             modified?: string;
             /** @description What the printer addresses the entry by. On a FAT storage that is the short name, which is not what a person reads. */
             name: string;
+            /** @description The objects the slicer labelled, in the order of its objects_info, with the outline of each on the bed. A printer cancels an object by its id. Present only on the directory of an answer about one print file that labels any. */
+            objects?: components["schemas"]["PrintObject"][] | null;
             /** @description The storage-prefixed path, such as usb/models/part.bgcode. It is what the files endpoint takes. */
             path: string;
             /** @description The printer the file was sliced for, such as XL2IS. Present only on the directory of an answer about one print file that names it. */

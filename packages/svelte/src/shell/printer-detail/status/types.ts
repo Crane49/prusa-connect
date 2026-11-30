@@ -17,6 +17,9 @@ export type PrinterTransferRow = PrinterTransferSource['inFlight'][number];
 /** Which of the files the prints name the printer still holds. */
 export type PrinterHeldFiles = Pick<DeviceDetail, 'checkHeld' | 'holds'>;
 
+/** The objects the printed file labels, with their outlines. */
+export type PrinterOutlines = Pick<DeviceDetail, 'outlines' | 'readOutlines'>;
+
 export interface PrinterStatusPanelProps {
   /** The printer's record. The panel reads the job and the capabilities off it. */
   device: Device;
@@ -48,6 +51,8 @@ export interface PrinterStatusPanelProps {
    * those, as Prusa Connect does. Absent, it is offered for every file.
    */
   files?: PrinterHeldFiles | undefined;
+  /** The outlines of the objects the printed file labels, drawn on the bed. */
+  outlines?: PrinterOutlines | undefined;
   /** Where the whole history is, which is the Info tab. */
   historyHref?: string | undefined;
   /**
