@@ -1144,6 +1144,7 @@
         go={(path: string) => {
           ctx.go(path);
         }}
+        shortcuts
       />
     </div>
   {/key}

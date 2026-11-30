@@ -23,12 +23,15 @@
     settings,
     pushUrlOf,
     go,
+    shortcuts = false,
   }: {
     feed: CameraFeed;
     /** The declared cameras, which the screen reads once it opens. */
     settings: CameraSettings;
     pushUrlOf: (camera: string) => string;
     go: (path: string) => void;
+    /** Whether F and Space act on this camera, as they do on a printer's page. */
+    shortcuts?: boolean;
   } = $props();
 
   const slots = getSlotContext();
@@ -86,6 +89,7 @@
 <CameraStage
   {...feed}
   overview
+  {shortcuts}
   view={drawsView ? view : undefined}
   {overlay}
   alt={name}

@@ -281,6 +281,7 @@
           fault={saved === camera.name ? saveFault : undefined}
           onSave={change}
           bind:playing={() => playing.has(camera.name), play(camera.name)}
+          shortcuts
         />
         {@render foot?.(camera.name)}
       </CardContent>

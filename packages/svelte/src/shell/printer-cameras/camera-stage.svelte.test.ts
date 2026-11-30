@@ -107,3 +107,88 @@ it('opens camera problems and restores focus on Escape', async () => {
     .not.toBeInTheDocument();
   await expect.element(trigger).toHaveFocus();
 });
+
+describe('camera keys', () => {
+  const second = { ...camera, name: 'rear-cam' };
+
+  it('expands with F and plays with Space on the only camera that takes keys', async () => {
+    await render(CameraStage, { props: { ...props, shortcuts: true } });
+    await expect
+      .element(page.getByRole('button', { name: 'Play bed-cam live' }))
+      .toBeVisible();
+
+    await userEvent.keyboard(' ');
+    await expect
+      .element(page.getByRole('button', { name: 'Stop bed-cam' }))
+      .toBeVisible();
+
+    await userEvent.keyboard('f');
+    const dialog = page.getByRole('dialog', { name: 'bed-cam' });
+    await expect.element(dialog).toBeVisible();
+    await userEvent.keyboard(' ');
+    await expect
+      .element(dialog.getByRole('button', { name: 'Play bed-cam live' }))
+      .toBeVisible();
+    await userEvent.keyboard('f');
+    await expect.element(dialog).not.toBeInTheDocument();
+  });
+
+  it('enters and leaves the browser full screen with F on a printer page', async () => {
+    await render(CameraStage, {
+      props: { ...props, overview: false, shortcuts: true },
+    });
+    await expect
+      .element(page.getByRole('button', { name: 'Full screen', exact: true }))
+      .toBeVisible();
+
+    await userEvent.keyboard('f');
+    await expect
+      .poll(() => document.fullscreenElement?.getAttribute('data-part'))
+      .toBe('camera-stage');
+    await userEvent.keyboard('f');
+    await expect.poll(() => document.fullscreenElement).toBe(null);
+  });
+
+  it('leaves the keys alone on a camera that does not take them', async () => {
+    await render(CameraStage, { props });
+    await userEvent.keyboard('f');
+    expect(page.getByRole('dialog').elements()).toEqual([]);
+  });
+
+  it('leaves the keys to a text field', async () => {
+    await render(CameraStage, { props: { ...props, shortcuts: true } });
+    const field = document.createElement('input');
+    field.setAttribute('aria-label', 'Note');
+    document.body.append(field);
+    onTestFinished(() => {
+      field.remove();
+    });
+    field.focus();
+
+    await userEvent.keyboard('f ');
+    expect(page.getByRole('dialog').elements()).toEqual([]);
+    expect(field.value).toBe('f ');
+  });
+
+  it('acts on the camera under the pointer when there are two', async () => {
+    await render(CameraStage, { props: { ...props, shortcuts: true } });
+    await render(CameraStage, {
+      props: {
+        ...props,
+        shortcuts: true,
+        camera: second,
+        pictures: picturesOf(second),
+        alt: second.name,
+      },
+    });
+    await page.getByRole('img', { name: second.name }).hover();
+
+    await userEvent.keyboard(' ');
+    await expect
+      .element(page.getByRole('button', { name: `Stop ${second.name}` }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('button', { name: 'Play bed-cam live' }))
+      .toBeVisible();
+  });
+});

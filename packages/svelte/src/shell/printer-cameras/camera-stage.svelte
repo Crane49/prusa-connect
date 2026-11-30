@@ -44,6 +44,7 @@
     fault,
     onSave,
     playing = $bindable(false),
+    shortcuts = false,
   }: {
     camera: Camera;
     overview?: boolean;
@@ -62,6 +63,8 @@
     fault?: FaultText | undefined;
     onSave: (draft: CameraDraft) => void;
     playing?: boolean;
+    /** F expands the camera and Space plays or stops it, as on a printer's page. */
+    shortcuts?: boolean;
   } = $props();
 
   let stage: HTMLDivElement | undefined = $state();
@@ -134,13 +137,71 @@
         ?.focus(),
     );
   };
+  // The physical key, so F still expands on a Czech or a Russian layout.
+  const shortcutOf = (event: KeyboardEvent): 'expand' | 'play' | undefined => {
+    if (
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    )
+      return undefined;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('input, textarea, select, [contenteditable="true"]'))
+      return undefined;
+    if (event.code === 'KeyF') return 'expand';
+    // Space on a focused control presses that control.
+    if (
+      event.code === 'Space' &&
+      !target?.closest(
+        'button, a, summary, [role="button"], [role="slider"], [role="switch"], [role="checkbox"], [role="radio"], [role="option"], [role="menuitem"], [role="tab"]',
+      )
+    )
+      return 'play';
+    return undefined;
+  };
+  const togglePlayback = (within: Element): void => {
+    within.querySelector<HTMLButtonElement>('[data-camera-playback]')?.click();
+  };
   const workspaceKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || !(event.currentTarget instanceof HTMLElement))
-      return;
+    if (!(event.currentTarget instanceof HTMLElement)) return;
     if (event.currentTarget.querySelector('[data-camera-settings]')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      changeExpanded(false);
+      return;
+    }
+    const shortcut = shortcutOf(event);
+    if (shortcut === undefined) return;
     event.preventDefault();
     event.stopPropagation();
-    changeExpanded(false);
+    if (shortcut === 'expand') changeExpanded(false);
+    else togglePlayback(event.currentTarget);
+  };
+  // With one camera on the page the keys are its own. With more, they go to
+  // the camera under the pointer or holding the focus, and to none otherwise.
+  const holdsKeys = (): boolean => {
+    if (!stage) return false;
+    if (document.fullscreenElement !== null)
+      return document.fullscreenElement === stage;
+    // A tab that is not shown keeps its cameras in the page, hidden.
+    const takers = [
+      ...document.querySelectorAll('[data-camera-shortcuts]'),
+    ].filter((taker) => taker.checkVisibility());
+    if (takers.length === 1) return takers[0] === stage;
+    return stage.matches(':hover, :focus-within');
+  };
+  const pageKeydown = (event: KeyboardEvent): void => {
+    if (!shortcuts || (overview && expanded) || !holdsKeys() || !stage) return;
+    const target = event.target instanceof Element ? event.target : null;
+    // A dialog over the page, the camera's own settings among them, keeps its keys.
+    if (target?.closest('[role="dialog"], [role="alertdialog"]')) return;
+    const shortcut = shortcutOf(event);
+    if (shortcut === undefined) return;
+    event.preventDefault();
+    if (shortcut === 'expand') void expand();
+    else togglePlayback(stage);
   };
   const expand = async (): Promise<void> => {
     if (overview) {
@@ -180,6 +241,7 @@
         label={expanded
           ? t('printerCameras.fullscreenExit')
           : t('printerCameras.fullscreen')}
+        aria-keyshortcuts={shortcuts || expanded ? 'F' : undefined}
         onclick={() => void expand()}
       >
         {#if expanded}
@@ -317,10 +379,13 @@
   </CameraPicture>
 {/snippet}
 
+<svelte:window onkeydown={pageKeydown} />
+
 <div
   bind:this={stage}
   data-part="camera-stage"
   data-camera-overview={overview ? '' : undefined}
+  data-camera-shortcuts={shortcuts ? '' : undefined}
   data-module-controls={tools.content === undefined ? undefined : ''}
   class={[
     '@container/camera relative',
