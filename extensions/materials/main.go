@@ -254,8 +254,9 @@ func methods(live *settings.Live, opened *database, conn *wirerpc.Conn) wirerpc.
 					return wirerpc.Configured{}, fmt.Errorf("%w (the database is %s)", err, grants.Database)
 				}
 
-				// The operator approves the staged upload route apart from the
-				// install, so it may be missing here.
+				// The install and every update grant the staged upload route. It
+				// is missing only when the config leaves it out of
+				// service.staged_routes.
 				_, uploads := grants.StagedMiB(http.MethodPost, "/catalogue/upload")
 
 				store := stock.New(db, grants.Database.Engine)

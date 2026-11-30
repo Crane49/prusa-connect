@@ -35,8 +35,9 @@ type Sources struct {
 	Download importer.Fetch
 	// DataDir is the module's data directory, where the host stages an upload.
 	DataDir string
-	// Uploads is true when the operator approved the staged upload route.
-	// Until then the host sends the body inline, and no ZIP fits there.
+	// Uploads is true when the instance holds the staged upload route. A
+	// config that leaves it out of service.staged_routes makes the host send
+	// the body inline, and no ZIP fits there.
 	Uploads bool
 	// Managed is true when the operator's config names the catalogue file.
 	// Nothing else may then load one: the next start would put the file back.
@@ -185,7 +186,7 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request, _ string) {
 	}
 
 	if !s.sources.Uploads {
-		refuse(w, UploadNotApproved, "the operator has not approved the upload route of this module", nil)
+		refuse(w, UploadNotApproved, "the server's config does not grant the upload route of this module", nil)
 
 		return
 	}

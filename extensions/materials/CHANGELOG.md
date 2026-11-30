@@ -12,7 +12,7 @@ refusal. Name the route and the setting key, never a function or a file.
 ### Added
 
 - `POST /catalogue/upload` takes the catalogue ZIP as the request body and imports it, so a server with no internet can load the catalogue. The Catalogue tab under Settings, Extensions, has an Upload ZIP button for it.
-- The upload is a new route the operator approves in the Uploads tab of the extension after the update. Until then it is refused with `materials/UPLOAD_NOT_APPROVED`.
+- The update grants the upload route, as the install does. An instance whose config leaves the route out of `service.staged_routes` refuses uploads with `materials/UPLOAD_NOT_APPROVED`.
 - `catalogue_path` names a catalogue ZIP on the server's disk, imported each time the module starts. While it is set, the download and the upload are refused with `materials/CATALOGUE_MANAGED`.
 - The Catalogue tab shows which step an import is on, with a bar for the upload and for saving the rows.
 

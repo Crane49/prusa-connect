@@ -35,7 +35,7 @@
   const meta = $derived(status?.meta);
   const running = $derived(status?.import.phase === 'running');
   const managed = $derived(status?.managed === true);
-  // Until the operator approves the upload route, no ZIP arrives as a file.
+  // Without the upload route in the grant, no ZIP arrives as a file.
   const uploads = $derived(status?.uploads !== false);
 
   // Where the archive is, for a person whose server cannot reach it.

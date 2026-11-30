@@ -118,13 +118,14 @@ var (
 		Title:  "the catalogue is set by the server's config",
 	}
 
-	// UploadNotApproved reports an upload before the operator approved the
-	// staged upload route. The host then sends the body inline, capped at
-	// 1 MiB, so no catalogue arrives as the file the import reads.
+	// UploadNotApproved reports an upload to an instance whose config leaves
+	// the staged upload route out of service.staged_routes. The host then
+	// sends the body inline, capped at 1 MiB, so no catalogue arrives as the
+	// file the import reads.
 	UploadNotApproved = Code{
 		Name:   "materials/UPLOAD_NOT_APPROVED",
 		Status: http.StatusConflict,
-		Title:  "the operator has not approved catalogue uploads",
+		Title:  "the server's config does not grant catalogue uploads",
 	}
 
 	// Busy reports a write SQLite refused because another write, such as a

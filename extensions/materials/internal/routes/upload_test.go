@@ -221,9 +221,9 @@ func TestTheCatalogueCarriesTheStepOfARunningImport(t *testing.T) {
 	h.settle(t)
 }
 
-// Before the operator approves the staged route, the host sends the body
-// inline and the module never gets a file.
-func TestAnUploadTheOperatorDidNotApproveIsRefused(t *testing.T) {
+// An instance without the staged route in its grant gets the body inline,
+// so the module never gets a file.
+func TestAnUploadWithoutTheGrantedRouteIsRefused(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t, nil)
@@ -231,10 +231,10 @@ func TestAnUploadTheOperatorDidNotApproveIsRefused(t *testing.T) {
 
 	status, answer := h.upload(t, "")
 	if status != http.StatusConflict || answer["code"] != routes.UploadNotApproved.Name {
-		t.Errorf("an upload of an unapproved route answered %d %v", status, answer)
+		t.Errorf("an upload without the granted route answered %d %v", status, answer)
 	}
 
 	if _, answer = h.send(t, "user:alice", http.MethodGet, "/catalogue", ""); answer["uploads"] != false {
-		t.Errorf("the catalogue of an unapproved upload route reads %v", answer)
+		t.Errorf("the catalogue without the granted route reads %v", answer)
 	}
 }

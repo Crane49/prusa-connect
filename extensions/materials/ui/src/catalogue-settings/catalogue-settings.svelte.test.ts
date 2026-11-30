@@ -282,10 +282,10 @@ describe('catalogue settings', () => {
     expect(picker.value).toBe('');
   });
 
-  it('turns Upload off and says why until the operator approves uploads', async () => {
+  it('turns Upload off and says why when the config does not grant uploads', async () => {
     await draw([ok(loaded({}, idle, false, false))]);
     await expect
-      .element(page.getByText(/operator approves uploads/))
+      .element(page.getByText(/config does not grant the upload route/))
       .toBeVisible();
     await expect
       .element(page.getByRole('button', { name: 'Upload ZIP' }))

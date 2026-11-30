@@ -340,7 +340,7 @@
   "materials.settings.imported": "Imported",
   "materials.settings.download": "Download from GitHub",
   "materials.settings.upload": "Upload ZIP",
-  "materials.settings.uploadsOff": "Uploads stay off until the operator approves uploads in the Uploads tab of this extension.",
+  "materials.settings.uploadsOff": "Uploads are off: this server's config does not grant the upload route of this extension.",
   "materials.settings.guide": "No internet on this server? Download the catalogue ZIP on a computer that has internet, then upload it here.",
   "materials.settings.guideLink": "The catalogue ZIP on GitHub",
   "materials.settings.managed": "This server's config sets the catalogue file, so upload and download are off. To update the catalogue, replace the file and restart the module.",
@@ -435,5 +435,5 @@
   "error.materials/SPOOL_INVALID": "One field of this spool is outside what the module accepts.",
   "error.materials/STORE_FAILED": "The record store did not answer. Try again in a moment.",
   "error.materials/TOOL_REFUSED": "The material on this tool cannot be changed in the printer's current state.",
-  "error.materials/UPLOAD_NOT_APPROVED": "The operator has not approved catalogue uploads yet."
+  "error.materials/UPLOAD_NOT_APPROVED": "This server's config does not grant catalogue uploads."
 }

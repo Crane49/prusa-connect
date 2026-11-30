@@ -75,7 +75,7 @@ export interface paths {
         put?: never;
         /**
          * Upload the catalogue
-         * @description Imports the OpenPrintTag catalogue ZIP sent as the request body in the background, and answers at once. The host writes the body to the module's data directory first, up to the limit the operator granted this route. A call while an import runs is refused with materials/IMPORT_RUNNING, a call while the server's config names the catalogue file is refused with materials/CATALOGUE_MANAGED, and a call before the operator approved this route is refused with materials/UPLOAD_NOT_APPROVED. The host takes operate_resource on the module's instance before this is called.
+         * @description Imports the OpenPrintTag catalogue ZIP sent as the request body in the background, and answers at once. The host writes the body to the module's data directory first, up to the limit the operator granted this route. A call while an import runs is refused with materials/IMPORT_RUNNING, a call while the server's config names the catalogue file is refused with materials/CATALOGUE_MANAGED, and a call to an instance whose config leaves this route out of service.staged_routes is refused with materials/UPLOAD_NOT_APPROVED. The host takes operate_resource on the module's instance before this is called.
          */
         post: operations["upload-catalogue"];
         delete?: never;
@@ -590,7 +590,7 @@ export interface components {
             loaded: boolean;
             /** @description Whether the server's config names the catalogue file, which turns off the download and the upload. */
             managed: boolean;
-            /** @description Whether the operator approved the upload route. Until then POST /catalogue/upload is refused with materials/UPLOAD_NOT_APPROVED. */
+            /** @description Whether the instance holds the upload route. The install and every update grant it; without it POST /catalogue/upload is refused with materials/UPLOAD_NOT_APPROVED. */
             uploads: boolean;
             meta?: components["schemas"]["CatalogueMeta"];
             import: components["schemas"]["ImportStatus"];

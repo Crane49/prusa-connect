@@ -33,8 +33,9 @@ own (SQLite or Postgres, the operator's choice at install).
   Catalogue tab, or send it as the body of `POST /catalogue/upload`.
   The host writes the body to the data directory, up to the limit the
   operator approved for the route (64 MiB asked), and the module imports it
-  from there. Until the operator approves the route in the Uploads tab of
-  the extension, an upload is refused with `materials/UPLOAD_NOT_APPROVED`.
+  from there. The install and every update grant the route. An instance
+  whose config leaves it out of `service.staged_routes` refuses an upload
+  with `materials/UPLOAD_NOT_APPROVED`.
 - **A catalogue file in the config.** `catalogue_path` names a catalogue ZIP
   on the server's disk. The module imports it each time it starts, and a
   catalogue that has not changed is skipped. To update, replace the file and
