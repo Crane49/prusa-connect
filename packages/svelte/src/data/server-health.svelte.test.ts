@@ -95,6 +95,9 @@ describe('ServerHealth following the fleet', () => {
     'com.prusa.connect.device.departed',
     'com.prusa.connect.device.presence.changed',
     'com.prusa.connect.device.arrived',
+    // A rename or a retirement: the rollup names the printers and leaves a
+    // retired one out.
+    'com.prusa.connect.device.record.changed',
   ])('reads the connectors again when %s arrives', async (type) => {
     const { client, reads } = clientOf([rollupOf(1, 0), rollupOf(0, 1)]);
     const { fleet, emit } = fakeFleet();
@@ -177,6 +180,42 @@ describe('ServerHealth following the fleet', () => {
 
     expect(reads.connectors).toBe(2);
     expect(health.connectors[0]?.status).toBe('degraded');
+  });
+
+  const withdrawnOf = (origin: string): StreamEvent =>
+    ({
+      type: 'com.prusa.connect.stream.origin.withdrawn',
+      id: '1',
+      payload: { origin },
+    }) as StreamEvent;
+
+  it('reads again when this person may no longer see a printer', async () => {
+    const { client, reads } = clientOf([rollupOf(2, 0), rollupOf(1, 0)]);
+    const { fleet, emit } = fakeFleet();
+    const health = new ServerHealth(client);
+
+    await health.load();
+    health.watch(fleet);
+
+    emit(withdrawnOf('device:mk4-01'));
+    await vi.advanceTimersByTimeAsync(LATER);
+
+    expect(reads.connectors).toBe(2);
+    expect(health.connectors[0]?.total).toBe(1);
+  });
+
+  it('makes no read when what was withdrawn is not a printer', async () => {
+    const { client, reads } = clientOf([rollupOf(2, 0), rollupOf(1, 0)]);
+    const { fleet, emit } = fakeFleet();
+    const health = new ServerHealth(client);
+
+    await health.load();
+    health.watch(fleet);
+
+    emit(withdrawnOf('camera:cam-01'));
+    await vi.advanceTimersByTimeAsync(LATER);
+
+    expect(reads.connectors).toBe(1);
   });
 
   it('stops following when the watch is stopped, and drops a read it was waiting to make', async () => {

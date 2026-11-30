@@ -5,7 +5,7 @@
 import type { EventType } from '@prusa/connect';
 
 import { type DataFault, faultOf } from './fault';
-import type { Fleet } from './fleet.svelte';
+import { FLEET_EVENTS, type Fleet, withdrawnOriginOf } from './fleet.svelte';
 import {
   type ConnectorRollup,
   type HealthClient,
@@ -19,15 +19,14 @@ export type ServerHealthFleet = Pick<Fleet, 'subscribe'>;
 
 /**
  * The events after which the printers behind a connector may stand
- * differently: one arrived, one went away or came back, or the stream lost
- * events that may have said so.
+ * differently. They are the events that change a row on the Printers page,
+ * as the rollup counts and names the same printers: one arrived, went away,
+ * came back, was renamed or retired, or the stream lost events that may have
+ * said so. A link reading changes none of what the rollup reports.
  */
-const PRINTER_EVENTS: readonly EventType[] = [
-  'com.prusa.connect.device.arrived',
-  'com.prusa.connect.device.departed',
-  'com.prusa.connect.device.presence.changed',
-  'com.prusa.connect.stream.continuity.lost',
-];
+const PRINTER_EVENTS: readonly EventType[] = FLEET_EVENTS.filter(
+  (type) => type !== 'com.prusa.connect.device.link.changed',
+);
 
 /**
  * How long after an event the connectors are read again. The server folds a
@@ -102,14 +101,20 @@ export class ServerHealth {
   }
 
   /**
-   * Reads the connectors again whenever a printer arrives, goes away or comes
-   * back, so the verdict and the printer list follow the fleet as the Printers
-   * page does. The readiness is left alone: a printer does not change it. The
-   * returned function stops listening and drops a read that was waiting.
+   * Reads the connectors again whenever a printer arrives, goes away, comes
+   * back or changes its record, or this person may no longer see one, so the
+   * verdict and the printer list follow the fleet as the Printers page does.
+   * The readiness is left alone: a printer does not change it. The returned
+   * function stops listening and drops a read that was waiting.
    */
   watch(fleet: ServerHealthFleet): () => void {
     const stop = fleet.subscribe((event) => {
-      if (PRINTER_EVENTS.includes(event.type)) this.#readSoon();
+      if (
+        PRINTER_EVENTS.includes(event.type) ||
+        withdrawnOriginOf(event)?.kind === 'device'
+      ) {
+        this.#readSoon();
+      }
     });
 
     return () => {
