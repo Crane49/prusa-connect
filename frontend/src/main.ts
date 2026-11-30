@@ -5,6 +5,7 @@ import { slicer } from '@prusa/connect-ui/slicer';
 import { mount } from 'svelte';
 
 import App from './app.svelte';
+import { hostOf } from './lib/host';
 import { startLocale } from './lib/i18n';
 import { log } from './lib/log';
 import { client } from './lib/client';
@@ -18,9 +19,11 @@ startLocale();
 // Inside PrusaSlicer the page installs the functions the slicer calls, and
 // asks the slicer for its configuration. The slicer opens the page session
 // and sets its cookie itself, so the page never holds a credential. Anywhere else this
-// does nothing (ADR-20261112-2eb rule 4).
+// does nothing (ADR-20261112-2eb rule 4). Another app that shows the page is
+// driven the same way (ADR-20261125-x5c).
 startSlicerBridge({
   page: window,
+  host: hostOf(window),
   slicer,
   endSession: async () => {
     try {

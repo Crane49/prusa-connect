@@ -469,5 +469,9 @@
   "app.slicer.waiting.heading": "Waiting for PrusaSlicer",
   "app.slicer.waiting.note": "PrusaSlicer signs you in to this server. The page opens when it has done so.",
   "app.slicer.stale.heading": "Sign in again from PrusaSlicer",
-  "app.slicer.stale.note": "This server no longer accepts the sign-in PrusaSlicer holds. In PrusaSlicer, sign out of this server and sign in again."
+  "app.slicer.stale.note": "This server no longer accepts the sign-in PrusaSlicer holds. In PrusaSlicer, sign out of this server and sign in again.",
+  "app.host.waiting.heading": "Waiting for the app",
+  "app.host.waiting.note": "The app that shows this page signs you in to this server. The page opens when it has done so.",
+  "app.host.stale.heading": "Sign in again from the app",
+  "app.host.stale.note": "This server no longer accepts the sign-in the app holds. In the app, sign out of this server and sign in again."
 }

@@ -465,5 +465,9 @@
   "app.slicer.waiting.heading": "Čeká se na PrusaSlicer",
   "app.slicer.waiting.note": "PrusaSlicer vás přihlásí k tomuto serveru. Stránka se otevře, jakmile to udělá.",
   "app.slicer.stale.heading": "Přihlaste se znovu v PrusaSliceru",
-  "app.slicer.stale.note": "Tento server už nepřijímá přihlášení, které PrusaSlicer drží. V PrusaSliceru se z tohoto serveru odhlaste a znovu se přihlaste."
+  "app.slicer.stale.note": "Tento server už nepřijímá přihlášení, které PrusaSlicer drží. V PrusaSliceru se z tohoto serveru odhlaste a znovu se přihlaste.",
+  "app.host.waiting.heading": "Čeká se na aplikaci",
+  "app.host.waiting.note": "Aplikace, která tuto stránku zobrazuje, vás přihlásí k tomuto serveru. Stránka se otevře, jakmile to udělá.",
+  "app.host.stale.heading": "Přihlaste se znovu v aplikaci",
+  "app.host.stale.note": "Tento server už nepřijímá přihlášení, které aplikace drží. V aplikaci se z tohoto serveru odhlaste a znovu se přihlaste."
 }
