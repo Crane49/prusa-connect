@@ -52,12 +52,10 @@ const certificatePoll = time.Second
 // listener, with its own certificate and its own timeouts.
 //
 // It is separate from the host's own listener because the two answer different
-// clients and cannot be satisfied at once. A printer verifies against one
-// certificate loaded from a USB stick and speaks TLS 1.2 with a single ECDSA
-// cipher suite; a browser verifies against its own trust store and should be
-// held to TLS 1.3. One socket serving both means the printer's floor becomes
-// everybody's floor, and the whole API answers on whatever network the printers
-// are on.
+// clients. A printer verifies one CA certificate loaded from a USB stick and
+// speaks TLS 1.2 with a single ECDSA cipher suite. A browser verifies against
+// its own trust store. One socket would present one certificate to both, and
+// would answer the whole API on whatever network the printers are on.
 //
 // An empty address is the default and asks for no second socket: the host's own
 // listener carries the device wires as well.

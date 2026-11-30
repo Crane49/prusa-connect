@@ -211,9 +211,9 @@ func TestPlainHTTPIsUnchangedBesideAPrinterListener(t *testing.T) {
 	require.Equal(t, "SIM-PLAIN", listed[0].Serial)
 }
 
-// TestTheAPIListenerServesTLSAtItsOwnFloor is the other half of the topology.
-// The API listener answers a browser, so it is held to TLS 1.3 and refuses the
-// version the printer listener exists to speak. One socket could not do both.
+// TestTheAPIListenerServesTLSAtItsOwnFloor dials the API listener as a browser
+// does, as PrusaSlicer 2.9 does with TLS 1.2 and nothing newer, and below that
+// floor.
 func TestTheAPIListenerServesTLSAtItsOwnFloor(t *testing.T) {
 	t.Parallel()
 
@@ -224,18 +224,43 @@ func TestTheAPIListenerServesTLSAtItsOwnFloor(t *testing.T) {
 	serveAPIOverTLS(t, dir, addr, pki)
 
 	browser := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
-		RootCAs: pki.pool, ServerName: printerName, MinVersion: tls.VersionTLS13,
+		RootCAs: pki.pool, ServerName: printerName,
 	}}}
 
-	require.Equal(t, http.StatusOK, healthOver(t, browser, addr).StatusCode,
+	response := healthOver(t, browser, addr)
+	require.Equal(t, http.StatusOK, response.StatusCode,
 		"the API listener never answered over TLS on %s", addr)
+	require.Equal(t, uint16(tls.VersionTLS13), response.TLS.Version,
+		"a client that speaks TLS 1.3 was served an older version")
 
-	// The printer's dialect is refused here, which is the whole reason the
-	// printer has a socket of its own.
+	slicer := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
+		RootCAs: pki.pool, ServerName: printerName,
+		MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12,
+	}}}
+
+	response = healthOver(t, slicer, addr)
+	require.Equal(t, http.StatusOK, response.StatusCode,
+		"the API listener never answered a TLS 1.2 client on %s", addr)
+	require.Equal(t, uint16(tls.VersionTLS12), response.TLS.Version)
+
 	var dialler net.Dialer
 
-	conn, err := tls.DialWithDialer(&dialler, "tcp", addr, firmwareClient(t, pki, printerName))
-	require.Error(t, err, "the API listener accepted TLS 1.2, so its floor is the printer's floor")
+	// Every suite the listener offers exists only in TLS 1.2, so the suite list
+	// refuses TLS 1.1 on its own. TestTheListenerProfilesAreTheOnesTheirClientsSpeak
+	// pins MinVersion.
+	conn, err := tls.DialWithDialer(&dialler, "tcp", addr, &tls.Config{
+		RootCAs: pki.pool, ServerName: printerName,
+		MinVersion: tls.VersionTLS11, MaxVersion: tls.VersionTLS11,
+	})
+	require.Error(t, err, "the API listener accepted TLS 1.1")
+	require.Nil(t, conn)
+
+	conn, err = tls.DialWithDialer(&dialler, "tcp", addr, &tls.Config{
+		RootCAs: pki.pool, ServerName: printerName,
+		MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12,
+		CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA},
+	})
+	require.Error(t, err, "the API listener accepted a TLS 1.2 suite with AES-CBC and SHA-1")
 	require.Nil(t, conn)
 }
 
@@ -324,8 +349,16 @@ func TestTheListenerProfilesAreTheOnesTheirClientsSpeak(t *testing.T) {
 
 	api, err := apiTLS(t.Context(), discard(), certificate)
 	require.NoError(t, err)
-	require.Equal(t, uint16(tls.VersionTLS13), api.MinVersion,
-		"a browser reaches the API listener, and nothing there has to negotiate down to a printer")
+	require.Equal(t, uint16(tls.VersionTLS12), api.MinVersion,
+		"PrusaSlicer 2.9 reaches the API listener and speaks TLS 1.2 at most")
+	require.Equal(t, []uint16{
+		tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+		tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+		tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+		tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+		tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+		tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+	}, api.CipherSuites, "with TLS 1.2 the API listener offers a suite other than ECDHE with AES-GCM or ChaCha20")
 
 	// No certificate is plain HTTP, not a failure. This is what every
 	// deployment that has configured nothing runs on.

@@ -223,8 +223,9 @@ metrics listener only when `core.observability.addr` is
 Two listeners because two clients cannot be satisfied at once. A printer
 verifies against one CA certificate loaded from a USB stick and speaks TLS 1.2
 with a single ECDSA cipher suite; a browser verifies against its own trust
-store and is held to TLS 1.3. Each side holds its own profile. `apiTLS`
-(`internal/app/apitls.go:19`) sets `MinVersion: tls.VersionTLS13`, and the
+store. Each side holds its own profile. `apiTLS`
+(`internal/app/apitls.go:25`) sets `MinVersion: tls.VersionTLS12`, because
+PrusaSlicer 2.9 speaks nothing newer, and the
 dialect's `firmwareTLS` (`internal/connector/xbuddy/listener.go:188`) sets TLS
 1.2 with the one suite the firmware offers
 (`internal/connector/xbuddy/listener.go:27`). The dialect also warns when the
