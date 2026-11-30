@@ -14,3 +14,7 @@
 - A camera problem indicator opens all known causes and leaves healthy cameras unmarked.
 - Camera settings open within the frame and keep supported module controls available in the fullscreen workspace.
 - The Add camera dialog starts with the camera type and shows only the connection fields that type needs. It keeps the current printer, labels the input Name and places Add camera below the empty list message.
+
+### Fixed
+
+- A tooltip shows above an open popover or dialog. Before, an open popover covered the name of the control under the pointer.
