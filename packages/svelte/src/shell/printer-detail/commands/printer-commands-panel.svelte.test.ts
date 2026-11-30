@@ -197,6 +197,46 @@ describe('PrinterCommandsPanel', () => {
     },
   );
 
+  // A refused figure is never committed, so the dialog would send the last
+  // one that was.
+  it('holds the speed back while the typed figure is refused', async () => {
+    const send = vi.fn(() => Promise.resolve({ kind: 'accepted' as const }));
+    const verb = 'core.command.set_speed';
+    const screen = await render(PrinterCommandsPanel, {
+      props: {
+        commands: fakeCommands({ send }),
+        device: {
+          ...printer(),
+          capabilities: [verb, `${verb}#speed`],
+          state: { '/state': 'PRINTING', '/speed': 120 },
+        },
+      },
+    });
+
+    const action = screen.getByRole('button', {
+      name: 'Set speed',
+      exact: true,
+    });
+    await action.click();
+    const dialog = page.getByRole('alertdialog');
+    const confirm = dialog.getByRole('button', {
+      name: 'Set speed',
+      exact: true,
+    });
+    await dialog.getByRole('spinbutton').fill('1500');
+    await expect.element(dialog.getByText('At most 999%')).toBeVisible();
+    await expect.element(confirm).toBeDisabled();
+    await confirm.click({ force: true });
+    expect(send).not.toHaveBeenCalled();
+
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect.poll(() => dialog.elements().length).toBe(0);
+    await action.click();
+    await expect.element(confirm).toBeEnabled();
+    await confirm.click();
+    expect(send).toHaveBeenCalledExactlyOnceWith(verb, { speed: '120' });
+  });
+
   it('uses named playback buttons and confirms Stop', async () => {
     const send = vi.fn(() => Promise.resolve({ kind: 'accepted' as const }));
     await render(PrinterCommandsPanel, {

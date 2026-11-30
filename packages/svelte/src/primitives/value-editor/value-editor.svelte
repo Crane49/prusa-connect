@@ -12,6 +12,7 @@
   import PopoverTitle from '../popover/popover-title.svelte';
   import PopoverTrigger from '../popover/popover-trigger.svelte';
   import Slider from '../slider/slider.svelte';
+  import { outOfRange } from './out-of-range';
   import type { ValueChoice, ValueEditorProps, ValuePreset } from './types';
 
   let {
@@ -61,22 +62,9 @@
   // figure outside the range, is refused rather than lowered to the nearest
   // end without a word.
   const ready = $derived(typed >= min && typed <= max);
-  // More digits can still lift a figure over the floor, so the floor is named
-  // only once the field is left. A figure over the ceiling stays over it.
+  // Over until the field is left.
   let typing = $state(false);
-  const refusal = $derived.by((): string | undefined => {
-    if (typed > max)
-      return t('primitives.valueEditor.above', {
-        max: formatNumber(max),
-        unit,
-      });
-    if (typed < min && !typing)
-      return t('primitives.valueEditor.below', {
-        min: formatNumber(min),
-        unit,
-      });
-    return undefined;
-  });
+  const refusal = $derived(outOfRange(typed, { min, max, unit }, typing));
 
   const nameFor = (who: string | undefined): string =>
     who === undefined
