@@ -193,7 +193,7 @@ pcl-beta-test-core Up 40 seconds (healthy)
 $ curl -s http://127.0.0.1:18097/api/v1/health
 {"status":"ok","version":"0.1.0"}
 $ docker logs pcl-beta-test-core 2>&1 | head -1
-time=2026-09-29T13:52:12.828Z level=INFO msg=starting version=0.1.0 config=config/config.yaml overlay=config/config.d/resources.json
+time=2026-09-29T13:52:12.828Z level=INFO msg=starting version=0.1.0 config=/config/config.yaml overlay=config/config.d/resources.json
 ```
 
 The server writes its database and your print files into named volumes, which stay when you run

@@ -160,9 +160,7 @@ func Run(ctx context.Context, opts Options) error {
 
 	started := time.Now()
 
-	logger.InfoContext(ctx, "starting",
-		"version", opts.version(),
-		"config", opts.ConfigPath, "overlay", core.Overlay)
+	logStarting(ctx, logger, opts.version(), opts.ConfigPath, core.Overlay)
 	warnMissingConfiguration(ctx, logger, opts.ConfigPath)
 
 	err = serve(ctx, core, opts, logger, metrics, ring, crashes, started)

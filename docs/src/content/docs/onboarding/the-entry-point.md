@@ -76,16 +76,16 @@ that is mounted. A file declaring more than one connector refuses it.
 
 ## The startup order
 
-`app.Run` (`internal/app/app.go:84`) is the outer frame: config, logger, then
-`serve`. `serve` (`internal/app/app.go:184`) opens the graph and the hub and
-starts the plane, then hands off to `serveOver` (`internal/app/app.go:269`),
+`app.Run` (`internal/app/app.go:95`) is the outer frame: config, logger, then
+`serve`. `serve` (`internal/app/app.go:186`) opens the graph and the hub and
+starts the plane, then hands off to `serveOver` (`internal/app/app.go:257`),
 which builds everything that reads the configured inventory. The order is not
 arbitrary; each step depends on the one above it.
 
 ```
-  app.Run                                    internal/app/app.go:84
+  app.Run                                    internal/app/app.go:95
     |
-    1. config.Load(opts.ConfigPath)          internal/app/app.go:85
+    1. config.Load(opts.ConfigPath)          internal/app/app.go:102
        opts.applyTo, core.Validate           internal/app/app.go:90, :92
     |     a rejected config binds no port, writes no file, starts no goroutine
     |
@@ -276,7 +276,7 @@ readiness watcher, and one waiting on the group context to call `drain`.
       every printer session is closed and every pump goroutine waited for, so
       a printer publishing its way out of service still reaches a subscriber
    |
-   3. plane.shutdown                         internal/app/app.go:184
+   3. plane.shutdown                         internal/app/app.go:186
                                              internal/app/plane.go:226
       the history feed is drained first, then the plane's context is cancelled
       and every instance stops with it. The supervisor bounds each Close with
@@ -299,7 +299,7 @@ readiness watcher, and one waiting on the group context to call `drain`.
 ```
 
 `serve` joins the serving error and the shutdown error
-(`internal/app/app.go:184`) deliberately: a shutdown that abandoned a wedged
+(`internal/app/app.go:186`) deliberately: a shutdown that abandoned a wedged
 resource is worth reporting even when everything above it went cleanly.
 
 ## Reading the startup log

@@ -233,7 +233,7 @@ It prints the tags it built with, then the log:
 ```
 Building with tags: full
 Starting the core. Ctrl+C stops it.
-time=... level=INFO msg=starting version=0.1.0+bf828740465a config=config/config.yaml
+time=... level=INFO msg=starting version=0.1.0+bf828740465a config=/home/you/prusa-connect/config/config.yaml
   overlay=config/config.d/resources.json
 time=... level=INFO msg="authorization graph ready" engine=sqlite
   database=config/config.d/authz.db epoch=3
