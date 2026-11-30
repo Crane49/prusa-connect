@@ -1,8 +1,6 @@
 <!-- This screen lists the printers, however many this server holds. -->
 <script lang="ts">
   import ArchiveIcon from '@lucide/svelte/icons/archive';
-  import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
-  import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
   import InboxIcon from '@lucide/svelte/icons/inbox';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
   import PlusIcon from '@lucide/svelte/icons/plus';
@@ -26,15 +24,11 @@
     type ListField,
     ListingNoMatch,
     ListingSearch,
+    ListingSort,
     ListingState,
     ListingToolbar,
     PageHeader,
     Pager,
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
     Skeleton,
     Toggle,
     viewModes,
@@ -96,11 +90,6 @@
     last_seen: 'printers.sort.last_seen',
     id: 'printers.sort.id',
   };
-
-  const ORDER_LABEL_KEY = {
-    asc: 'printers.sort.asc',
-    desc: 'printers.sort.desc',
-  } as const;
 
   // The strip owns severity, so it has no facet here.
   const FACET_LABEL_KEY: Partial<
@@ -307,13 +296,10 @@
 
   const sortChoices = $derived(
     listing.sorts.map(({ field, default_order }) => ({
-      value: field,
+      field,
       label: t(SORT_LABEL_KEY[field]),
       order: default_order,
     })),
-  );
-  const selectedSort = $derived(
-    sortChoices.find((choice) => choice.value === shownField),
   );
 
   const shows = (field: PrinterFieldId): boolean =>
@@ -401,60 +387,12 @@
   {@render issueStrip()}
 
   {#if listing.sorts.length > 0 && listingState.view.value !== 'table'}
-    <div class="flex items-center gap-1">
-      <Select
-        value={selectedSort?.value ?? ''}
-        onValueChange={(value: string) => {
-          const choice = sortChoices.find((one) => one.value === value);
-          if (choice !== undefined) sortBy(choice.value, choice.order);
-        }}
-        items={sortChoices}
-      >
-        <SelectTrigger
-          size="sm"
-          aria-label={t('printers.sort.label')}
-          class="w-fit"
-        >
-          <SelectValue placeholder={t('printers.sort.label')} />
-        </SelectTrigger>
-        <SelectContent aria-label={t('printers.sort.label')}>
-          {#each sortChoices as choice (choice.value)}
-            <SelectItem value={choice.value}>
-              {choice.label}
-            </SelectItem>
-          {/each}
-        </SelectContent>
-      </Select>
-
-      {#if selectedSort}
-        {@const choice = selectedSort}
-        <span
-          data-slot="table-sort-directions"
-          class="inline-flex items-stretch"
-        >
-          <!-- eslint-disable-next-line svelte/no-restricted-html-elements -- sort direction buttons outside a table head; no primitive draws them -->
-          <button
-            type="button"
-            aria-label={`${choice.label}: ${t(ORDER_LABEL_KEY.asc)}`}
-            aria-pressed={shownOrder === 'asc'}
-            onclick={() => sortBy(choice.value, 'asc')}
-            class="grid min-h-input-height min-w-sort-direction place-items-center rounded-sm text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-control-on"
-          >
-            <ArrowUpIcon aria-hidden="true" class="size-4" />
-          </button>
-          <!-- eslint-disable-next-line svelte/no-restricted-html-elements -- sort direction buttons outside a table head; no primitive draws them -->
-          <button
-            type="button"
-            aria-label={`${choice.label}: ${t(ORDER_LABEL_KEY.desc)}`}
-            aria-pressed={shownOrder === 'desc'}
-            onclick={() => sortBy(choice.value, 'desc')}
-            class="grid min-h-input-height min-w-sort-direction place-items-center rounded-sm text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-control-on"
-          >
-            <ArrowDownIcon aria-hidden="true" class="size-4" />
-          </button>
-        </span>
-      {/if}
-    </div>
+    <ListingSort
+      choices={sortChoices}
+      field={shownField}
+      order={shownOrder}
+      onSort={sortBy}
+    />
   {/if}
 {/snippet}
 

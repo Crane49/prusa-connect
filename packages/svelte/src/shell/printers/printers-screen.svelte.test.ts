@@ -337,7 +337,7 @@ describe('PrintersScreen', () => {
     expect(lastAsked(listing)?.filters?.state).toEqual(['IDLE']);
     expect(lastAsked(listing)?.search).toBe('brno');
 
-    page.getByLabelText(t('printers.sort.label')).element().focus();
+    page.getByLabelText(t('primitives.listing.sortBy')).element().focus();
     await userEvent.keyboard('{Enter}');
     await expect.poll(sortSurface).not.toBe(null);
     await page
@@ -351,7 +351,7 @@ describe('PrintersScreen', () => {
 
     await page
       .getByRole('button', {
-        name: `${t('printers.sort.last_seen')}: ${t('printers.sort.asc')}`,
+        name: `${t('printers.sort.last_seen')}: ${t('primitives.listing.ascending')}`,
       })
       .click();
     expect(lastAsked(listing)).toEqual(
