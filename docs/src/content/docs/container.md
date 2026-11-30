@@ -301,6 +301,11 @@ Nearby needs host networking. mDNS packets stay on the container's bridge, so
 the printers page lists nearby printers only with `network_mode: host`. The
 server then ignores the interfaces Docker makes for other containers.
 
+The bridge warning at startup and on the Network page appears only when the container's one
+interface is a veth link. Host networking on a Linux host does not show it. A container engine that
+runs inside its own VM or container does: host networking there still gives a veth link. Docker
+Desktop and OrbStack run this way, and so do kind and LXC nodes.
+
 A printer listener may be put below port 1024; see
 [Port 80 without capabilities](#port-80-without-capabilities).
 
