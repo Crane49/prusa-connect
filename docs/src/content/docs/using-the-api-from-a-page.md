@@ -184,8 +184,8 @@ Only a session mints a token. A mint that presents a token instead is refused
 with `403 core.auth/SESSION_REQUIRED`, so a leaked token cannot make a copy of
 itself that outlives its revocation. A token lives ninety days unless the mint
 names an `expires_at`, and that expiry is at most 365 days away. An expiry up
-to five minutes past that is taken as 365 days, so a browser clock slightly
-ahead of the server's does not refuse the mint.
+to five minutes past that is taken as 365 days, so a mint from a browser whose
+clock runs slightly ahead of the server's is not refused.
 
 Your own server mints the same way once it has accounts, which is
 `core.auth.local: true` from [Local accounts](./local-accounts.md).

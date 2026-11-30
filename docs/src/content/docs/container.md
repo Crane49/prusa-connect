@@ -351,7 +351,10 @@ Set `core.overlay`, `core.modules` and `core.authz.database` to absolute paths u
 volume whenever the file is mounted anywhere other than `/config`. All three keys derive from the
 directory holding the configuration file when they are left unset, and that directory is the
 read-only mount. With `core.modules` left there, the core starts and every extension install
-fails.
+fails. With `core.auth.local: true`, `core.auth.accounts` derives from that directory too. It names
+an account file from an earlier build. The core only reads that file, so it needs no writable
+volume. When the configuration file is mounted anywhere other than `/config`, set the key to
+that file's absolute path, such as `/config/config.d/accounts.json`.
 
 ### Credentials arrive as mounted files
 
@@ -399,7 +402,7 @@ use volumes rather than variables, so the same fix reaches it without moving the
 
 | Path | Contents | Config key |
 |---|---|---|
-| `/config/config.d` | the resource overlay the API writes, the authorization graph, and the installed extensions | `core.overlay`, `core.authz.database`, `core.modules` |
+| `/config/config.d` | the resource overlay, the authorization graph, the installed extensions, and an earlier build's account file | `core.overlay`, `core.authz.database`, `core.modules`, `core.auth.accounts` |
 | `/storage` | the `local` storage instance | `resources.storage.local.config.root` |
 | `/data`, `/files` | created by the image and mounted by compose. The shipped configuration writes nothing there | |
 | `/tmp` | scratch space, because the root filesystem is read-only | |
