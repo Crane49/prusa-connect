@@ -444,7 +444,7 @@ describe('PrinterCommandsPanel', () => {
       .toBeVisible();
     await page.getByRole('button', { name: 'X+', exact: true }).click();
     expect(send).toHaveBeenCalledExactlyOnceWith('core.command.move', {
-      x: '1',
+      x: '10',
       feedrate: '3000',
     });
     const search = page.getByRole('textbox', { name: 'Search commands' });
