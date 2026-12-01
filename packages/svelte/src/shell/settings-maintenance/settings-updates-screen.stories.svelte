@@ -7,7 +7,24 @@
     maintenanceSource,
     preparedUpgrade,
     reviewsNeedingApproval,
+    storyVersion,
   } from './story-source';
+
+  const asset = (name: string, size: number) => ({
+    name,
+    url: `https://example.com/${name}`,
+    size,
+  });
+  const githubRelease = {
+    version: '1.3.0',
+    name: 'Release 1.3.0',
+    notes: 'Faster uploads to the printers.',
+    published_at: '2026-11-24T18:01:38Z',
+    prerelease: false,
+    binary: asset('prusa_connect_aarch64', 61_055_464),
+    sums: asset('SHA256SUMS', 86),
+    signature: asset('SHA256SUMS.sig', 171),
+  };
 
   const { Story } = defineMeta({
     title: 'Parts/Screen components/Settings Updates',
@@ -28,6 +45,26 @@
 <Story name="Paired" asChild>
   <SettingsUpdatesScreen
     source={maintenanceSource({ portal: phaseSource('paired') })}
+  />
+</Story>
+
+<Story name="Releases From GitHub" asChild>
+  <SettingsUpdatesScreen
+    source={maintenanceSource({ releases: [githubRelease] })}
+  />
+</Story>
+
+<Story name="Repository From Configuration" asChild>
+  <SettingsUpdatesScreen
+    source={maintenanceSource({
+      portal: phaseSource('paired'),
+      version: {
+        ...storyVersion,
+        update_portal: false,
+        update_repository: 'acme/connect',
+      },
+      releases: [githubRelease],
+    })}
   />
 </Story>
 

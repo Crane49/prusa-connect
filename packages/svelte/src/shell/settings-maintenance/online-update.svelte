@@ -16,8 +16,10 @@
     Alert,
     AlertDescription,
     AlertTitle,
+    Badge,
     Button,
     FaultAlert,
+    Separator,
     SettingsPane,
     Skeleton,
   } from '../../primitives';
@@ -50,6 +52,40 @@
     source.releaseError?.code === PAIRING_NEEDED_FAULT &&
       source.portal !== undefined,
   );
+  const headingId = $props.id();
+  // Where the releases come from: the Beta Portal while this server is
+  // paired with it and a pairing moves the updates there, GitHub otherwise.
+  // The version names the repository; the pairing state is followed live.
+  const releaseSource = $derived.by(() => {
+    const version = source.version;
+    if (version?.update_repository === undefined) {
+      return {
+        kind: 'unknown',
+        title: t('settingsMaintenance.source.title'),
+        body: t('settingsMaintenance.releases.description'),
+      } as const;
+    }
+    if (
+      version.update_portal === true &&
+      source.portal?.status?.state === 'paired'
+    ) {
+      return {
+        kind: 'portal',
+        title: t('settingsMaintenance.source.portal.title'),
+        body: t('settingsMaintenance.source.portal.body'),
+        badge: t('settingsMaintenance.source.portal.badge'),
+      } as const;
+    }
+
+    return {
+      kind: 'github',
+      title: t('settingsMaintenance.source.github.title'),
+      body: t('settingsMaintenance.source.github.body', {
+        repository: version.update_repository,
+      }),
+      badge: t('settingsMaintenance.source.github.badge'),
+    } as const;
+  });
   const releaseFault = $derived(
     source.releaseError === undefined || limited || unpaired
       ? undefined
@@ -75,6 +111,30 @@
   <div
     class="flex flex-col gap-section-gap p-panel-padding-mobile @lg/pane:p-panel-padding"
   >
+    <section
+      class="flex flex-col gap-section-gap"
+      aria-labelledby={headingId}
+      data-part="release-source"
+      data-source={releaseSource.kind}
+    >
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 id={headingId} class="text-body font-medium">
+            {releaseSource.title}
+          </h3>
+          <p class="text-caption text-muted-foreground">{releaseSource.body}</p>
+        </div>
+        {#if releaseSource.kind !== 'unknown'}
+          <Badge variant={releaseSource.kind === 'portal' ? 'info' : 'outline'}>
+            {releaseSource.badge}
+          </Badge>
+        {/if}
+      </div>
+      {@render releaseList()}
+    </section>
+
+    <Separator />
+
     {#if source.portal === undefined}
       <p class="text-body text-muted-foreground">
         {t('settingsMaintenance.delivery.unavailable')}
@@ -82,83 +142,82 @@
     {:else}
       <PortalPairingWizard pairing={source.portal} />
     {/if}
-
-    <p class="text-body text-muted-foreground">
-      {t('settingsMaintenance.releases.description')}
-    </p>
-    {#if source.releaseLoading}
-      <div class="flex flex-col gap-2" aria-busy="true">
-        <Skeleton class="h-20 w-full" />
-        <Skeleton class="h-20 w-full" />
-      </div>
-    {:else if limited}
-      <div class="flex flex-col gap-3" data-part="release-limited">
-        <Alert variant="warning">
-          <ClockIcon aria-hidden="true" />
-          <AlertTitle>{t('settingsMaintenance.releases.limited')}</AlertTitle>
-          <AlertDescription>
-            {waitSeconds > 0
-              ? t('settingsMaintenance.releases.limitedWait', {
-                  wait: formatDuration(shownWait),
-                })
-              : t('settingsMaintenance.releases.limitedOver')}
-          </AlertDescription>
-        </Alert>
-        <Button
-          class="self-start"
-          variant="secondary"
-          disabled={working || waitSeconds > 0}
-          onclick={() => void source.refreshReleases()}
-        >
-          {t('settingsMaintenance.releases.retry')}
-        </Button>
-      </div>
-    {:else if unpaired}
-      <p class="text-body text-muted-foreground" data-part="release-unpaired">
-        {t('settingsMaintenance.releases.unpaired')}
-      </p>
-    {:else if releaseFault}
-      <div class="flex flex-col gap-3">
-        <FaultAlert fault={releaseFault} />
-        <Button
-          class="self-start"
-          variant="secondary"
-          disabled={working}
-          onclick={() => void source.refreshReleases()}
-        >
-          {t('settingsMaintenance.releases.retry')}
-        </Button>
-      </div>
-    {:else if source.releases.length === 0}
-      <p class="text-body text-muted-foreground">
-        {t('settingsMaintenance.releases.empty')}
-      </p>
-    {:else}
-      <div class="divide-y divide-border">
-        {#each source.releases as release (release.version)}
-          <article class="py-3 first:pt-0 last:pb-0">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h3 class="text-body font-medium">{release.name}</h3>
-                <p class="text-caption text-muted-foreground">
-                  {formatDateTime(release.published_at)}
-                  · {formatBytes(release.binary.size)}
-                </p>
-              </div>
-              <Button
-                size="sm"
-                disabled={working}
-                onclick={() => void source.stage(release)}
-              >
-                {t('settingsMaintenance.action.stage')}
-              </Button>
-            </div>
-            {#if release.notes}
-              <p class="text-body mt-2 whitespace-pre-line">{release.notes}</p>
-            {/if}
-          </article>
-        {/each}
-      </div>
-    {/if}
   </div>
 </SettingsPane>
+
+{#snippet releaseList()}
+  {#if source.releaseLoading}
+    <div class="flex flex-col gap-2" aria-busy="true">
+      <Skeleton class="h-20 w-full" />
+      <Skeleton class="h-20 w-full" />
+    </div>
+  {:else if limited}
+    <div class="flex flex-col gap-3" data-part="release-limited">
+      <Alert variant="warning">
+        <ClockIcon aria-hidden="true" />
+        <AlertTitle>{t('settingsMaintenance.releases.limited')}</AlertTitle>
+        <AlertDescription>
+          {waitSeconds > 0
+            ? t('settingsMaintenance.releases.limitedWait', {
+                wait: formatDuration(shownWait),
+              })
+            : t('settingsMaintenance.releases.limitedOver')}
+        </AlertDescription>
+      </Alert>
+      <Button
+        class="self-start"
+        variant="secondary"
+        disabled={working || waitSeconds > 0}
+        onclick={() => void source.refreshReleases()}
+      >
+        {t('settingsMaintenance.releases.retry')}
+      </Button>
+    </div>
+  {:else if unpaired}
+    <p class="text-body text-muted-foreground" data-part="release-unpaired">
+      {t('settingsMaintenance.releases.unpaired')}
+    </p>
+  {:else if releaseFault}
+    <div class="flex flex-col gap-3">
+      <FaultAlert fault={releaseFault} />
+      <Button
+        class="self-start"
+        variant="secondary"
+        disabled={working}
+        onclick={() => void source.refreshReleases()}
+      >
+        {t('settingsMaintenance.releases.retry')}
+      </Button>
+    </div>
+  {:else if source.releases.length === 0}
+    <p class="text-body text-muted-foreground">
+      {t('settingsMaintenance.releases.empty')}
+    </p>
+  {:else}
+    <div class="divide-y divide-border">
+      {#each source.releases as release (release.version)}
+        <article class="py-3 first:pt-0 last:pb-0">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 class="text-body font-medium">{release.name}</h3>
+              <p class="text-caption text-muted-foreground">
+                {formatDateTime(release.published_at)}
+                · {formatBytes(release.binary.size)}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              disabled={working}
+              onclick={() => void source.stage(release)}
+            >
+              {t('settingsMaintenance.action.stage')}
+            </Button>
+          </div>
+          {#if release.notes}
+            <p class="text-body mt-2 whitespace-pre-line">{release.notes}</p>
+          {/if}
+        </article>
+      {/each}
+    </div>
+  {/if}
+{/snippet}

@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
+import { phaseSource } from '../portal-pairing/story-source';
 import OnlineUpdate from './online-update.svelte';
 import { maintenanceSource } from './story-source';
 
@@ -76,7 +77,7 @@ test('points at the pairing instead of repeating the refusal', async () => {
   });
 
   await expect
-    .element(page.getByText(/Beta Portal above, and its releases show here/))
+    .element(page.getByText(/Beta Portal below, and its releases show here/))
     .toBeVisible();
   expect(
     page.getByText('core.resource/BETA_PORTAL_PAIRING_NEEDED').query(),
@@ -84,4 +85,47 @@ test('points at the pairing instead of repeating the refusal', async () => {
   expect(page.getByRole('button', { name: 'Retry releases' }).query()).toBe(
     null,
   );
+});
+
+test('names GitHub as the source while the server is not paired', async () => {
+  await render(OnlineUpdate, { props: { source: maintenanceSource() } });
+
+  await expect
+    .element(page.getByRole('heading', { name: 'Releases from GitHub' }))
+    .toBeVisible();
+  await expect
+    .element(page.getByText(/public releases of prusa3d\/prusa-connect/))
+    .toBeVisible();
+});
+
+test('names the Beta Portal as the source while the server is paired', async () => {
+  await render(OnlineUpdate, {
+    props: { source: maintenanceSource({ portal: phaseSource('paired') }) },
+  });
+
+  await expect
+    .element(
+      page.getByRole('heading', { name: 'Releases from the Beta Portal' }),
+    )
+    .toBeVisible();
+});
+
+test('keeps GitHub when the configuration names a repository', async () => {
+  const source = maintenanceSource({ portal: phaseSource('paired') });
+  await render(OnlineUpdate, {
+    props: {
+      source: {
+        ...source,
+        version: {
+          ...source.version!,
+          update_portal: false,
+          update_repository: 'acme/core',
+        },
+      },
+    },
+  });
+
+  await expect
+    .element(page.getByText(/public releases of acme\/core/))
+    .toBeVisible();
 });
