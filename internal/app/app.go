@@ -661,7 +661,7 @@ func serveOver(
 		Version:     opts.version(),
 		InstanceID:  host.instance,
 		Logger:      logger,
-		Principals:  who.principals,
+		Principals:  who.servedPrincipals(origins),
 		Sessions:    who.sessions,
 		Accounts:    who.accounts,
 		Profiles:    who.profiles,

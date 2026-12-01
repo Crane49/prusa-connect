@@ -282,6 +282,16 @@ The authorization graph could not be read.
 - **parameters** none
 - **what to do** Nothing the caller can do. Quote the trace id when reporting it.
 
+### `core.auth/HOST_REFUSED` {#core-auth-host-refused}
+
+This server serves no request with no credential to a name it does not know.
+
+- **status** `403`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `name`
+- **what to do** Open it by its address or a name of the local network, or add the name as an allowed origin under Settings, such as http://printers.example:8080. A name the server does not know could be a page rebinding its own name to this server.
+
 ### `core.auth/INVALID_DEVICE_NAME` {#core-auth-invalid-device-name}
 
 The device name is empty or too long.

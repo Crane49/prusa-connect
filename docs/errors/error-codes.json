@@ -327,6 +327,17 @@
       "params": []
     },
     {
+      "code": "core.auth/HOST_REFUSED",
+      "status": 403,
+      "summary": "This server serves no request with no credential to a name it does not know",
+      "action": "Open it by its address or a name of the local network, or add the name as an allowed origin under Settings, such as http://printers.example:8080. A name the server does not know could be a page rebinding its own name to this server.",
+      "retryable": false,
+      "redacted": false,
+      "params": [
+        "name"
+      ]
+    },
+    {
       "code": "core.auth/INVALID_DEVICE_NAME",
       "status": 400,
       "summary": "The device name is empty or too long",

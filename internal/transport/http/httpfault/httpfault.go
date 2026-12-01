@@ -110,6 +110,15 @@ var (
 			paramNamePath,
 		))
 
+	hostRefused = fault.Register(
+		fault.DomainAuth(), "HOST_REFUSED", http.StatusForbidden, fault.Document(
+			"This server serves no request with no credential to a name it does not know",
+			"Open it by its address or a name of the local network, or add the name as an allowed origin under Settings, such as http://printers.example:8080. A name the server does not know could be a page rebinding its own name to this server.",
+			fault.RetryNever,
+			fault.ShowDetail,
+			paramNameName,
+		))
+
 	methodNotAllowed = fault.Register(
 		fault.DomainValidation(), "METHOD_NOT_ALLOWED", http.StatusMethodNotAllowed, fault.Document(
 			"The path exists but publishes no operation for that method",
@@ -556,6 +565,14 @@ func CrossOriginRefused(method, path string) *fault.Fault {
 	)
 }
 
+// HostRefused reports a request served with no credential whose Host header
+// names something an attacker's DNS could answer for.
+func HostRefused(host string) *fault.Fault {
+	return hostRefused.New("this name is not one this server answers with no credential").With(
+		fault.StringParam(paramNameName, host),
+	)
+}
+
 // MethodNotAllowed reports a path that exists for other methods.
 func MethodNotAllowed(method, path string) *fault.Fault {
 	return methodNotAllowed.New("no operation for this method").With(
@@ -778,6 +795,9 @@ func CodeRouteNotFound() fault.Code { return routeNotFound.Code() }
 
 // CodeCrossOriginRefused names a write a page on another origin sent.
 func CodeCrossOriginRefused() fault.Code { return crossOriginRefused.Code() }
+
+// CodeHostRefused names a request with no credential sent to an unknown name.
+func CodeHostRefused() fault.Code { return hostRefused.Code() }
 
 // CodeMethodNotAllowed names a path that publishes no operation for the method.
 func CodeMethodNotAllowed() fault.Code { return methodNotAllowed.Code() }

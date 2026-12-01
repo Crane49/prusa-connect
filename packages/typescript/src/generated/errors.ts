@@ -31,6 +31,7 @@ export type ErrorCode =
   | "core.auth/DECLARED_GRANT_REFUSED"
   | "core.auth/DEVICE_KIND_CONFLICT"
   | "core.auth/GRAPH_UNAVAILABLE"
+  | "core.auth/HOST_REFUSED"
   | "core.auth/INVALID_DEVICE_NAME"
   | "core.auth/INVALID_ID"
   | "core.auth/INVALID_SCOPE"
@@ -233,6 +234,7 @@ export const errorCodes: Readonly<Record<ErrorCode, ErrorCodeEntry>> = {
   "core.auth/DECLARED_GRANT_REFUSED": { status: 400, retryable: false, params: ["object", "type", "name", "action", "kind"], summary: "The declared permission cannot be granted that way", action: "Grant a declared permission on a device whose kind an installed adapter declared it for. An org, a group and a device group span device kinds, a retired name is never reused, and a condition may not qualify a read action." },
   "core.auth/DEVICE_KIND_CONFLICT": { status: 409, retryable: false, params: ["id", "kind"], summary: "That identifier already names a device of another kind", action: "Give the device an identifier no other device uses. The directory is one identifier space, so a camera registered over a printer of the same identifier would carry that printer's grants." },
   "core.auth/GRAPH_UNAVAILABLE": { status: 500, retryable: true, params: [], summary: "The authorization graph could not be read", action: "Nothing the caller can do. Quote the trace id when reporting it." },
+  "core.auth/HOST_REFUSED": { status: 403, retryable: false, params: ["name"], summary: "This server serves no request with no credential to a name it does not know", action: "Open it by its address or a name of the local network, or add the name as an allowed origin under Settings, such as http://printers.example:8080. A name the server does not know could be a page rebinding its own name to this server." },
   "core.auth/INVALID_DEVICE_NAME": { status: 400, retryable: false, params: ["name"], summary: "The device name is empty or too long", action: "Give the device a name of at most 256 bytes." },
   "core.auth/INVALID_ID": { status: 400, retryable: false, params: ["id"], summary: "The identifier is not a DNS-1123 label", action: "Use lowercase letters, digits and hyphens, at most 63 bytes, starting and ending with an alphanumeric." },
   "core.auth/INVALID_SCOPE": { status: 400, retryable: false, params: ["name"], summary: "The scope is not one this server knows", action: "Name at least one of the scopes read, operate and administer." },
