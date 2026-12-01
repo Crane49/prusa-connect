@@ -60,3 +60,32 @@ func TestReleaseDownloadIsBounded(t *testing.T) {
 func serverURL(request *http.Request) string {
 	return "http://" + request.Host
 }
+
+func TestCompatibleReleasesOfferPrereleasesToPrereleaseOnly(t *testing.T) {
+	t.Parallel()
+
+	release := func(tag string, prerelease bool) githubRelease {
+		return githubRelease{TagName: tag, Prerelease: prerelease, Assets: []githubAsset{
+			{Name: "core"}, {Name: "SHA256SUMS"}, {Name: "SHA256SUMS.sig"},
+		}}
+	}
+	payload := []githubRelease{release("v1.2.0", false), release("v1.3.0-beta.1", true)}
+
+	tests := []struct {
+		current string
+		want    []string
+	}{
+		{current: "1.1.0", want: []string{"1.2.0"}},
+		{current: "1.1.0+build.7", want: []string{"1.2.0"}},
+		{current: "1.2.0-beta.3", want: []string{"1.2.0", "1.3.0-beta.1"}},
+	}
+	for _, test := range tests {
+		var got []string
+		for _, offered := range compatibleReleases(payload, test.current, "core") {
+			got = append(got, offered.Version)
+		}
+		if fmt.Sprint(got) != fmt.Sprint(test.want) {
+			t.Errorf("on %s offered %v, want %v", test.current, got, test.want)
+		}
+	}
+}

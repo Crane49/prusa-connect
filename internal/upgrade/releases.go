@@ -98,9 +98,12 @@ func compatibleReleases(
 	binaryName string,
 ) []Release {
 	var releases []Release
+	// A server on a stable version is offered stable versions only. One on a
+	// prerelease follows every release, so 1.2.0-beta.3 is offered 1.2.0 too.
+	stableOnly := !isPrerelease(current)
 
 	for _, item := range payload {
-		if item.Draft || !strings.HasPrefix(item.TagName, "v") {
+		if item.Draft || !strings.HasPrefix(item.TagName, "v") || item.Prerelease && stableOnly {
 			continue
 		}
 
@@ -131,6 +134,14 @@ func compatibleReleases(
 	}
 
 	return releases
+}
+
+// isPrerelease reports whether a semantic version carries a prerelease part,
+// the hyphen before any build metadata.
+func isPrerelease(version string) bool {
+	core, _, _ := strings.Cut(version, "+")
+
+	return strings.Contains(core, "-")
 }
 
 func (c ReleaseClient) Download(ctx context.Context, asset Asset, destination io.Writer) error {
