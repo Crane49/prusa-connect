@@ -1,6 +1,9 @@
 package xbuddy
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // What a registration for a printer that already holds a token is answered
 // with. The handshake itself is in registration.go.
@@ -90,4 +93,21 @@ func (r *registrar) settle(code string) {
 	if item, ok := r.byCode[code]; ok {
 		item.replaces = ""
 	}
+}
+
+// forgetWaitingLocked forgets the request that waits beside held, when it was
+// made before issuedBefore, and hands back the write that removes its row. The
+// caller holds the lock and is removing held.
+//
+// Kept, the request would take the fingerprint. The printer would then be
+// given its code the next time it registered, whoever had asked for that code.
+func (r *registrar) forgetWaitingLocked(held *entry, issuedBefore time.Time) []storeWrite {
+	waiting := held.successor
+	if waiting == nil || !waiting.issuedAt.Before(issuedBefore) {
+		return nil
+	}
+
+	r.forgetLocked(waiting)
+
+	return []storeWrite{r.forgetStoredLocked(waiting)}
 }

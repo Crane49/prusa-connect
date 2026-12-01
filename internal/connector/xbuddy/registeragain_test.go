@@ -201,9 +201,10 @@ func TestASecondRegistrationThatExpiredIsReplaced(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// An operator who removes the printer withdraws its token. The request made
-// since then is still there to approve.
-func TestForgettingThePrinterKeepsTheSecondRegistration(t *testing.T) {
+// An operator who removes the printer withdraws its token, and the request
+// that waited beside it goes too. The printer registers again under a code
+// nobody was given before.
+func TestForgettingThePrinterForgetsTheSecondRegistration(t *testing.T) {
 	t.Parallel()
 
 	r := newRegistrar(ModeToken, 0)
@@ -216,19 +217,18 @@ func TestForgettingThePrinterKeepsTheSecondRegistration(t *testing.T) {
 	now = now.Add(time.Hour)
 	asked := again(t, r)
 
+	now = now.Add(time.Hour)
 	require.NoError(t, r.forgetDevice(t.Context(), machine, now))
 
 	_, err := r.authenticate(machine, old)
 	require.ErrorIs(t, err, ErrRefused, "the printer that was removed still connects")
 
+	require.Empty(t, r.pending(), "a request made before the printer was removed is still offered")
+
 	_, err = r.Approve(t.Context(), asked, "user:ada")
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrUnknownCode)
 
-	admitted, err := r.complete(t.Context(), asked)
-	require.NoError(t, err)
-
-	_, err = r.authenticate(machine, admitted.Token)
-	require.NoError(t, err)
+	require.NotEqual(t, asked, again(t, r), "the printer was given a code somebody else already held")
 }
 
 func TestASecondRegistrationIsRestoredByTheNextProcess(t *testing.T) {

@@ -756,12 +756,12 @@ func (r *registrar) forgetDevice(ctx context.Context, unitUID string, issuedBefo
 
 	key := strings.TrimSpace(unitUID)
 
-	item, write, found := r.forgetDeviceInTable(key, issuedBefore)
+	item, writes, found := r.forgetDeviceInTable(key, issuedBefore)
 	if !found {
 		return nil
 	}
 
-	if err := write.run(ctx); err != nil {
+	if err := runWrites(ctx, writes); err != nil {
 		r.mu.Lock()
 		r.unforgotten[key] = item
 		r.mu.Unlock()
@@ -781,7 +781,7 @@ func (r *registrar) forgetDevice(ctx context.Context, unitUID string, issuedBefo
 // forgetDeviceInTable is forgetDevice's table half. It hands back the entry it
 // took out and the write that removes it from the store, and found is false
 // when there is nothing to forget.
-func (r *registrar) forgetDeviceInTable(key string, issuedBefore time.Time) (*entry, storeWrite, bool) {
+func (r *registrar) forgetDeviceInTable(key string, issuedBefore time.Time) (*entry, []storeWrite, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -790,21 +790,23 @@ func (r *registrar) forgetDeviceInTable(key string, issuedBefore time.Time) (*en
 		// Gone from the table already, and its row may still be on the disk.
 		owed, failed := r.unforgotten[key]
 		if !failed {
-			return nil, storeWrite{}, false
+			return nil, nil, false
 		}
 
-		return owed, r.forgetStoredLocked(owed), true
+		return owed, []storeWrite{r.forgetStoredLocked(owed)}, true
 	}
 
 	// A row with no issue time comes from before the time was stored, so it is
 	// older than any retirement this host can name.
 	if !item.issuedAt.IsZero() && !item.issuedAt.Before(issuedBefore) {
-		return nil, storeWrite{}, false
+		return nil, nil, false
 	}
+
+	writes := r.forgetWaitingLocked(item, issuedBefore)
 
 	r.forgetLocked(item)
 
-	return item, r.forgetStoredLocked(item), true
+	return item, append(writes, r.forgetStoredLocked(item)), true
 }
 
 // pending returns the registrations waiting for a decision, in code order, so
