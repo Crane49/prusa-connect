@@ -61,6 +61,11 @@ type maintenance struct {
 	// off is set when the holder was built with core.upgrade.enabled off. The
 	// holder then has no service, store, backups or release source.
 	off bool
+	// repository is the GitHub repository read while unpaired, and portal
+	// whether a pairing moves the updates to the Beta Portal. The Updates page
+	// names the source from them and the live pairing state.
+	repository string
+	portal     bool
 }
 
 const (
@@ -140,8 +145,10 @@ func newMaintenance(
 		Public: upgrade.ReleaseClient{AssetName: assetName},
 		Paired: func() bool { return entitlement != nil && entitlement.Status().State == betaportal.StatePaired },
 	}
+	holder.repository, holder.portal = upgrade.DefaultReleaseRepository, true
 	if core.Upgrade.ReleaseRepository != "" {
 		releases = upgrade.ReleaseClient{Repository: core.Upgrade.ReleaseRepository, AssetName: assetName}
+		holder.repository, holder.portal = core.Upgrade.ReleaseRepository, false
 	}
 
 	// The catalogue is read once per pairing for a few minutes:
@@ -238,6 +245,7 @@ func (m *maintenance) ServerVersion(context.Context) (httpapi.ServerVersion, err
 		HostSchemaVersion: schemaVersion, HostSchemaCompat: schema.Compat,
 		ManagedExternally: m.external, ManagedReason: m.reason,
 		PostgresAckRequired: unprotected,
+		UpdateRepository:    m.repository, UpdatePortal: m.portal,
 	}, nil
 }
 

@@ -294,3 +294,31 @@ func TestCancelOnUpdatesEndsATransactionWhoseReleaseItLeaves(t *testing.T) {
 	require.ErrorIs(t, err, upgrade.ErrNoJournal, "the transaction stayed")
 	require.FileExists(t, kept, "the cancel removed a file outside the staging folder")
 }
+
+// The Updates page names where the releases come from, so the version says
+// which GitHub repository an unpaired server reads and whether a pairing
+// moves the updates to the Beta Portal.
+func TestServerVersionNamesTheUpdateSource(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		configured, repository string
+		portal                 bool
+	}{
+		{"", upgrade.DefaultReleaseRepository, true},
+		{"acme/core", "acme/core", false},
+	} {
+		core := config.Core{Overlay: filepath.Join(t.TempDir(), "resources.json")}
+		core.Upgrade.ReleaseRepository = tc.configured
+		holder, err := newMaintenance(
+			t.Context(), core, filepath.Join(t.TempDir(), "config.yaml"), "test", nil, nil, nil, "local",
+			nil, nil, nil,
+		)
+		require.NoError(t, err)
+
+		version, err := holder.ServerVersion(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, tc.repository, version.UpdateRepository, "release_repository %q", tc.configured)
+		require.Equal(t, tc.portal, version.UpdatePortal, "release_repository %q", tc.configured)
+	}
+}

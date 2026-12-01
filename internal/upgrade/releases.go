@@ -13,8 +13,11 @@ import (
 	"time"
 )
 
+// DefaultReleaseRepository is the GitHub repository a ReleaseClient reads
+// when it names none: the public releases.
+const DefaultReleaseRepository = "prusa3d/prusa-connect"
+
 const (
-	defaultReleaseRepository  = "prusa3d/prusa-connect"
 	releaseResponseMaxBytes   = 4 << 20
 	defaultReleaseHTTPTimeout = 30 * time.Second
 )
@@ -49,7 +52,7 @@ type Asset struct {
 func (c ReleaseClient) List(ctx context.Context, current string) ([]Release, error) {
 	repository := c.Repository
 	if repository == "" {
-		repository = defaultReleaseRepository
+		repository = DefaultReleaseRepository
 	}
 	if strings.Count(repository, "/") != 1 || strings.Contains(repository, "..") {
 		return nil, fmt.Errorf("%w: repository %q is not owner/name", ErrRelease, repository)
