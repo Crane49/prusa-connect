@@ -290,7 +290,7 @@ This server serves no request with no credential to a name it does not know.
 - **retryable** no
 - **occurrence detail** shown
 - **parameters** `name`
-- **what to do** Open it by its address or a name of the local network, or add the name as an allowed origin under Settings, such as http://printers.example:8080. A name the server does not know could be a page rebinding its own name to this server.
+- **what to do** Open the server by its IP address, then add this name under Settings, Server, Network, such as http://printers.example:8080. It can also go under core.api.allowed_origins in the configuration file. Until then the server refuses every client sent to this name, a browser or not, because a web page could have pointed the name at it.
 
 ### `core.auth/INVALID_DEVICE_NAME` {#core-auth-invalid-device-name}
 

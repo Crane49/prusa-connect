@@ -324,7 +324,9 @@ the shipped file. With `open`, the server answers only a request sent to its
 address, to a name of one label, or to a local-network name such as
 `printers.local` or `farm.lan`. Any other name is refused with `HOST_REFUSED`
 until an allowed origin names it. A web page then cannot point a name it owns at
-the server and act as the administrator.
+the server and act as the administrator. The refusal is for every client, so
+the CLI, a script or PrusaSlicer sent to such a name is refused as well. To add
+the name, open the server by its IP address and go to Settings, Server, Network.
 
 `admission` says how a new printer joins. `ask` holds the printer at a code
 until somebody approves it. `open` lets a printer in the moment it dials.
