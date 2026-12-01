@@ -125,19 +125,23 @@ func newMaintenance(
 		return nil, fmt.Errorf("build upgrade event origin: %w", err)
 	}
 
-	var releases upgrade.ReleaseSource = upgrade.MachineClient{
-		BaseURL:   core.Upgrade.Server,
-		Authorize: entitlement.Authorize,
-		Rejected:  entitlement.Rejected,
-		AssetName: upgrade.ReleaseBinaryName(buildprofile.Name, buildprofile.Variant),
+	assetName := upgrade.ReleaseBinaryName(buildprofile.Name, buildprofile.Variant)
+	// A server paired with the Beta Portal reads its catalogue at
+	// core.upgrade.server, so testers get its builds. Any other server reads
+	// the public GitHub releases. release_repository names a GitHub
+	// repository that is read even while paired.
+	var releases upgrade.ReleaseSource = upgrade.PairedSource{
+		Portal: upgrade.MachineClient{
+			BaseURL:   core.Upgrade.Server,
+			Authorize: entitlement.Authorize,
+			Rejected:  entitlement.Rejected,
+			AssetName: assetName,
+		},
+		Public: upgrade.ReleaseClient{AssetName: assetName},
+		Paired: func() bool { return entitlement != nil && entitlement.Status().State == betaportal.StatePaired },
 	}
-	// release_repository is the legacy, explicitly configured GitHub source.
-	// An absent key uses the machine update API at core.upgrade.server.
 	if core.Upgrade.ReleaseRepository != "" {
-		releases = upgrade.ReleaseClient{
-			Repository: core.Upgrade.ReleaseRepository,
-			AssetName:  upgrade.ReleaseBinaryName(buildprofile.Name, buildprofile.Variant),
-		}
+		releases = upgrade.ReleaseClient{Repository: core.Upgrade.ReleaseRepository, AssetName: assetName}
 	}
 
 	// The catalogue is read once per pairing for a few minutes:

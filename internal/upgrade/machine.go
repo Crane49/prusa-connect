@@ -40,6 +40,31 @@ type ReleaseSource interface {
 	Download(context.Context, Asset, io.Writer) error
 }
 
+// PairedSource reads Portal while Paired reports a pairing with it, and
+// Public otherwise. Pairing can start or end while the server runs, so each
+// call asks again.
+type PairedSource struct {
+	Portal ReleaseSource
+	Public ReleaseSource
+	Paired func() bool
+}
+
+func (s PairedSource) List(ctx context.Context, current string) ([]Release, error) {
+	return s.source().List(ctx, current)
+}
+
+func (s PairedSource) Download(ctx context.Context, asset Asset, destination io.Writer) error {
+	return s.source().Download(ctx, asset, destination)
+}
+
+func (s PairedSource) source() ReleaseSource {
+	if s.Paired() {
+		return s.Portal
+	}
+
+	return s.Public
+}
+
 // MachineClient reads the generic machine update API served below BaseURL.
 // Authorize signs every request, including each same-origin redirect.
 // Rejected sees each 401 answer to a signed request and says whether to sign

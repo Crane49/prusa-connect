@@ -2,11 +2,14 @@ package upgrade
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -254,6 +257,41 @@ func TestMachineClientNamesARefusedPairing(t *testing.T) {
 		server.Close()
 		if !errors.Is(err, ErrMachineRefused) || !errors.Is(err, ErrMachineRelease) {
 			t.Fatalf("status %d: err is %v", status, err)
+		}
+	}
+}
+
+type namedSource string
+
+func (s namedSource) List(context.Context, string) ([]Release, error) {
+	return []Release{{Version: string(s)}}, nil
+}
+
+func (s namedSource) Download(_ context.Context, _ Asset, destination io.Writer) error {
+	_, err := io.WriteString(destination, string(s))
+
+	return err
+}
+
+func TestPairedSourceFollowsPairing(t *testing.T) {
+	t.Parallel()
+
+	paired := false
+	source := PairedSource{
+		Portal: namedSource("portal"),
+		Public: namedSource("github"),
+		Paired: func() bool { return paired },
+	}
+
+	for _, want := range []string{"github", "portal", "github"} {
+		paired = want == "portal"
+		listed, err := source.List(t.Context(), "1.0.0")
+		if err != nil || listed[0].Version != want {
+			t.Fatalf("paired %v listed %v, %v; want %s", paired, listed, err, want)
+		}
+		var downloaded strings.Builder
+		if err = source.Download(t.Context(), Asset{}, &downloaded); err != nil || downloaded.String() != want {
+			t.Fatalf("paired %v downloaded %q, %v; want %s", paired, downloaded.String(), err, want)
 		}
 	}
 }

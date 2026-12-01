@@ -19,8 +19,14 @@ lists the underlying files.
 
 ## Online updates and the Beta Portal
 
-Online updates come from the Beta Portal, Prusa's beta programme for new
-features and experimental builds. The server pairs with it first. On Settings →
+Online updates come from the public releases of
+[prusa3d/prusa-connect](https://github.com/prusa3d/prusa-connect/releases) on
+GitHub. A server on a stable version is offered stable releases only. A server
+on a prerelease, such as `1.2.0-beta.3`, is offered every newer release.
+
+A server paired with the Beta Portal takes its updates from the portal
+instead. The Beta Portal is Prusa's beta programme for new features and
+experimental builds. On Settings →
 Server → **Updates**, start the pairing and open the portal with the code.
 Confirm the code with your tester account, and the pairing finishes. The server
 then holds a token bound to its own key, and the browser never sees either. Both
