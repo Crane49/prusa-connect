@@ -282,6 +282,7 @@ func serveOver(
 		Paths:    resource.Paths{File: opts.ConfigPath, Overlay: core.Overlay},
 		Plane:    supervision.host,
 		Graph:    graph,
+		Org:      bootstrapOrg,
 		Declared: declaredSettings{types: supervision.types},
 		Logger:   logger,
 
