@@ -111,6 +111,17 @@ the admission answer: `open` is `none`, and `ask` is `token`.
 | `fingerprint` | its fingerprint belongs to an approved registration |
 | `both` | both of the above hold |
 
+### A printer that asks to join again
+
+In mode `token` and `both`, a printer that already has a token and asks to
+join again gets a new code. The request waits in the list of new printers, and
+the printer keeps working with its old token until you decide.
+
+- Approve the code when you started the request yourself, for example after a
+  factory reset. Check that the code in the list is the code on the printer's
+  screen. The old token stops working.
+- Reject a code you do not recognise. Nothing changes for the printer.
+
 ## What removing a printer does
 
 **Remove this printer** on the printer's page takes the printer off the server
