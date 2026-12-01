@@ -35,7 +35,7 @@
   "setupWizard.admission.ask.note": "Apruebas cada impresora nueva con su código. Es la opción segura.",
   "setupWizard.admission.ask.title": "Preguntarme primero",
   "setupWizard.admission.lead": "Una impresora que se conecta por primera vez muestra un código en su pantalla.",
-  "setupWizard.admission.open.note": "Una impresora se une en cuanto se conecta. Elige esto solo en una red de confianza.",
+  "setupWizard.admission.open.note": "Una impresora se une en cuanto se conecta, y nada comprueba qué impresora es. Cualquiera en la red puede conectarse en lugar de una de tus impresoras. Elige esto solo en una red de confianza.",
   "setupWizard.admission.open.title": "Dejar entrar a todas",
   "setupWizard.admission.title": "¿Cómo se une una impresora nueva?",
   "setupWizard.aside.tagline": "Tus impresoras, en tu propio servidor.",

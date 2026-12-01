@@ -1,5 +1,6 @@
 ### Security
 - In printer connector mode `token` and `both`, a printer that already has a token and registers again gets a new code, which an operator approves. Before, a caller that knew a printer's fingerprint, shown as `unit_uid` by `GET /api/v1/devices`, could collect that printer's token from `/p/register`.
+- A printer connector in mode `none` or `fingerprint` writes a warning to the log at start, because a caller that knows a printer's fingerprint can connect as that printer there. The first-run wizard says the same beside the choice that admits every printer.
 
 ### Fixed
 - A printer whose registration code ran out after 24 hours can register again. Before, `POST /p/register` answered 500 for that printer until the server restarted.

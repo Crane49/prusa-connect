@@ -35,7 +35,7 @@
   "setupWizard.admission.ask.note": "Approvi ogni nuova stampante tramite il suo codice. È la scelta più sicura.",
   "setupWizard.admission.ask.title": "Chiedimelo prima",
   "setupWizard.admission.lead": "Una stampante che si collega per la prima volta mostra un codice sul suo schermo.",
-  "setupWizard.admission.open.note": "Una stampante viene aggiunta appena si collega. Sceglilo solo su una rete di cui ti fidi.",
+  "setupWizard.admission.open.note": "Una stampante viene aggiunta appena si collega, e niente verifica quale stampante sia. Chiunque sulla rete può collegarsi al posto di una delle tue stampanti. Sceglilo solo su una rete di cui ti fidi.",
   "setupWizard.admission.open.title": "Fai entrare tutte le stampanti",
   "setupWizard.admission.title": "Come si aggiunge una nuova stampante?",
   "setupWizard.aside.tagline": "Le tue stampanti, su un server tutto tuo.",

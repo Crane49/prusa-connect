@@ -115,7 +115,7 @@
   "setupWizard.admission.ask.note": "Každou novou tiskárnu schválíš podle jejího kódu. Tohle je bezpečná volba.",
   "setupWizard.admission.ask.title": "Nejdřív se mě zeptej",
   "setupWizard.admission.lead": "Tiskárna, která se připojí poprvé, ukáže na displeji kód.",
-  "setupWizard.admission.open.note": "Tiskárna se přidá hned, jak se připojí. Zvol jen v síti, které důvěřuješ.",
+  "setupWizard.admission.open.note": "Tiskárna se přidá hned, jak se připojí, a nic neověřuje, která tiskárna to je. Kdokoli v síti se může připojit místo některé z tvých tiskáren. Zvol jen v síti, které důvěřuješ.",
   "setupWizard.admission.open.title": "Pustit každou tiskárnu",
   "setupWizard.admission.title": "Jak se přidá nová tiskárna?",
   "setupWizard.aside.tagline": "Tvoje tiskárny na tvém vlastním serveru.",
