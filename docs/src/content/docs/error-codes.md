@@ -232,6 +232,16 @@ No api credential has that id.
 - **parameters** `credential`
 - **what to do** List your credentials and use an id from the listing. A revoked credential is gone and needs no second revocation.
 
+### `core.auth/CROSS_ORIGIN_REFUSED` {#core-auth-cross-origin-refused}
+
+A page on another origin sent a write.
+
+- **status** `403`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `method`, `path`
+- **what to do** Send it from a page this server serves, or add the page's origin under Settings, allowed origins. A client that is not a browser sends no Origin header and is not refused.
+
 ### `core.auth/DECLARATION_REFUSED` {#core-auth-declaration-refused}
 
 The extension may not declare a permission on that object.

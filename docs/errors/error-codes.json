@@ -266,6 +266,18 @@
       ]
     },
     {
+      "code": "core.auth/CROSS_ORIGIN_REFUSED",
+      "status": 403,
+      "summary": "A page on another origin sent a write",
+      "action": "Send it from a page this server serves, or add the page's origin under Settings, allowed origins. A client that is not a browser sends no Origin header and is not refused.",
+      "retryable": false,
+      "redacted": false,
+      "params": [
+        "method",
+        "path"
+      ]
+    },
+    {
       "code": "core.auth/DECLARATION_REFUSED",
       "status": 400,
       "summary": "The extension may not declare a permission on that object",

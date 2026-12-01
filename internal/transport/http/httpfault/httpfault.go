@@ -100,6 +100,16 @@ var (
 			paramNameMethod, paramNamePath,
 		))
 
+	crossOriginRefused = fault.Register(
+		fault.DomainAuth(), "CROSS_ORIGIN_REFUSED", http.StatusForbidden, fault.Document(
+			"A page on another origin sent a write",
+			"Send it from a page this server serves, or add the page's origin under Settings, allowed origins. A client that is not a browser sends no Origin header and is not refused.",
+			fault.RetryNever,
+			fault.ShowDetail,
+			paramNameMethod,
+			paramNamePath,
+		))
+
 	methodNotAllowed = fault.Register(
 		fault.DomainValidation(), "METHOD_NOT_ALLOWED", http.StatusMethodNotAllowed, fault.Document(
 			"The path exists but publishes no operation for that method",
@@ -537,6 +547,15 @@ func RouteNotFound(method, path string) *fault.Fault {
 	)
 }
 
+// CrossOriginRefused reports a write a browser sent from a page on another
+// origin that is not on the allow-list.
+func CrossOriginRefused(method, path string) *fault.Fault {
+	return crossOriginRefused.New("a page on another origin sent this write").With(
+		fault.StringParam(paramNameMethod, method),
+		fault.StringParam(paramNamePath, path),
+	)
+}
+
 // MethodNotAllowed reports a path that exists for other methods.
 func MethodNotAllowed(method, path string) *fault.Fault {
 	return methodNotAllowed.New("no operation for this method").With(
@@ -756,6 +775,9 @@ func CodeUploadTooLarge() fault.Code { return uploadTooLarge.Code() }
 
 // CodeRouteNotFound names a path with no published operation.
 func CodeRouteNotFound() fault.Code { return routeNotFound.Code() }
+
+// CodeCrossOriginRefused names a write a page on another origin sent.
+func CodeCrossOriginRefused() fault.Code { return crossOriginRefused.Code() }
 
 // CodeMethodNotAllowed names a path that publishes no operation for the method.
 func CodeMethodNotAllowed() fault.Code { return methodNotAllowed.Code() }

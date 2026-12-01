@@ -218,7 +218,11 @@ Access to fetch at 'http://127.0.0.1:8080/api/v1/devices?limit=100' from origin 
 ```
 
 The match is exact. The same page served on port 4173 was refused the same
-way. With the line in place, the demo answers the browser's preflight:
+way. A write from an origin off the list is refused by the server as well,
+with 403 `CROSS_ORIGIN_REFUSED`, because a POST with no `Content-Type` reaches
+the server with no preflight. A reverse proxy in front of the server over plain
+HTTP that rewrites `Host` needs its own public origin on the list for the same
+reason. With the line in place, the demo answers the browser's preflight:
 
 ```console
 $ curl -s -i -X OPTIONS http://127.0.0.1:8080/api/v1/devices -H 'Origin: http://localhost:5173' \
