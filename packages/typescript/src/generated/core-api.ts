@@ -7150,6 +7150,8 @@ export interface components {
             firmware?: string;
             /** @description The model the device reported, in its own spelling. */
             model?: string;
+            /** @description The id of the device this machine is already here as. It is absent for a machine this server has not met. Approving such a registration takes away the access that device has now, so check that the code is the one on the machine's screen. */
+            replaces?: string;
             /** @description The serial number the device reported, in its own spelling. */
             serial?: string;
         };

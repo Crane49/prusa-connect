@@ -346,7 +346,7 @@ var objects = []objectBinding{
 	{
 		Schema: "Registration",
 		Served: []string{"code", "connector", "fingerprint", "serial", "model", "firmware", "approved"},
-		Absent: map[string]string{"device_id": absentNotOnWire},
+		Absent: map[string]string{"device_id": absentNotOnWire, "replaces": absentNotOnWire},
 	},
 	{
 		Schema: "PrinterResult",

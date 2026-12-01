@@ -373,5 +373,8 @@
   "setupWizard.welcome.pointLocal": "Vos imprimantes et vos fichiers restent sur votre réseau.",
   "setupWizard.welcome.pointTime": "La configuration prend environ deux minutes.",
   "setupWizard.welcome.start": "Commencer la configuration",
-  "setupWizard.welcome.title": "Bienvenue dans Prusa Connect"
+  "setupWizard.welcome.title": "Bienvenue dans Prusa Connect",
+  "addPrinter.wait.replaces.title": "Cette imprimante est déjà ici sous le nom {printer}",
+  "addPrinter.wait.replacesUnnamed.title": "Cette imprimante est déjà sur ce serveur",
+  "addPrinter.wait.replaces.note": "Ne la validez que si vous avez demandé à l'imprimante de se connecter à nouveau, par exemple après une réinitialisation d'usine. La validation retire l'accès que l'imprimante a actuellement."
 }

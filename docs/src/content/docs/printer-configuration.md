@@ -131,6 +131,9 @@ In mode `token` and `both`, a printer that already has a token and asks to
 join again gets a new code. The request waits in the list of new printers, and
 the printer keeps working with its old token until you decide.
 
+The request names the printer it is for, with a warning, on the **Add a printer**
+page. `GET /api/v1/registrations` gives that printer's id as `replaces`.
+
 - Approve the code when you started the request yourself, for example after a
   factory reset. Check that the code in the list is the code on the printer's
   screen. The old token stops working.

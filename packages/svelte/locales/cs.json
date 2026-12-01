@@ -2620,5 +2620,8 @@
   "printerDetailHistory.eventType.device.job.started": "Tisk začal",
   "printerDetailHistory.eventType.device.job.settled": "Tisk skončil",
   "printerDetailHistory.eventType.dashboard.changed": "Nástěnka změněna",
-  "printerDetailHistory.eventType.server.upgrade": "Aktualizace serveru postoupila"
+  "printerDetailHistory.eventType.server.upgrade": "Aktualizace serveru postoupila",
+  "addPrinter.wait.replaces.title": "Tahle tiskárna tu už je jako {printer}",
+  "addPrinter.wait.replacesUnnamed.title": "Tahle tiskárna už na tomto serveru je",
+  "addPrinter.wait.replaces.note": "Schval ji jen tehdy, pokud jsi tiskárnu nechal připojit znovu, třeba po továrním resetu. Schválením tiskárna přijde o přístup, který má teď."
 }

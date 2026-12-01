@@ -399,5 +399,8 @@
   "setupWizard.welcome.pointLocal": "Deine Drucker und Dateien bleiben in deinem Netzwerk.",
   "setupWizard.welcome.pointTime": "Die Einrichtung dauert etwa zwei Minuten.",
   "setupWizard.welcome.start": "Einrichtung starten",
-  "setupWizard.welcome.title": "Willkommen bei Prusa Connect"
+  "setupWizard.welcome.title": "Willkommen bei Prusa Connect",
+  "addPrinter.wait.replaces.title": "Dieser Drucker ist hier schon als {printer} vorhanden",
+  "addPrinter.wait.replacesUnnamed.title": "Dieser Drucker ist auf diesem Server schon vorhanden",
+  "addPrinter.wait.replaces.note": "Bestätige ihn nur, wenn du den Drucker selbst neu verbinden wolltest, zum Beispiel nach einem Zurücksetzen auf Werkseinstellungen. Mit der Bestätigung verliert der Drucker den Zugang, den er jetzt hat."
 }
