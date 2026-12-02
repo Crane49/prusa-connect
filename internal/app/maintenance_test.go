@@ -17,6 +17,7 @@ import (
 
 	"github.com/prusa3d/prusa-connect/internal/app/config"
 	"github.com/prusa3d/prusa-connect/internal/app/moduledeps"
+	"github.com/prusa3d/prusa-connect/internal/betaportal"
 	"github.com/prusa3d/prusa-connect/internal/upgrade"
 )
 
@@ -321,4 +322,39 @@ func TestServerVersionNamesTheUpdateSource(t *testing.T) {
 		require.Equal(t, tc.repository, version.UpdateRepository, "release_repository %q", tc.configured)
 		require.Equal(t, tc.portal, version.UpdatePortal, "release_repository %q", tc.configured)
 	}
+}
+
+// Only a pairing the portal serves reads the portal. A suspended tester stays
+// paired and reads the public releases.
+func TestPortalServesOnlyAPairingThatIsNotSuspended(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		status betaportal.Status
+		want   bool
+	}{
+		{"paired", betaportal.Status{State: betaportal.StatePaired}, true},
+		{"paired and suspended", betaportal.Status{State: betaportal.StatePaired, AccessSuspended: true}, false},
+		{"unpaired", betaportal.Status{State: betaportal.StateUnpaired}, false},
+		{"pending", betaportal.Status{State: betaportal.StatePending}, false},
+		{"revoked", betaportal.Status{State: betaportal.StateRevoked}, false},
+	} {
+		require.Equal(t, tc.want, portalServes(tc.status), tc.name)
+	}
+}
+
+// The catalogue cache keeps one list per scope, so whatever moves the server
+// to another source has to change the scope.
+func TestTheCatalogueScopeChangesWithThePairingAndTheSuspension(t *testing.T) {
+	t.Parallel()
+
+	paired := betaportal.Status{State: betaportal.StatePaired}
+	suspended := betaportal.Status{State: betaportal.StatePaired, AccessSuspended: true}
+	unpaired := betaportal.Status{State: betaportal.StateUnpaired}
+
+	require.NotEqual(t, scopeOf(paired), scopeOf(suspended))
+	require.NotEqual(t, scopeOf(paired), scopeOf(unpaired))
+	require.Equal(t, scopeOf(paired), scopeOf(betaportal.Status{State: betaportal.StatePaired}))
+	require.Empty(t, pairingScope(nil)())
 }

@@ -145,17 +145,7 @@ func newMaintenance(
 		},
 		Public:    upgrade.ReleaseClient{AssetName: assetName},
 		PortalURL: core.Upgrade.Server,
-		// A tester whose access is suspended stays paired, but the portal
-		// serves that server nothing. It reads the public releases until the
-		// access is restored.
-		Paired: func() bool {
-			if entitlement == nil {
-				return false
-			}
-			status := entitlement.Status()
-
-			return status.State == betaportal.StatePaired && !status.AccessSuspended
-		},
+		Paired:    func() bool { return entitlement != nil && portalServes(entitlement.Status()) },
 	}
 	holder.repository, holder.portal = upgrade.DefaultReleaseRepository, true
 	if core.Upgrade.ReleaseRepository != "" {
@@ -222,6 +212,22 @@ func (m *maintenance) upgradesOff() bool {
 	return m.off
 }
 
+// portalServes reports whether the Beta Portal serves releases to a server
+// with this pairing. A tester whose access is suspended stays paired, but the
+// portal serves that server nothing, so it reads the public releases until
+// the access is restored.
+func portalServes(status betaportal.Status) bool {
+	return status.State == betaportal.StatePaired && !status.AccessSuspended
+}
+
+// scopeOf names a pairing for the catalogue cache. Whatever changes the
+// source or the credential a catalogue is read with changes the name.
+func scopeOf(status betaportal.Status) string {
+	identity, _ := json.Marshal(status.Identity) //nolint:errchkjson // a plain struct always encodes
+
+	return string(status.State) + "\x00" + strconv.FormatBool(status.AccessSuspended) + "\x00" + string(identity)
+}
+
 // pairingScope names the Beta Portal pairing the catalogue is read with, so a
 // new or cleared pairing reads the catalogue again.
 func pairingScope(entitlement *betaportal.Store) func() string {
@@ -229,10 +235,8 @@ func pairingScope(entitlement *betaportal.Store) func() string {
 		if entitlement == nil {
 			return ""
 		}
-		status := entitlement.Status()
-		identity, _ := json.Marshal(status.Identity) //nolint:errchkjson // a plain struct always encodes
 
-		return string(status.State) + "\x00" + strconv.FormatBool(status.AccessSuspended) + "\x00" + string(identity)
+		return scopeOf(entitlement.Status())
 	}
 }
 
