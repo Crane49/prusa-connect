@@ -23,6 +23,7 @@ export class Buddy3d {
   status = $state<Status | undefined>(undefined);
   cameras = $state<readonly PairedCamera[]>([]);
   loaded = $state(false);
+  readFailed = $state(false);
   busy = $state(false);
   /** Why the last act failed, as a sentence, and which camera it was for. */
   problem = $state('');
@@ -34,6 +35,8 @@ export class Buddy3d {
   // Whether the person may operate each camera, as the core answered once.
   // svelte/reactivity is not in the app's import map, so a record it is.
   #operable = $state<Record<string, boolean>>({});
+  #nextLoad = 0;
+  #appliedLoad = 0;
   readonly #asked: string[] = [];
   #timer: ReturnType<typeof setInterval> | undefined;
   #watchers = 0;
@@ -50,6 +53,19 @@ export class Buddy3d {
   /** The paired camera feeding the core camera of that name. */
   pairedAs(camera: string): PairedCamera | undefined {
     return this.cameras.find((row) => row.name === camera);
+  }
+
+  /**
+   * When the running timelapse started, in epoch milliseconds, as the module
+   * recorded it from the camera's reports. Undefined while none runs and when
+   * the module has not seen it start.
+   */
+  timelapseSince(camera: string): number | undefined {
+    const since = this.pairedAs(camera)?.status?.timelapse_since;
+    if (since === undefined) return undefined;
+    const time = Date.parse(since);
+
+    return Number.isNaN(time) ? undefined : time;
   }
 
   /** Whether the core declares camera as a Buddy3D camera, the type this module offers. */
@@ -82,7 +98,9 @@ export class Buddy3d {
     if (this.#asked.includes(camera)) return;
     this.#asked.push(camera);
     void this.#host.client
-      .checkAccess({ body: { action: 'operate', object_type: 'device', object_id: camera } })
+      .checkAccess({
+        body: { action: 'operate', object_type: 'device', object_id: camera },
+      })
       .then((decision) => {
         this.#operable = { ...this.#operable, [camera]: decision.allowed };
       })
@@ -90,7 +108,10 @@ export class Buddy3d {
   }
 
   /** Keeps what a person chose for the camera, over what it had. */
-  async saveSettings(camera: string, change: Partial<Settings>): Promise<boolean> {
+  async saveSettings(
+    camera: string,
+    change: Partial<Settings>,
+  ): Promise<boolean> {
     const settings = { ...this.pairedAs(camera)?.settings, ...change };
 
     return this.#act(camera, () =>
@@ -106,7 +127,9 @@ export class Buddy3d {
 
   /** Sends the camera one command: a turn, a restart or a setting it keeps itself. */
   async control(camera: string, body: Control): Promise<boolean> {
-    return this.#act(camera, () => this.#api.routes.controlCamera({ path: { name: camera }, body }));
+    return this.#act(camera, () =>
+      this.#api.routes.controlCamera({ path: { name: camera }, body }),
+    );
   }
 
   /** Starts reading while a view is open, and answers how to stop. */
@@ -125,17 +148,26 @@ export class Buddy3d {
   }
 
   async load(): Promise<void> {
+    const load = ++this.#nextLoad;
     try {
       const [status, cameras] = await Promise.all([
         this.#api.routes.readStatus({}),
         this.#api.routes.listCameras({}),
       ]);
+      // Reads overlap: the timer and a command's read can both be pending.
+      // An older answer never undoes a newer one.
+      if (load < this.#appliedLoad) return;
+      this.#appliedLoad = load;
+      this.readFailed = false;
       this.status = status;
       this.cameras = cameras.items;
     } catch (error) {
+      if (load < this.#appliedLoad) return;
+      this.#appliedLoad = load;
+      this.readFailed = true;
       this.#fail(undefined, error);
     } finally {
-      this.loaded = true;
+      if (load >= this.#appliedLoad) this.loaded = true;
     }
   }
 
@@ -151,9 +183,12 @@ export class Buddy3d {
   async setUp(camera: string): Promise<boolean> {
     return this.#act(camera, async () => {
       await this.#settings.load();
-      const declared = this.#settings.items.find((item) => item.name === camera);
+      const declared = this.#settings.items.find(
+        (item) => item.name === camera,
+      );
       const printer = declared === undefined ? undefined : printerOf(declared);
-      if (printer === undefined) throw new Error('the camera watches no printer');
+      if (printer === undefined)
+        throw new Error('the camera watches no printer');
 
       await this.#api.routes.pairCamera({
         body: { name: camera, printer },
@@ -163,11 +198,15 @@ export class Buddy3d {
 
   /** Forgets the pairing. The core camera stays, for its own card to remove. */
   async forget(camera: string): Promise<boolean> {
-    return this.#act(camera, () => this.#api.routes.removeCamera({ path: { name: camera } }));
+    return this.#act(camera, () =>
+      this.#api.routes.removeCamera({ path: { name: camera } }),
+    );
   }
 
   async snapshot(camera: string): Promise<boolean> {
-    return this.#act(camera, () => this.#api.routes.requestSnapshot({ path: { name: camera } }));
+    return this.#act(camera, () =>
+      this.#api.routes.requestSnapshot({ path: { name: camera } }),
+    );
   }
 
   /** Asks the camera for a live view: its offer, under a session. */
@@ -176,13 +215,22 @@ export class Buddy3d {
   }
 
   /** Hands the camera the browser's answer, with every candidate in it. */
-  async answerLive(camera: string, session: string, answer: string): Promise<void> {
-    await this.#api.routes.answerLive({ path: { name: camera, session }, body: { answer } });
+  async answerLive(
+    camera: string,
+    session: string,
+    answer: string,
+  ): Promise<void> {
+    await this.#api.routes.answerLive({
+      path: { name: camera, session },
+      body: { answer },
+    });
   }
 
   /** Ends the live view. A failure is left alone: the camera ends it on the next start. */
   async stopLive(camera: string, session: string): Promise<void> {
-    await this.#api.routes.stopLive({ path: { name: camera, session } }).catch(() => undefined);
+    await this.#api.routes
+      .stopLive({ path: { name: camera, session } })
+      .catch(() => undefined);
   }
 
   /** The certificate a camera trusts, as text. */
@@ -211,8 +259,8 @@ export class Buddy3d {
   }
 
   #fail(camera: string | undefined, error: unknown): void {
-    this.problem = said(error) ?? (error instanceof Error ? error.message : String(error));
+    this.problem =
+      said(error) ?? (error instanceof Error ? error.message : String(error));
     this.problemFor = camera;
   }
 }
-

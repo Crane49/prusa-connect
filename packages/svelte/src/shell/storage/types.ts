@@ -29,6 +29,7 @@ export type StorageSource = Pick<
   | 'pickerFolders'
   | 'pickerPath'
   | 'remove'
+  | 'removeAll'
   | 'storage'
   | 'storages'
   | 'upload'

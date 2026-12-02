@@ -269,11 +269,14 @@
     }
     return undefined;
   });
+  // Installing and updating take an organization administrator.
+  const installLocked = $derived(catalogue.mayAdministerOrg === false);
   // Saving a port installs the same release again, which the server refuses
   // while modules are off (ADR-20261019-h76 rules 5 and 15) and which needs the offer
   // this page reads for the module.
   const portsLocked = $derived.by(() => {
     if (lockedReason !== undefined) return lockedReason;
+    if (installLocked) return t('app.settings.extensions.ports.admin');
     if (!catalogue.modulesOn) {
       return t(
         catalogue.safeMode
@@ -352,6 +355,13 @@
         >{row.pageUrl}</a
       >{/if}
     <ExtensionSwitch {row} {catalogue} {ask} />
+    <!-- Beside the switch rather than between the header's buttons, where a
+         sentence would split the row. -->
+    {#if row.state === 'update' && allowed && installLocked}
+      <p class="text-sm text-muted-foreground" data-part="update-locked">
+        {t('app.settings.extensions.installLocked')}
+      </p>
+    {/if}
   {/if}
   {#if writeFor === 'switch' && catalogue.writeConflict}
     <Alert variant="warning" data-part="switch-fault">
@@ -396,7 +406,7 @@
     {#if row.state === 'update'}
       <Button
         size="sm"
-        disabled={blocked}
+        disabled={blocked || installLocked}
         onclick={() => {
           ask(row, 'update');
         }}

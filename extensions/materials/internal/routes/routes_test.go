@@ -38,13 +38,15 @@ import (
 
 type harness struct {
 	handler http.Handler
-	db      *sql.DB
-	store   *stock.Store
-	imp     *importer.Importer
-	live    *settings.Live
-	fleet   fleet
-	access  *access
-	seen    *seen
+	// data is the module's data directory, where the host stages an upload.
+	data   string
+	db     *sql.DB
+	store  *stock.Store
+	imp    *importer.Importer
+	live   *settings.Live
+	fleet  fleet
+	access *access
+	seen   *seen
 }
 
 // fleet is the printers as the follower last read them, by id.
@@ -156,7 +158,9 @@ func newHarness(t *testing.T, fetch importer.Fetch) harness {
 	t.Helper()
 
 	if fetch == nil {
-		fetch = func(context.Context) (io.ReaderAt, int64, error) { return nil, 0, errors.New("no network in tests") }
+		fetch = func(context.Context, importer.Report) (io.ReaderAt, int64, error) {
+			return nil, 0, errors.New("no network in tests")
+		}
 	}
 
 	db, grant := dbtest.SQLite(t)
@@ -167,11 +171,26 @@ func newHarness(t *testing.T, fetch importer.Fetch) harness {
 	asks := &access{roles: map[string]string{"user:alice": "operate"}}
 
 	listing := &seen{fleet: printers, access: asks}
+	data := t.TempDir()
 
 	return harness{
-		handler: routes.New(store, imp, fetch, live, printers, listing, asks),
-		seen:    listing,
-		db:      db, store: store, imp: imp, live: live, fleet: printers, access: asks,
+		handler: routes.New(
+			store,
+			imp,
+			routes.Sources{Download: fetch, DataDir: data, Uploads: true},
+			live,
+			printers,
+			listing,
+			asks,
+		),
+		data:   data,
+		seen:   listing,
+		db:     db,
+		store:  store,
+		imp:    imp,
+		live:   live,
+		fleet:  printers,
+		access: asks,
 	}
 }
 
@@ -235,7 +254,7 @@ func (h harness) seed(t *testing.T, packages int) {
 		})
 	}
 
-	if _, _, err := h.store.ReplaceCatalogue(context.Background(), snap, time.Now()); err != nil {
+	if _, _, err := h.store.ReplaceCatalogue(context.Background(), snap, time.Now(), nil); err != nil {
 		t.Fatalf("seed the catalogue: %v", err)
 	}
 }
@@ -574,14 +593,14 @@ func TestDownloadAnswers202AndThen409(t *testing.T) {
 	t.Parallel()
 
 	release := make(chan struct{})
-	h := newHarness(t, func(context.Context) (io.ReaderAt, int64, error) {
+	h := newHarness(t, func(context.Context, importer.Report) (io.ReaderAt, int64, error) {
 		<-release
 
 		return nil, 0, errors.New("the test let it go")
 	})
 
 	status, answer := h.send(t, "user:alice", http.MethodPost, "/catalogue/download", "")
-	if status != http.StatusAccepted || answer["loaded"] != false ||
+	if status != http.StatusAccepted || answer["loaded"] != false || answer["managed"] != false ||
 		answer["import"].(map[string]any)["phase"] != "running" {
 		t.Fatalf("the first download answered %d %v", status, answer)
 	}
@@ -1435,7 +1454,8 @@ func TestASpoolsPrinterIsHiddenBeforeThePrintersAreListed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.handler = routes.New(h.store, h.imp, nil, h.live, unlisted{}, &seen{access: h.access}, h.access)
+	h.handler = routes.New(h.store, h.imp, routes.Sources{DataDir: h.data}, h.live, unlisted{},
+		&seen{access: h.access}, h.access)
 
 	tool := func(who string) map[string]any {
 		_, page := h.send(t, who, http.MethodGet, "/spools", "")

@@ -26,10 +26,12 @@ export type ErrorCode =
   | "core.auth/CREDENTIAL_EXPIRED"
   | "core.auth/CREDENTIAL_REFUSED"
   | "core.auth/CREDENTIAL_UNKNOWN"
+  | "core.auth/CROSS_ORIGIN_REFUSED"
   | "core.auth/DECLARATION_REFUSED"
   | "core.auth/DECLARED_GRANT_REFUSED"
   | "core.auth/DEVICE_KIND_CONFLICT"
   | "core.auth/GRAPH_UNAVAILABLE"
+  | "core.auth/HOST_REFUSED"
   | "core.auth/INVALID_DEVICE_NAME"
   | "core.auth/INVALID_ID"
   | "core.auth/INVALID_SCOPE"
@@ -227,10 +229,12 @@ export const errorCodes: Readonly<Record<ErrorCode, ErrorCodeEntry>> = {
   "core.auth/CREDENTIAL_EXPIRED": { status: 422, retryable: false, params: ["expires_at"], summary: "The requested expiry has already passed", action: "Send an expires_at in the future, or omit it to take the default lifetime." },
   "core.auth/CREDENTIAL_REFUSED": { status: 422, retryable: false, params: ["subject"], summary: "An api credential cannot be minted for that subject on this server", action: "Mint it for a person or a service account, on a deployment that has a login configured." },
   "core.auth/CREDENTIAL_UNKNOWN": { status: 404, retryable: false, params: ["credential"], summary: "No api credential has that id", action: "List your credentials and use an id from the listing. A revoked credential is gone and needs no second revocation." },
+  "core.auth/CROSS_ORIGIN_REFUSED": { status: 403, retryable: false, params: ["method", "path"], summary: "A page on another origin sent a write", action: "Send it from a page this server serves, or add the page's origin under Settings, allowed origins. A client that is not a browser sends no Origin header and is not refused." },
   "core.auth/DECLARATION_REFUSED": { status: 400, retryable: false, params: ["object", "type", "name"], summary: "The extension may not declare a permission on that object", action: "Declare on a resource kind this extension contributes, which is resource_kind:<namespace>/<name>. A permission declared on a core object type is held by every administrator of every object of that type." },
   "core.auth/DECLARED_GRANT_REFUSED": { status: 400, retryable: false, params: ["object", "type", "name", "action", "kind"], summary: "The declared permission cannot be granted that way", action: "Grant a declared permission on a device whose kind an installed adapter declared it for. An org, a group and a device group span device kinds, a retired name is never reused, and a condition may not qualify a read action." },
   "core.auth/DEVICE_KIND_CONFLICT": { status: 409, retryable: false, params: ["id", "kind"], summary: "That identifier already names a device of another kind", action: "Give the device an identifier no other device uses. The directory is one identifier space, so a camera registered over a printer of the same identifier would carry that printer's grants." },
   "core.auth/GRAPH_UNAVAILABLE": { status: 500, retryable: true, params: [], summary: "The authorization graph could not be read", action: "Nothing the caller can do. Quote the trace id when reporting it." },
+  "core.auth/HOST_REFUSED": { status: 403, retryable: false, params: ["name"], summary: "This server serves no request with no credential to a name it does not know", action: "Open the server by its IP address, then add this name under Settings, Server, Network, such as http://printers.example:8080. It can also go under core.api.allowed_origins in the configuration file. Until then the server refuses every client sent to this name, a browser or not, because a web page could have pointed the name at it." },
   "core.auth/INVALID_DEVICE_NAME": { status: 400, retryable: false, params: ["name"], summary: "The device name is empty or too long", action: "Give the device a name of at most 256 bytes." },
   "core.auth/INVALID_ID": { status: 400, retryable: false, params: ["id"], summary: "The identifier is not a DNS-1123 label", action: "Use lowercase letters, digits and hyphens, at most 63 bytes, starting and ending with an alphanumeric." },
   "core.auth/INVALID_SCOPE": { status: 400, retryable: false, params: ["name"], summary: "The scope is not one this server knows", action: "Name at least one of the scopes read, operate and administer." },

@@ -697,8 +697,7 @@ branch of it, and its behaviour is a constraint this server cannot change.
   IP-configured printer at once. `internal/connector/xbuddy/listener.go` warns about it at
   startup
 - it offers one cipher suite this server can meet, which is why the
-  device-facing listener speaks TLS 1.2 while the browser-facing one is held to
-  TLS 1.3
+  device-facing listener speaks TLS 1.2 and that one suite alone
 
 ### OAuth 2.1 and PKCE {#oauth-2-1-and-pkce}
 

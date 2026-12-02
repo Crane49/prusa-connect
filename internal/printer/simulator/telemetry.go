@@ -506,7 +506,7 @@ func (p *Printer) startJob(id uint32, path string) bool {
 		p.nextJobID = 0
 	}
 
-	p.job = job{id: id, path: path, frames: frames}
+	p.job = job{id: id, path: path, frames: frames, canceled: make([]bool, labelledObjects)}
 	p.lastJob = p.job
 	p.state = statePrinting
 	p.jobState = statePrinting

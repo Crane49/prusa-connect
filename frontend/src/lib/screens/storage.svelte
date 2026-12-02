@@ -123,6 +123,8 @@
   {#if sharing}
     <SharedStores
       stores={ctx.fractalStores}
+      printers={ctx.fractalPrinters}
+      devices={ctx.fleet.devices}
       onNavigate={(place: SharedPlace | undefined) => {
         ctx.go(withSharedPlace(ctx.path, place));
       }}

@@ -20,6 +20,7 @@ import type {
   SlicerWindow,
 } from '@prusa/connect-ui/slicer';
 
+import type { Host } from '../host';
 import { log } from '../log';
 import { slicerLanguage } from './language';
 
@@ -72,6 +73,8 @@ export type Schedule = (run: () => void, ms: number) => () => void;
 
 export interface BridgeOptions {
   page: BridgeWindow;
+  /** Who shows the page: PrusaSlicer, another app, or nobody (ADR-20261125-x5c). */
+  host: Host | undefined;
   slicer: Slicer;
   reload: () => void;
   /** Applies the language and the theme the slicer asked for. */
@@ -120,6 +123,7 @@ const withoutCredential = (options: SlicerInitCall): SlicerInitOptions => {
  */
 export class SlicerBridge {
   readonly #options: BridgeOptions;
+  readonly #host: Host;
   readonly #schedule: Schedule;
   // A request of the page met a 401 since the page session was last
   // confirmed.
@@ -138,8 +142,9 @@ export class SlicerBridge {
   #signedIn: () => boolean = () => false;
   #recheck: () => Promise<boolean> = () => Promise.resolve(false);
 
-  constructor(options: BridgeOptions) {
+  constructor(options: BridgeOptions, host: Host) {
     this.#options = options;
+    this.#host = host;
     this.#schedule = options.schedule ?? timer;
   }
 
@@ -258,7 +263,7 @@ export class SlicerBridge {
 
   #ask(): void {
     if (this.#cancelAsk !== undefined) return;
-    if (!this.#options.slicer.post({ action: 'REQUEST_CONFIG' })) return;
+    if (!this.#host.post({ action: 'REQUEST_CONFIG' })) return;
     this.#cancelAsk = this.#schedule(() => {
       this.#cancelAsk = undefined;
     }, ASK_MS);
@@ -342,7 +347,7 @@ export class SlicerBridge {
     if (anchor.protocol !== 'http:' && anchor.protocol !== 'https:') return;
     // `anchor.href` is the address resolved against the page, so a relative
     // link opens on this server in the system browser.
-    this.#options.slicer.post({
+    this.#host.post({
       action: 'REQUEST_OPEN_IN_BROWSER',
       url: anchor.href,
     });
@@ -358,8 +363,8 @@ let current: SlicerBridge | undefined;
 export const startSlicerBridge = (
   options: BridgeOptions,
 ): SlicerBridge | undefined => {
-  if (!options.slicer.available) return undefined;
-  current = new SlicerBridge(options);
+  if (options.host === undefined) return undefined;
+  current = new SlicerBridge(options, options.host);
   current.install();
 
   return current;
