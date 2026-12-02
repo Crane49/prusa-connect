@@ -1967,6 +1967,7 @@
   "settingsMaintenance.action.prepare": "Spustit předběžnou kontrolu a připravit",
   "settingsMaintenance.action.stage": "Připravit",
   "settingsMaintenance.action.staged": "Již připraveno",
+  "settingsMaintenance.action.staging": "Připravuji…",
   "settingsMaintenance.apply.approve": "Schvaluji, co tato rozšíření žádají, i verze, které instalují.",
   "settingsMaintenance.apply.approveAsks": "Nové žádosti: {asks}",
   "settingsMaintenance.apply.approveOlder": "Vrací se z {installed} na starší {version}.",

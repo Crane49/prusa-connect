@@ -72,6 +72,17 @@
   // Notes can run long, so a release shows a button and the notes open in
   // a dialog. One dialog serves every release.
   let notesOf = $state<UpgradeRelease>();
+  // The download of a release can take a while, and the update it starts is
+  // drawn only once it is verified. Until then the pressed button says so.
+  let staging = $state<string>();
+  const stage = async (release: UpgradeRelease) => {
+    staging = release.version;
+    try {
+      await source.stage(release);
+    } finally {
+      staging = undefined;
+    }
+  };
   const headingId = $props.id();
   const portalHeadingId = `${headingId}-portal`;
   // A server that is not paired shows one line and a button. The pairing
@@ -300,11 +311,15 @@
       <Button
         size="sm"
         disabled={working || underWay}
-        onclick={() => void source.stage(release)}
+        onclick={() => void stage(release)}
       >
-        {underWay && source.upgrade?.to_version === release.version
-          ? t('settingsMaintenance.action.staged')
-          : t('settingsMaintenance.action.stage')}
+        {#if staging === release.version}
+          {t('settingsMaintenance.action.staging')}
+        {:else if underWay && source.upgrade?.to_version === release.version}
+          {t('settingsMaintenance.action.staged')}
+        {:else}
+          {t('settingsMaintenance.action.stage')}
+        {/if}
       </Button>
     </div>
     {#if release.notes}

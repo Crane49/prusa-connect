@@ -4,7 +4,11 @@ import { render } from 'vitest-browser-svelte';
 
 import { phaseSource } from '../portal-pairing/story-source';
 import OnlineUpdate from './online-update.svelte';
-import { maintenanceSource, preparedUpgrade } from './story-source';
+import {
+  maintenanceSource,
+  preparedUpgrade,
+  storyVersion,
+} from './story-source';
 
 const limited = {
   code: 'core.resource/UPGRADE_SERVER_LIMITED',
@@ -271,4 +275,66 @@ test('shows a pairing under way without the button', async () => {
   expect(page.getByRole('button', { name: 'Pair', exact: true }).query()).toBe(
     null,
   );
+});
+
+test('draws the releases of a paired server under the Beta Portal', async () => {
+  const screen = await render(OnlineUpdate, {
+    props: {
+      source: maintenanceSource({
+        portal: phaseSource('paired'),
+        releases: [releaseOf('1.4.0')],
+      }),
+    },
+  });
+
+  const portal = screen.container.querySelector('[data-part="portal-source"]');
+  expect(portal?.textContent).toContain('Release 1.4.0');
+  expect(screen.container.querySelector('[data-part="release-source"]')).toBe(
+    null,
+  );
+});
+
+test('names no source for a server that reports none', async () => {
+  const { update_repository: named, ...unnamed } = storyVersion;
+  expect(named).toBeDefined();
+  await render(OnlineUpdate, {
+    props: {
+      source: maintenanceSource({
+        version: unnamed,
+        releases: [releaseOf('1.4.0')],
+      }),
+    },
+  });
+
+  await expect
+    .element(page.getByRole('heading', { name: 'Available releases' }))
+    .toBeVisible();
+  expect(page.getByText('Public', { exact: true }).query()).toBe(null);
+});
+
+test('says a release is being staged until the server answers', async () => {
+  let finish: () => void = () => undefined;
+  const stage = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await render(OnlineUpdate, {
+    props: {
+      source: maintenanceSource({ releases: [releaseOf('1.4.0')], stage }),
+    },
+  });
+
+  await page.getByRole('button', { name: 'Stage', exact: true }).click();
+
+  await expect
+    .element(page.getByRole('button', { name: 'Staging…' }))
+    .toBeVisible();
+
+  finish();
+
+  await expect
+    .element(page.getByRole('button', { name: 'Stage', exact: true }))
+    .toBeVisible();
 });
