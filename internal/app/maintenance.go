@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -144,7 +145,17 @@ func newMaintenance(
 		},
 		Public:    upgrade.ReleaseClient{AssetName: assetName},
 		PortalURL: core.Upgrade.Server,
-		Paired:    func() bool { return entitlement != nil && entitlement.Status().State == betaportal.StatePaired },
+		// A tester whose access is suspended stays paired, but the portal
+		// serves that server nothing. It reads the public releases until the
+		// access is restored.
+		Paired: func() bool {
+			if entitlement == nil {
+				return false
+			}
+			status := entitlement.Status()
+
+			return status.State == betaportal.StatePaired && !status.AccessSuspended
+		},
 	}
 	holder.repository, holder.portal = upgrade.DefaultReleaseRepository, true
 	if core.Upgrade.ReleaseRepository != "" {
@@ -221,7 +232,7 @@ func pairingScope(entitlement *betaportal.Store) func() string {
 		status := entitlement.Status()
 		identity, _ := json.Marshal(status.Identity) //nolint:errchkjson // a plain struct always encodes
 
-		return string(status.State) + "\x00" + string(identity)
+		return string(status.State) + "\x00" + strconv.FormatBool(status.AccessSuspended) + "\x00" + string(identity)
 	}
 }
 

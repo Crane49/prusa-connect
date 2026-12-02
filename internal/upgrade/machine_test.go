@@ -343,3 +343,36 @@ func TestCompatibleMachineReleasesLeaveOutTheRunningVersion(t *testing.T) {
 		t.Fatalf("offered %#v, want only 1.2.0", offered)
 	}
 }
+
+type refusingSource struct{ refuse func() }
+
+func (s refusingSource) List(context.Context, string) ([]Release, error) {
+	s.refuse()
+
+	return nil, ErrMachineRefused
+}
+
+func (refusingSource) Download(context.Context, Asset, io.Writer) error { return ErrMachineRefused }
+
+func TestPairedSourceReadsThePublicReleasesWhenARefusalEndsThePairing(t *testing.T) {
+	t.Parallel()
+
+	paired := true
+	source := PairedSource{
+		Portal: refusingSource{refuse: func() { paired = false }},
+		Public: namedSource("github"),
+		Paired: func() bool { return paired },
+	}
+
+	listed, err := source.List(t.Context(), "1.0.0")
+	if err != nil || len(listed) != 1 || listed[0].Version != "github" {
+		t.Fatalf("listed %v, %v; want the public releases", listed, err)
+	}
+
+	// A refusal that leaves the pairing in place stays the answer.
+	paired = true
+	source.Portal = refusingSource{refuse: func() {}}
+	if _, err = source.List(t.Context(), "1.0.0"); !errors.Is(err, ErrMachineRefused) {
+		t.Fatalf("error is %v, want the portal's refusal", err)
+	}
+}

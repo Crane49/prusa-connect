@@ -40,8 +40,8 @@ type ReleaseSource interface {
 	Download(context.Context, Asset, io.Writer) error
 }
 
-// PairedSource lists from Portal while Paired reports a pairing with it, and
-// from Public otherwise. Pairing can start or end while the server runs, so
+// PairedSource lists from Portal while Paired reports a pairing the portal
+// serves, and from Public otherwise. Pairing can start or end while the server runs, so
 // each List asks again. A download goes where its asset came from: an asset
 // at the origin of PortalURL is the portal's, whatever the pairing says by
 // then, so the three files of one release never come from two sources.
@@ -54,7 +54,13 @@ type PairedSource struct {
 
 func (s PairedSource) List(ctx context.Context, current string) ([]Release, error) {
 	if s.Paired() {
-		return s.Portal.List(ctx, current)
+		releases, err := s.Portal.List(ctx, current)
+		// A refusal can be what ends the pairing or suspends the access. The
+		// server then has no portal to read, so it reads the public releases
+		// in the same call and the page is not left with the refusal.
+		if err == nil || s.Paired() {
+			return releases, err
+		}
 	}
 
 	return s.Public.List(ctx, current)

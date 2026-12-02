@@ -42,8 +42,9 @@ all use the same file.
 While the page is open, the server asks the portal once a minute whether the
 pairing still works. A pairing removed in the portal shows as revoked, and
 you pair again. When the team suspends your access to the product, the
-pairing stays and the page says so. Updates work again once the team
-restores the access.
+pairing stays and the page says so. Until the team restores the access, the
+server takes its updates from the public GitHub releases, as a server that
+is not paired does.
 
 | what | a folder install | the systemd service |
 |---|---|---|
