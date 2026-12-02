@@ -301,10 +301,13 @@
 {/snippet}
 
 {#snippet releaseEntry(release: UpgradeRelease)}
+  <!-- Every release has the same two buttons, so each is described by the
+       name of its release. The text of the button stays its name. -->
+  {@const nameId = `${headingId}-release-${release.version}`}
   <article>
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h3 class="text-body font-medium">{release.name}</h3>
+        <h4 id={nameId} class="text-body font-medium">{release.name}</h4>
         <p class="text-caption text-muted-foreground">
           {formatDateTime(release.published_at)}
           · {formatBytes(release.binary.size)}
@@ -312,6 +315,7 @@
       </div>
       <Button
         size="sm"
+        aria-describedby={nameId}
         disabled={working || underWay}
         onclick={() => void stage(release)}
       >
@@ -328,6 +332,7 @@
       <Button
         class="mt-1"
         variant="link"
+        aria-describedby={nameId}
         onclick={() => {
           notesOf = release;
         }}

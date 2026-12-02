@@ -360,3 +360,23 @@ test('shows the GitHub releases while the portal access is suspended', async () 
     .element(page.getByText(/takes the public releases from GitHub/))
     .toBeVisible();
 });
+
+test('describes the buttons of a release by its name', async () => {
+  await render(OnlineUpdate, {
+    props: {
+      source: maintenanceSource({
+        releases: [{ ...releaseOf('1.4.0'), notes: 'Faster uploads.' }],
+      }),
+    },
+  });
+
+  await expect
+    .element(page.getByRole('heading', { name: 'Release 1.4.0', level: 4 }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole('button', { name: 'Stage', exact: true }))
+    .toHaveAccessibleDescription('Release 1.4.0');
+  await expect
+    .element(page.getByRole('button', { name: 'Release notes' }))
+    .toHaveAccessibleDescription('Release 1.4.0');
+});
