@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -80,6 +81,9 @@ func (c ReleaseClient) List(ctx context.Context, current string) ([]Release, err
 	}
 	defer func() { _ = response.Body.Close() }()
 
+	if limited := githubLimited(response, time.Now()); limited != nil {
+		return nil, fmt.Errorf("%w: %w", ErrRelease, limited)
+	}
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%w: GitHub answered %s", ErrRelease, response.Status)
 	}
@@ -150,6 +154,28 @@ func compatibleReleases(
 	}
 
 	return releases
+}
+
+// githubLimited turns GitHub's rate-limit answer into a LimitedError. GitHub
+// answers 429, or 403 with no requests left or with Retry-After. The wait is
+// Retry-After, or the time until X-RateLimit-Reset, which is in Unix seconds.
+func githubLimited(response *http.Response, now time.Time) error {
+	header := response.Header
+	exhausted := header.Get("X-Ratelimit-Remaining") == "0" || header.Get("Retry-After") != ""
+	if response.StatusCode != http.StatusTooManyRequests &&
+		(response.StatusCode != http.StatusForbidden || !exhausted) {
+		return nil
+	}
+
+	if header.Get("Retry-After") == "" {
+		if reset, err := strconv.ParseInt(header.Get("X-Ratelimit-Reset"), 10, 64); err == nil {
+			if wait := time.Unix(reset, 0).Sub(now); wait > 0 {
+				return &LimitedError{RetryAfter: wait.Round(time.Second)}
+			}
+		}
+	}
+
+	return &LimitedError{RetryAfter: retryAfter(header.Get("Retry-After"), now)}
 }
 
 // newerVersion reports whether candidate is a later version than current.

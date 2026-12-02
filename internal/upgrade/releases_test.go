@@ -2,10 +2,13 @@ package upgrade
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
+	"time"
 )
 
 func TestReleaseClientSelectsSignedPlatformAssets(t *testing.T) {
@@ -116,5 +119,74 @@ func TestReleaseClientListsTheHighestVersionFirst(t *testing.T) {
 	}
 	if fmt.Sprint(got) != "[1.10.0 1.2.0 1.1.5]" {
 		t.Fatalf("listed %v", got)
+	}
+}
+
+func TestReleaseClientReportsGitHubRateLimitWithItsWait(t *testing.T) {
+	t.Parallel()
+
+	reset := strconv.FormatInt(time.Now().Add(10*time.Minute).Unix(), 10)
+	tests := []struct {
+		name   string
+		status int
+		header map[string]string
+		least  time.Duration
+		most   time.Duration
+	}{
+		{
+			"429 with Retry-After",
+			http.StatusTooManyRequests,
+			map[string]string{"Retry-After": "120"},
+			120 * time.Second,
+			120 * time.Second,
+		},
+		{
+			"403 with nothing left",
+			http.StatusForbidden,
+			map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset},
+			9 * time.Minute,
+			10 * time.Minute,
+		},
+		{
+			"403 secondary limit",
+			http.StatusForbidden,
+			map[string]string{"Retry-After": "60"},
+			60 * time.Second,
+			60 * time.Second,
+		},
+	}
+	for _, test := range tests {
+		server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+			for key, value := range test.header {
+				response.Header().Set(key, value)
+			}
+			response.WriteHeader(test.status)
+		}))
+		client := ReleaseClient{Repository: "acme/core", BaseURL: server.URL, Client: server.Client()}
+		_, err := client.List(t.Context(), "1.0.0")
+		server.Close()
+
+		limited, ok := errors.AsType[*LimitedError](err)
+		if !ok || !errors.Is(err, ErrRelease) {
+			t.Fatalf("%s: error is %v, want a LimitedError under ErrRelease", test.name, err)
+		}
+		if limited.RetryAfter < test.least || limited.RetryAfter > test.most {
+			t.Fatalf("%s: wait is %s, want %s to %s", test.name, limited.RetryAfter, test.least, test.most)
+		}
+	}
+}
+
+func TestReleaseClientKeepsAPlain403AsAFailure(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+		response.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+
+	client := ReleaseClient{Repository: "acme/core", BaseURL: server.URL, Client: server.Client()}
+	_, err := client.List(t.Context(), "1.0.0")
+	if _, limited := errors.AsType[*LimitedError](err); limited || !errors.Is(err, ErrRelease) {
+		t.Fatalf("error is %v, want ErrRelease and no wait", err)
 	}
 }

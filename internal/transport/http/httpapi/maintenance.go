@@ -588,6 +588,8 @@ func maintenanceFailure(action string, err error) error {
 		return httpfault.BetaPortalPairingNeeded()
 	case errors.Is(err, upgrade.ErrMachineRelease), errors.Is(err, upgrade.ErrDownloadSize):
 		return httpfault.BetaPortalUnavailable()
+	case errors.Is(err, upgrade.ErrRelease):
+		return httpfault.ReleaseSourceUnavailable()
 	}
 
 	return httpfault.Unexpected(action).Wrap(err)
