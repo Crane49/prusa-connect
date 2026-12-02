@@ -423,6 +423,29 @@ test('onUnpaired runs when a paired server is disconnected or refused', async ()
   expect(onUnpaired).toHaveBeenCalledTimes(2);
 });
 
+test('a suspension and its end each change the source of releases', async () => {
+  const onPaired = vi.fn();
+  const onUnpaired = vi.fn();
+  let status: PortalPairingStatus = { state: 'paired' };
+  const pairing = new PortalPairing(
+    serviceOf({
+      getPortalPairingStatus: vi.fn(() => Promise.resolve(status)),
+    }),
+    { onPaired, onUnpaired },
+  );
+
+  await pairing.load();
+  status = { state: 'paired', access_suspended: true };
+  await pairing.load();
+  expect(onUnpaired).toHaveBeenCalledOnce();
+  expect(onPaired).not.toHaveBeenCalled();
+
+  status = { state: 'paired' };
+  await pairing.load();
+  expect(onPaired).toHaveBeenCalledOnce();
+  expect(onUnpaired).toHaveBeenCalledOnce();
+});
+
 test('a reset drops a late answer and stops the timer', async () => {
   const timers = manualTimers();
   let finish: (status: PortalPairingStatus) => void = () => undefined;

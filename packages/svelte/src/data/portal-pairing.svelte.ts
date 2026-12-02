@@ -64,6 +64,11 @@ export interface PortalPairingOptions {
   readonly clearTimer?: (timer: unknown) => void;
 }
 
+/** Whether the Beta Portal serves releases to a server in this state. */
+export const servedByPortal = (
+  status: PortalPairingStatus | undefined,
+): boolean => status?.state === 'paired' && status.access_suspended !== true;
+
 /**
  * The Beta Portal pairing of this server. The server polls the portal; this
  * store only asks the server, on the interval the server names, while a page
@@ -290,15 +295,19 @@ export class PortalPairing {
     // existing pairing has read everything it needs already.
     const finished =
       answer.state === 'paired' && this.#status?.state === 'pending';
-    // A pairing that ends, by a disconnect or a refusal the server saw, moves
-    // the server to another source of releases.
-    const ended = answer.state !== 'paired' && this.#status?.state === 'paired';
+    // A server reads the portal's releases only while it is paired and its
+    // access is not suspended. Leaving that, by a disconnect, a refusal or a
+    // suspension, moves it to another source, and so does getting back to it.
+    const before = servedByPortal(this.#status);
+    const after = servedByPortal(answer);
+    const ended = before && !after;
+    const restored = !before && after && this.#status?.state === 'paired';
     if (answer.state !== 'pending') this.#opened = false;
     this.#status = answer;
     this.#error = undefined;
     this.#failures = 0;
     this.#loaded = true;
-    if (finished) this.#onPaired?.();
+    if (finished || restored) this.#onPaired?.();
     if (ended) this.#onUnpaired?.();
   }
 

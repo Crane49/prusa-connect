@@ -3,6 +3,7 @@
 
   import {
     PAIRING_NEEDED_FAULT,
+    servedByPortal,
     UPGRADE_SERVER_LIMITED_FAULT,
   } from '../../data';
   import {
@@ -93,7 +94,8 @@
       (source.portal?.phase === 'intro' || source.portal?.phase === 'loading'),
   );
   // Where the releases come from: the Beta Portal while this server is
-  // paired with it and a pairing moves the updates there, GitHub otherwise.
+  // paired with it, its access is not suspended and a pairing moves the
+  // updates there. GitHub otherwise.
   // The version names the repository; the pairing state is followed live.
   const releaseSource = $derived.by(() => {
     const version = source.version;
@@ -106,7 +108,7 @@
     }
     if (
       version.update_portal === true &&
-      source.portal?.status?.state === 'paired'
+      servedByPortal(source.portal?.status)
     ) {
       return {
         kind: 'portal',

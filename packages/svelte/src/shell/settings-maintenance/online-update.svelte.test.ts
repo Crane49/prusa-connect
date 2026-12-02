@@ -338,3 +338,25 @@ test('says a release is being staged until the server answers', async () => {
     .element(page.getByRole('button', { name: 'Stage', exact: true }))
     .toBeVisible();
 });
+
+test('shows the GitHub releases while the portal access is suspended', async () => {
+  const paired = phaseSource('paired');
+  await render(OnlineUpdate, {
+    props: {
+      source: maintenanceSource({
+        portal: {
+          ...paired,
+          status: { state: 'paired', access_suspended: true },
+        },
+        releases: [releaseOf('1.4.0')],
+      }),
+    },
+  });
+
+  await expect
+    .element(page.getByRole('heading', { name: 'Releases from GitHub' }))
+    .toBeVisible();
+  await expect
+    .element(page.getByText(/takes the public releases from GitHub/))
+    .toBeVisible();
+});

@@ -2475,7 +2475,7 @@
   "portalPairing.steps.done": "Spárováno",
   "portalPairing.steps.label": "Kroky spárování",
   "portalPairing.steps.start": "Začít spárování",
-  "portalPairing.suspended.body": "Spárování zůstává, ale tento server nedostává testovací vydání, dokud je tvůj přístup k produktu pozastaven. Požádej produktový tým o obnovení; znovu párovat nemusíš.",
+  "portalPairing.suspended.body": "Spárování zůstává, ale tento server nedostává testovací vydání, dokud je tvůj přístup k produktu pozastaven. Do té doby bere veřejná vydání z GitHubu. Požádej produktový tým o obnovení; znovu párovat nemusíš.",
   "portalPairing.suspended.title": "Beta portál pozastavil tvůj přístup",
   "portalPairing.unreachable.body": "Tento server se nedostal k Beta portálu. Zkontroluj jeho připojení k internetu a zkus to znovu.",
   "portalPairing.unreachable.title": "K Beta portálu se nelze dostat",
