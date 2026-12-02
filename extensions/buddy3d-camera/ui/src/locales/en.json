@@ -171,5 +171,10 @@
   "buddy3d.restartSent": "The camera is restarting. It connects again when it is ready.",
   "buddy3d.restartDone": "The camera restarted and is connected again.",
   "buddy3d.restartLost": "The camera has not connected again yet. Check that it has power and Wi-Fi.",
-  "buddy3d.restarting": "Restarting…"
+  "buddy3d.restarting": "Restarting…",
+  "buddy3d.notPaired": "This camera is not paired yet. Pair it, so it sends its pictures here.",
+  "buddy3d.notPairedShort": "Not paired yet. Open the camera to pair it.",
+  "buddy3d.notSetUp": "The camera has not connected yet. Put local_cfg.tar from its settings on its microSD card.",
+  "buddy3d.notSetUpShort": "Waiting for the camera. Open it to finish the setup.",
+  "buddy3d.finishSetUp": "Set up the camera"
 }

@@ -114,6 +114,11 @@
     paired === undefined && store.mayConfigure && store.isMine(camera),
   );
   const problem = $derived(store.problemFor === camera ? store.problem : '');
+  // A camera added a moment ago is not paired, and a paired one waits for
+  // the file on its card. Both say so over the picture, with the way on.
+  const unpaired = $derived(
+    offer || (paired !== undefined && !paired.bound),
+  );
 
   // The camera answers a picture with a frame later, so the person hears
   // the request went out.
@@ -127,6 +132,10 @@
     );
     if (back === true) toast.success(t('buddy3d.restartDone'));
     else if (back === false) toast.warning(t('buddy3d.restartLost'));
+  };
+  const pair = async (): Promise<void> => {
+    if (offer && !(await store.setUp(camera))) return;
+    await openSettings('image');
   };
 
   let setWifi = $state<boolean>(false);
@@ -326,6 +335,14 @@
 <span class="contents" {@attach registerProblems}>
   {#if paired !== undefined || offer}
     {#if tools?.overview}
+      {#if unpaired}
+        <p
+          data-part="buddy3d-pairing"
+          class="absolute start-1/2 top-1/2 max-w-xs -translate-1/2 rounded-sm camera-glass px-3 py-2 text-center text-xs rtl:translate-x-1/2"
+        >
+          {t(offer ? 'buddy3d.notPairedShort' : 'buddy3d.notSetUpShort')}
+        </p>
+      {/if}
       {#if timelapseRunning}
         <div
           data-part="camera-overview-status"
@@ -570,6 +587,17 @@
             class="pointer-events-auto absolute start-3 end-3 top-16 bg-background/95"
             ><AlertDescription>{problem}</AlertDescription></Alert
           >{/if}
+        {#if unpaired && !settingsOpen}
+          <div
+            data-part="buddy3d-pairing"
+            class="pointer-events-auto absolute start-1/2 top-1/2 flex max-w-sm -translate-1/2 flex-col items-center gap-3 rounded-md camera-glass p-4 text-center rtl:translate-x-1/2"
+          >
+            <p>{t(offer ? 'buddy3d.notPaired' : 'buddy3d.notSetUp')}</p>
+            <Button size="md" disabled={store.busy} onclick={() => void pair()}
+              >{t(offer ? 'buddy3d.setUp' : 'buddy3d.finishSetUp')}</Button
+            >
+          </div>
+        {/if}
         <div
           class="camera-actions pointer-events-auto absolute start-2 bottom-3 flex items-center gap-2"
         >

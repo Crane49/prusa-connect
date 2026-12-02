@@ -11,6 +11,7 @@ What changed in this module, newest first. The top heading is the version
 - The speaker volume slider is blue in the speaker button's popover and in the Device tab of the settings. The Device tab drew it orange.
 - Take a picture says that the picture was asked for. The new picture comes a moment later, and before nothing showed that the click was taken.
 - Restart says that the camera is restarting, shows Restarting until it is connected again, and then says that it is back. If it is not back within three minutes, it says to check the camera's power and Wi-Fi.
+- A camera that is not paired yet says so over its picture, with a button that pairs it and opens its setup. A paired camera that has not connected yet says to put local_cfg.tar on its microSD card. Before, nothing over an empty picture led to the pairing.
 
 ## 0.10.0 - 2026-12-02
 
