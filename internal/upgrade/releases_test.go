@@ -69,7 +69,10 @@ func TestCompatibleReleasesOfferPrereleasesToPrereleaseOnly(t *testing.T) {
 			{Name: "core"}, {Name: "SHA256SUMS"}, {Name: "SHA256SUMS.sig"},
 		}}
 	}
-	payload := []githubRelease{release("v1.2.0", false), release("v1.3.0-beta.1", true)}
+	payload := []githubRelease{
+		release("v1.2.0", false), release("v1.3.0-beta.1", true),
+		release("v1.1.0", false), release("v1.0.0", false), release("v1.2.0-beta.3", true),
+	}
 
 	tests := []struct {
 		current string

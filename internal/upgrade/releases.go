@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/prusa3d/prusa-connect/sdk/manifest"
 )
 
 // DefaultReleaseRepository is the GitHub repository a ReleaseClient reads
@@ -111,7 +113,7 @@ func compatibleReleases(
 		}
 
 		version := strings.TrimPrefix(item.TagName, "v")
-		if PermitVersion(current, version) != nil {
+		if !newerVersion(current, version) {
 			continue
 		}
 
@@ -137,6 +139,19 @@ func compatibleReleases(
 	}
 
 	return releases
+}
+
+// newerVersion reports whether candidate is a later version than current.
+// The version a server already runs is not an update, so it is not offered.
+func newerVersion(current, candidate string) bool {
+	held, err := manifest.ParseVersion(current)
+	if err != nil {
+		return false
+	}
+
+	next, err := manifest.ParseVersion(candidate)
+
+	return err == nil && next.Compare(held) > 0
 }
 
 // isPrerelease reports whether a semantic version carries a prerelease part,
