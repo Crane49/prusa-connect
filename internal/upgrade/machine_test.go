@@ -273,14 +273,15 @@ func (s namedSource) Download(_ context.Context, _ Asset, destination io.Writer)
 	return err
 }
 
-func TestPairedSourceFollowsPairing(t *testing.T) {
+func TestPairedSourceListsByPairingAndDownloadsByOrigin(t *testing.T) {
 	t.Parallel()
 
 	paired := false
 	source := PairedSource{
-		Portal: namedSource("portal"),
-		Public: namedSource("github"),
-		Paired: func() bool { return paired },
+		Portal:    namedSource("portal"),
+		Public:    namedSource("github"),
+		Paired:    func() bool { return paired },
+		PortalURL: "https://beta.example",
 	}
 
 	for _, want := range []string{"github", "portal", "github"} {
@@ -289,9 +290,29 @@ func TestPairedSourceFollowsPairing(t *testing.T) {
 		if err != nil || listed[0].Version != want {
 			t.Fatalf("paired %v listed %v, %v; want %s", paired, listed, err, want)
 		}
-		var downloaded strings.Builder
-		if err = source.Download(t.Context(), Asset{}, &downloaded); err != nil || downloaded.String() != want {
-			t.Fatalf("paired %v downloaded %q, %v; want %s", paired, downloaded.String(), err, want)
+	}
+
+	// The pairing ends between the files of one release: each file still
+	// comes from the source that listed it.
+	for _, test := range []struct{ url, want string }{
+		{"https://beta.example/api/artifacts/core", "portal"},
+		{"https://github.com/prusa3d/prusa-connect/releases/download/v1/core", "github"},
+		{"https://beta.example.evil.test/core", "github"},
+	} {
+		for _, state := range []bool{true, false} {
+			paired = state
+			var downloaded strings.Builder
+			err := source.Download(t.Context(), Asset{URL: test.url}, &downloaded)
+			if err != nil || downloaded.String() != test.want {
+				t.Fatalf(
+					"paired %v: %s came from %q, %v; want %s",
+					state,
+					test.url,
+					downloaded.String(),
+					err,
+					test.want,
+				)
+			}
 		}
 	}
 }

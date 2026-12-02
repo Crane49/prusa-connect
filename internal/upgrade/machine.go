@@ -40,29 +40,34 @@ type ReleaseSource interface {
 	Download(context.Context, Asset, io.Writer) error
 }
 
-// PairedSource reads Portal while Paired reports a pairing with it, and
-// Public otherwise. Pairing can start or end while the server runs, so each
-// call asks again.
+// PairedSource lists from Portal while Paired reports a pairing with it, and
+// from Public otherwise. Pairing can start or end while the server runs, so
+// each List asks again. A download goes where its asset came from: an asset
+// at the origin of PortalURL is the portal's, whatever the pairing says by
+// then, so the three files of one release never come from two sources.
 type PairedSource struct {
-	Portal ReleaseSource
-	Public ReleaseSource
-	Paired func() bool
+	Portal    ReleaseSource
+	Public    ReleaseSource
+	Paired    func() bool
+	PortalURL string
 }
 
 func (s PairedSource) List(ctx context.Context, current string) ([]Release, error) {
-	return s.source().List(ctx, current)
+	if s.Paired() {
+		return s.Portal.List(ctx, current)
+	}
+
+	return s.Public.List(ctx, current)
 }
 
 func (s PairedSource) Download(ctx context.Context, asset Asset, destination io.Writer) error {
-	return s.source().Download(ctx, asset, destination)
-}
-
-func (s PairedSource) source() ReleaseSource {
-	if s.Paired() {
-		return s.Portal
+	base, baseErr := url.Parse(s.PortalURL)
+	address, err := url.Parse(asset.URL)
+	if baseErr == nil && err == nil && base.Host != "" && httporigin.Same(base, address) {
+		return s.Portal.Download(ctx, asset, destination)
 	}
 
-	return s.Public
+	return s.Public.Download(ctx, asset, destination)
 }
 
 // MachineClient reads the generic machine update API served below BaseURL.

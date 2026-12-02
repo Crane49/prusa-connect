@@ -142,8 +142,9 @@ func newMaintenance(
 			Rejected:  entitlement.Rejected,
 			AssetName: assetName,
 		},
-		Public: upgrade.ReleaseClient{AssetName: assetName},
-		Paired: func() bool { return entitlement != nil && entitlement.Status().State == betaportal.StatePaired },
+		Public:    upgrade.ReleaseClient{AssetName: assetName},
+		PortalURL: core.Upgrade.Server,
+		Paired:    func() bool { return entitlement != nil && entitlement.Status().State == betaportal.StatePaired },
 	}
 	holder.repository, holder.portal = upgrade.DefaultReleaseRepository, true
 	if core.Upgrade.ReleaseRepository != "" {
