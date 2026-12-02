@@ -57,6 +57,8 @@ export const VERIFY_MS = 60_000;
 export interface PortalPairingOptions {
   /** Called when a pending pairing on this page becomes paired. */
   readonly onPaired?: () => void;
+  /** Runs when a pairing this store saw as paired is no longer paired. */
+  readonly onUnpaired?: () => void;
   /** Timers, replaceable in a test. */
   readonly setTimer?: (run: () => void, ms: number) => unknown;
   readonly clearTimer?: (timer: unknown) => void;
@@ -72,6 +74,7 @@ export interface PortalPairingOptions {
 export class PortalPairing {
   readonly #service: PortalPairingService;
   readonly #onPaired: (() => void) | undefined;
+  readonly #onUnpaired: (() => void) | undefined;
   readonly #setTimer: (run: () => void, ms: number) => unknown;
   readonly #clearTimer: (timer: unknown) => void;
 
@@ -122,6 +125,7 @@ export class PortalPairing {
   ) {
     this.#service = service;
     this.#onPaired = options.onPaired;
+    this.#onUnpaired = options.onUnpaired;
     this.#setTimer =
       options.setTimer ?? ((run, ms) => globalThis.setTimeout(run, ms));
     this.#clearTimer =
@@ -238,6 +242,7 @@ export class PortalPairing {
         // refusal the store asks the server what it holds.
         if (fault.code === REVOCATION_INCOMPLETE_FAULT) {
           this.#status = { state: 'unpaired' };
+          this.#onUnpaired?.();
         } else {
           void this.load();
         }
@@ -285,12 +290,16 @@ export class PortalPairing {
     // existing pairing has read everything it needs already.
     const finished =
       answer.state === 'paired' && this.#status?.state === 'pending';
+    // A pairing that ends, by a disconnect or a refusal the server saw, moves
+    // the server to another source of releases.
+    const ended = answer.state !== 'paired' && this.#status?.state === 'paired';
     if (answer.state !== 'pending') this.#opened = false;
     this.#status = answer;
     this.#error = undefined;
     this.#failures = 0;
     this.#loaded = true;
     if (finished) this.#onPaired?.();
+    if (ended) this.#onUnpaired?.();
   }
 
   // One action the person pressed. An answer that arrives after a reset is
