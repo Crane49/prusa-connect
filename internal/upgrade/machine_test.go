@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -314,5 +315,31 @@ func TestPairedSourceListsByPairingAndDownloadsByOrigin(t *testing.T) {
 				)
 			}
 		}
+	}
+}
+
+func TestCompatibleMachineReleasesLeaveOutTheRunningVersion(t *testing.T) {
+	t.Parallel()
+
+	base, err := url.Parse("https://beta.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := func(version string) Release {
+		return Release{
+			Version: version,
+			Binary:  Asset{Name: "core", URL: "/a/core"}, Sums: Asset{Name: "SHA256SUMS", URL: "/a/sums"},
+			Signature: Asset{Name: "SHA256SUMS.sig", URL: "/a/sig"},
+		}
+	}
+
+	offered := compatibleMachineReleases(
+		base,
+		[]Release{entry("1.2.0"), entry("1.1.0"), entry("1.0.0")},
+		"1.1.0",
+		"core",
+	)
+	if len(offered) != 1 || offered[0].Version != "1.2.0" {
+		t.Fatalf("offered %#v, want only 1.2.0", offered)
 	}
 }

@@ -180,7 +180,7 @@ func compatibleMachineReleases(
 ) []Release {
 	releases := make([]Release, 0, len(catalog))
 	for _, release := range catalog {
-		if PermitVersion(current, release.Version) != nil {
+		if !newerVersion(current, release.Version) {
 			continue
 		}
 		if release.Binary.Name != assetName || release.Sums.Name == "" || release.Signature.Name == "" {
