@@ -92,3 +92,29 @@ func TestCompatibleReleasesOfferPrereleasesToPrereleaseOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseClientListsTheHighestVersionFirst(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+		entry := func(tag string) string {
+			return fmt.Sprintf(`{"tag_name":%q,"assets":[{"name":%q},{"name":"SHA256SUMS"},{"name":"SHA256SUMS.sig"}]}`,
+				tag, releaseBinaryName())
+		}
+		fmt.Fprintf(response, "[%s,%s,%s]", entry("v1.1.5"), entry("v1.2.0"), entry("v1.10.0"))
+	}))
+	defer server.Close()
+
+	client := ReleaseClient{Repository: "acme/core", BaseURL: server.URL, Client: server.Client()}
+	releases, err := client.List(t.Context(), "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, release := range releases {
+		got = append(got, release.Version)
+	}
+	if fmt.Sprint(got) != "[1.10.0 1.2.0 1.1.5]" {
+		t.Fatalf("listed %v", got)
+	}
+}

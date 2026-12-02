@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,7 +95,17 @@ func (c ReleaseClient) List(ctx context.Context, current string) ([]Release, err
 		binaryName = ReleaseBinaryName("normal", "full")
 	}
 
-	return compatibleReleases(payload, current, binaryName), nil
+	releases := compatibleReleases(payload, current, binaryName)
+	// GitHub lists by publication date, so a patch of an older line can come
+	// first. The highest version leads, as in the Beta Portal catalogue.
+	slices.SortStableFunc(releases, func(a, b Release) int {
+		left, _ := manifest.ParseVersion(a.Version)
+		right, _ := manifest.ParseVersion(b.Version)
+
+		return right.Compare(left)
+	})
+
+	return releases, nil
 }
 
 func compatibleReleases(
