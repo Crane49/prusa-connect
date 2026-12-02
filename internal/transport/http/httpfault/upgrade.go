@@ -54,6 +54,9 @@ func ReleaseSourceUnavailable() *fault.Fault {
 	return releaseSourceUnavailable.New("the GitHub releases are unavailable")
 }
 
+// CodeReleaseSourceUnavailable names the failure for a caller that branches on it.
+func CodeReleaseSourceUnavailable() fault.Code { return releaseSourceUnavailable.Code() }
+
 // UpgradeConflict reports a step the update's current state does not allow.
 func UpgradeConflict(err error) *fault.Fault {
 	return upgradeConflict.New(err.Error()).Wrap(err)

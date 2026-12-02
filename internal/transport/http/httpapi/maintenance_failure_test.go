@@ -37,6 +37,39 @@ func TestTheUpdateServerLimitBecomesARetryableRefusalWithItsWait(t *testing.T) {
 	}
 }
 
+// A failed read of the GitHub releases names GitHub and may be retried. It is
+// not the portal's BETA_PORTAL_UNAVAILABLE and not an unexpected failure.
+func TestAFailedGitHubReadIsARetryableRefusalOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	cause := fmt.Errorf("%w: GitHub answered 502 Bad Gateway", upgrade.ErrRelease)
+	raised, ok := errors.AsType[*fault.Fault](maintenanceFailure("list releases", cause))
+	if !ok || !fault.HasCode(raised, httpfault.CodeReleaseSourceUnavailable()) {
+		t.Fatalf("error is %v", raised)
+	}
+	if raised.Status() != http.StatusBadGateway {
+		t.Fatalf("status is %d", raised.Status())
+	}
+}
+
+// GitHub's rate limit arrives under ErrRelease too. The wait wins over the
+// plain failure, so the page counts it down.
+func TestAGitHubRateLimitBecomesTheLimitWithItsWait(t *testing.T) {
+	t.Parallel()
+
+	limited := &upgrade.LimitedError{RetryAfter: 2 * time.Minute}
+	err := maintenanceFailure("list releases", fmt.Errorf("%w: %w", upgrade.ErrRelease, limited))
+
+	headers, ok := errors.AsType[huma.HeadersError](err)
+	if !ok || headers.GetHeaders().Get("Retry-After") != "120" {
+		t.Fatalf("error %v carries no Retry-After of 120", err)
+	}
+	raised, ok := errors.AsType[*fault.Fault](err)
+	if !ok || !fault.HasCode(raised, httpfault.CodeUpgradeServerLimited()) {
+		t.Fatalf("error is %v", err)
+	}
+}
+
 // An update server that refuses the credential asks for a new pairing; the
 // portal answered, so it is not BETA_PORTAL_UNAVAILABLE and not retryable.
 func TestARefusedPairingAsksForANewOne(t *testing.T) {
