@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.10.1 - 2026-12-02
+
+### Fixed
+
+- The speaker volume slider is blue in the speaker button's popover and in the Device tab of the settings. The Device tab drew it orange.
+
 ## 0.10.0 - 2026-12-02
 
 ### Added
