@@ -572,7 +572,7 @@ Common fields:
 | `event` | string | Event type |
 | `state` | string | Optional printer state |
 | `command_id` | integer | Correlates event to a command |
-| `job_id` | integer | Job correlation |
+| `job_id` | integer | The print the machine holds, while it holds one. Not on `ACCEPTED` or `REJECTED` |
 | `transfer_id` | integer | Transfer correlation |
 | `reason` | string | Human-readable failure reason |
 | `machine_reason` | string | Machine-readable reason |
