@@ -2746,10 +2746,46 @@ No printer of the demo is resident, so on the demo such an entry shows on no
 printer. To see it while you develop, remove `devices`, and add it again
 before you publish the module.
 
+### What a module's page may load
+
+The app's page is sent with a Content-Security-Policy, and a module's code runs
+in that page. A module may:
+
+- load its own files and the core's, from the origin of the server
+- call `eval` or `new Function`, which the page allows for the PrusaSlicer web view
+- call the routes of the core and of its own mount with `host.client`
+- show an image from the same origin, a `data:` address or a `blob:` address
+- inject its stylesheet, and set style attributes
+- show a camera through `srcObject` or a same-origin address
+
+A module may not:
+
+- `import()` or load a script from another origin
+- call `fetch`, open an `EventSource` or a `WebSocket`, or send a beacon to another origin
+- show an image, a font or a media file from another origin
+- run an inline script, or load a script element from another origin
+- frame a page of another origin, which includes a device's own page (see below)
+- submit a form to another origin
+- start a Web Worker, a shared worker or a service worker
+
+A link to another site (`<a href>`) still works, because it is a navigation.
+Data from another origin goes through the module's own server half, which
+reaches it and answers on the module's mount.
+
+The policy is defence in depth. A link, `window.open` or a navigation to
+another site still leaves the origin, and the address it opens can carry data.
+So the policy lowers what a faulty or hostile bundle can do, and it is no
+promise.
+
 ### Framing a device's own page in a tab
 
-A device may serve a web UI of its own, and a module's tab can show that
-page in a frame. Some device pages need `SharedArrayBuffer`. A WebAssembly
+A device may serve a web UI of its own. The app's Content-Security-Policy
+does not yet allow a frame of a device's page, because the server does not
+know the origin of the page. Until it does, link to the device's page and
+let the person open it in a new window. The rest of this section describes the
+isolated page and what the frame needs when it is allowed.
+
+A module's tab can show that page in a frame. Some device pages need `SharedArrayBuffer`. A WebAssembly
 app with threads is one example. The browser gives `SharedArrayBuffer` to
 the page in the frame only when the page around the frame is cross-origin
 isolated too.
@@ -2782,9 +2818,9 @@ What the isolated page costs:
   uploading from this browser or waits there to be sent. So the browser asks
   the person first.
 - Isolation works only on HTTPS or on `localhost`.
-- A frame of the module's own HTML file, or a worker started from the
-  module's URL, is blocked, because the module's files carry no embedder
-  policy.
+- A frame of the module's own HTML file is blocked, because the module's
+  files carry no embedder policy. A worker started from the module's URL is
+  refused on every page, because the app's policy carries `worker-src 'none'`.
 
 What the device's page and the frame need, which the server cannot add:
 

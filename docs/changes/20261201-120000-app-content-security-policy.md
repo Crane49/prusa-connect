@@ -1,0 +1,6 @@
+### Security
+- The web app's page is sent with a Content-Security-Policy that limits a module's scripts, images, fonts, frames and requests to the server's own origin. The policy is defence in depth, because a module can still send data by opening another site in the window. `core.frontend.content_security_policy: report-only` reports what the policy would block without blocking it.
+
+### Changed
+- The server refuses to start when `core.diagnostics.send_url` has a host with a character other than letters, digits, hyphens and dots, such as an IPv6 address in brackets or an underscore. Use a DNS name instead, in punycode when it is not ASCII.
+- A module's code in the web app can no longer start a Web Worker, a shared worker or a service worker, because the page's policy carries `worker-src 'none'`.

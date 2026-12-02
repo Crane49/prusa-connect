@@ -122,7 +122,10 @@ or send it to Prusa from the same page. The server never sends it on its own.
 
 Send to Prusa uploads to `core.diagnostics.send_url`, which is
 `https://beta.prusa3d.com` unless you change it. Write it empty to hide the
-button. The upload goes from your browser, so the browser has to reach the
+button. The host is a DNS name or an IPv4 address with an optional port, made of
+letters, digits, hyphens and dots, in punycode when it is not ASCII. The server
+reads it in lowercase. The
+upload goes from your browser, so the browser has to reach the
 portal. The server itself needs no internet access for it.
 
 The file holds recent server logs, the last crash, and the state of your

@@ -195,6 +195,13 @@ core:
     # Where the app's Support link points. Default empty, which keeps the
     # assistant on the beta portal.
     # support_url: https://portal.example.com/beta
+    # What the browser does with the Content-Security-Policy the app's page is
+    # sent with: enforce or report-only. Default "enforce", which refuses a
+    # script, a connection, a frame or a form that leaves the server's own
+    # origin. report-only lets it load and reports the violation in the
+    # browser's console. Use it to find what an installed module still loads
+    # from another origin.
+    content_security_policy: enforce
   # What this server tells the local network about itself, so a slicer on the
   # same network finds it without anybody typing an address. It sends mDNS,
   # which is DNS sent to every machine on the same link, and the announcement
