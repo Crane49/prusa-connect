@@ -177,3 +177,59 @@ test('offers every release again once the update is finished', async () => {
     .element(page.getByRole('button', { name: 'Stage', exact: true }))
     .toBeEnabled();
 });
+
+test('shows the newest release and folds the older ones', async () => {
+  await render(OnlineUpdate, {
+    props: {
+      source: maintenanceSource({
+        releases: [releaseOf('1.4.0'), releaseOf('1.3.0'), releaseOf('1.2.5')],
+      }),
+    },
+  });
+
+  await expect
+    .element(page.getByRole('heading', { name: 'Release 1.4.0' }))
+    .toBeVisible();
+  expect(
+    page.getByRole('button', { name: 'Stage', exact: true }).all(),
+  ).toHaveLength(1);
+
+  await page.getByRole('button', { name: 'Older releases (2)' }).click();
+
+  await expect
+    .element(page.getByRole('heading', { name: 'Release 1.2.5' }))
+    .toBeVisible();
+  expect(
+    page.getByRole('button', { name: 'Stage', exact: true }).all(),
+  ).toHaveLength(3);
+});
+
+test('keeps the notes of a release behind a button that opens a dialog', async () => {
+  await render(OnlineUpdate, {
+    props: {
+      source: maintenanceSource({
+        releases: [{ ...releaseOf('1.4.0'), notes: 'Faster uploads.' }],
+      }),
+    },
+  });
+
+  expect(page.getByText('Faster uploads.').query()).toBe(null);
+
+  await page.getByRole('button', { name: 'Release notes' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Release 1.4.0' });
+  await expect.element(dialog.getByText('Faster uploads.')).toBeVisible();
+});
+
+test('gives a release with no notes no button', async () => {
+  await render(OnlineUpdate, {
+    props: { source: maintenanceSource({ releases: [releaseOf('1.4.0')] }) },
+  });
+
+  await expect
+    .element(page.getByRole('heading', { name: 'Release 1.4.0' }))
+    .toBeVisible();
+  expect(page.getByRole('button', { name: 'Release notes' }).query()).toBe(
+    null,
+  );
+});

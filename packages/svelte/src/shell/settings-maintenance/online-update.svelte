@@ -18,12 +18,21 @@
     AlertTitle,
     Badge,
     Button,
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger,
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
     FaultAlert,
     Separator,
     SettingsPane,
     Skeleton,
   } from '../../primitives';
   import { PortalPairingWizard } from '../portal-pairing';
+  import type { UpgradeRelease } from '../../data';
   import type { MaintenanceSource } from './types';
 
   let { source }: { source: MaintenanceSource } = $props();
@@ -60,6 +69,9 @@
     source.releaseError?.code === PAIRING_NEEDED_FAULT &&
       source.portal !== undefined,
   );
+  // Notes can run long, so a release shows a button and the notes open in
+  // a dialog. One dialog serves every release.
+  let notesOf = $state<UpgradeRelease>();
   const headingId = $props.id();
   // Where the releases come from: the Beta Portal while this server is
   // paired with it and a pairing moves the updates there, GitHub otherwise.
@@ -202,32 +214,88 @@
       {t('settingsMaintenance.releases.empty')}
     </p>
   {:else}
-    <div class="divide-y divide-border">
-      {#each source.releases as release (release.version)}
-        <article class="py-3 first:pt-0 last:pb-0">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h3 class="text-body font-medium">{release.name}</h3>
-              <p class="text-caption text-muted-foreground">
-                {formatDateTime(release.published_at)}
-                · {formatBytes(release.binary.size)}
-              </p>
+    {@const [newest, ...older] = source.releases}
+    <div class="flex flex-col gap-3" data-part="releases">
+      {#if newest}{@render releaseEntry(newest)}{/if}
+      {#if older.length > 0}
+        <!-- A staged release among the older ones is shown, not folded away. -->
+        <Collapsible
+          data-part="older-releases"
+          open={underWay &&
+            older.some(
+              (release) => release.version === source.upgrade?.to_version,
+            )}
+        >
+          <CollapsibleTrigger variant="inline">
+            {t('settingsMaintenance.releases.older', { count: older.length })}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <div class="divide-y divide-border pt-3">
+              {#each older as release (release.version)}
+                <div class="py-3 first:pt-0 last:pb-0">
+                  {@render releaseEntry(release)}
+                </div>
+              {/each}
             </div>
-            <Button
-              size="sm"
-              disabled={working || underWay}
-              onclick={() => void source.stage(release)}
-            >
-              {underWay && source.upgrade?.to_version === release.version
-                ? t('settingsMaintenance.action.staged')
-                : t('settingsMaintenance.action.stage')}
-            </Button>
-          </div>
-          {#if release.notes}
-            <p class="text-body mt-2 whitespace-pre-line">{release.notes}</p>
-          {/if}
-        </article>
-      {/each}
+          </CollapsibleContent>
+        </Collapsible>
+      {/if}
     </div>
   {/if}
 {/snippet}
+
+{#snippet releaseEntry(release: UpgradeRelease)}
+  <article>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h3 class="text-body font-medium">{release.name}</h3>
+        <p class="text-caption text-muted-foreground">
+          {formatDateTime(release.published_at)}
+          · {formatBytes(release.binary.size)}
+        </p>
+      </div>
+      <Button
+        size="sm"
+        disabled={working || underWay}
+        onclick={() => void source.stage(release)}
+      >
+        {underWay && source.upgrade?.to_version === release.version
+          ? t('settingsMaintenance.action.staged')
+          : t('settingsMaintenance.action.stage')}
+      </Button>
+    </div>
+    {#if release.notes}
+      <Button
+        class="mt-1"
+        variant="link"
+        onclick={() => {
+          notesOf = release;
+        }}
+      >
+        {t('settingsMaintenance.releases.notes')}
+      </Button>
+    {/if}
+  </article>
+{/snippet}
+
+<Dialog
+  open={notesOf !== undefined}
+  onOpenChange={(next: boolean) => {
+    if (!next) notesOf = undefined;
+  }}
+>
+  <DialogContent>
+    <DialogHeader>
+      <DialogTitle>{notesOf?.name}</DialogTitle>
+      <DialogDescription>
+        {notesOf ? formatDateTime(notesOf.published_at) : ''}
+      </DialogDescription>
+    </DialogHeader>
+    <p
+      class="text-body max-h-96 overflow-y-auto whitespace-pre-line"
+      data-part="release-notes"
+    >
+      {notesOf?.notes}
+    </p>
+  </DialogContent>
+</Dialog>

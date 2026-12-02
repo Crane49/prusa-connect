@@ -18,7 +18,8 @@
   const releaseOf = (version: string) => ({
     version,
     name: `Release ${version}`,
-    notes: 'Faster uploads to the printers.',
+    notes:
+      'Faster uploads to the printers.\nA camera that stops answering is shown as offline.',
     published_at: '2026-11-24T18:01:38Z',
     prerelease: false,
     binary: asset('prusa_connect_aarch64', 61_055_464),
@@ -65,6 +66,14 @@
         update_repository: 'acme/connect',
       },
       releases: [githubRelease],
+    })}
+  />
+</Story>
+
+<Story name="Older Releases Folded" asChild>
+  <SettingsUpdatesScreen
+    source={maintenanceSource({
+      releases: [releaseOf('1.4.0'), releaseOf('1.3.0'), releaseOf('1.2.5')],
     })}
   />
 </Story>

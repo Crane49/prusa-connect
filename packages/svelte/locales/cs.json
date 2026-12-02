@@ -2027,6 +2027,8 @@
   "settingsMaintenance.releases.limited": "Příliš mnoho požadavků na vydání",
   "settingsMaintenance.releases.limitedOver": "Čekání skončilo. Vydání můžeš opět vyžádat.",
   "settingsMaintenance.releases.limitedWait": "Tento server žádal o vydání příliš často. Zkusit to můžeš za {wait}.",
+  "settingsMaintenance.releases.notes": "Poznámky k vydání",
+  "settingsMaintenance.releases.older": "Starší vydání ({count})",
   "settingsMaintenance.releases.retry": "Zkusit vydání znovu",
   "settingsMaintenance.releases.unpaired": "Spáruj tento server s Beta portálem níže a jeho vydání se ukážou tady.",
   "settingsMaintenance.reviews.asks": "Co žádá {module}",

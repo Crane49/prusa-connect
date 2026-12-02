@@ -67,6 +67,8 @@
   "settingsMaintenance.releases.limited": "Too many release requests",
   "settingsMaintenance.releases.limitedOver": "The wait is over. You can ask for the releases again.",
   "settingsMaintenance.releases.limitedWait": "This server asked for releases too often. You can try again in {wait}.",
+  "settingsMaintenance.releases.notes": "Release notes",
+  "settingsMaintenance.releases.older": "Older releases ({count})",
   "settingsMaintenance.releases.retry": "Retry releases",
   "settingsMaintenance.releases.unpaired": "Pair this server with the Beta Portal below, and its releases show here.",
   "settingsMaintenance.reviews.asks": "What {module} asks for",
