@@ -2046,6 +2046,7 @@
   "settingsMaintenance.source.github.title": "Vydání z GitHubu",
   "settingsMaintenance.source.portal.badge": "Beta",
   "settingsMaintenance.source.portal.body": "Testovací vydání pro tvůj testerský účet, podepsaná a sestavená pro platformu tohoto serveru",
+  "settingsMaintenance.source.portal.overridden": "Tento server má nastaveno číst {repository}, takže spárování nemění, odkud bere aktualizace.",
   "settingsMaintenance.source.portal.pair": "Spárovat",
   "settingsMaintenance.source.portal.title": "Vydání z Beta portálu",
   "settingsMaintenance.source.portal.unpaired": "Beta portál není spárován.",

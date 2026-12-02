@@ -93,6 +93,17 @@
     !pairingOpen &&
       (source.portal?.phase === 'intro' || source.portal?.phase === 'loading'),
   );
+  // With core.upgrade.release_repository set, a pairing does not move the
+  // updates. The page then offers no pairing, and for a pairing that exists
+  // it says the configured repository is read.
+  const configured = $derived(
+    source.version?.update_portal === false
+      ? source.version.update_repository
+      : undefined,
+  );
+  const portalHidden = $derived(
+    configured !== undefined && source.portal !== undefined && pairingFolded,
+  );
   // Where the releases come from: the Beta Portal while this server is
   // paired with it, its access is not suspended and a pairing moves the
   // updates there. GitHub otherwise.
@@ -171,10 +182,12 @@
         {@render releaseList()}
       </section>
 
-      <Separator />
+      {#if !portalHidden}<Separator />{/if}
     {/if}
 
-    {#if source.portal === undefined}
+    {#if portalHidden}
+      <!-- Nothing to pair for: the configuration names the repository. -->
+    {:else if source.portal === undefined}
       <p class="text-body text-muted-foreground">
         {t('settingsMaintenance.delivery.unavailable')}
       </p>
@@ -187,7 +200,11 @@
         {@render sourceHeading(
           portalHeadingId,
           t('settingsMaintenance.source.portal.title'),
-          t('settingsMaintenance.source.portal.body'),
+          configured === undefined
+            ? t('settingsMaintenance.source.portal.body')
+            : t('settingsMaintenance.source.portal.overridden', {
+                repository: configured,
+              }),
           t('settingsMaintenance.source.portal.badge'),
           'info',
         )}

@@ -380,3 +380,49 @@ test('describes the buttons of a release by its name', async () => {
     .element(page.getByRole('button', { name: 'Release notes' }))
     .toHaveAccessibleDescription('Release 1.4.0');
 });
+
+test('offers no pairing when the configuration names the repository', async () => {
+  const screen = await render(OnlineUpdate, {
+    props: {
+      source: maintenanceSource({
+        version: {
+          ...storyVersion,
+          update_portal: false,
+          update_repository: 'acme/core',
+        },
+      }),
+    },
+  });
+
+  await expect
+    .element(page.getByRole('heading', { name: 'Releases from GitHub' }))
+    .toBeVisible();
+  expect(screen.container.querySelector('[data-part="portal-source"]')).toBe(
+    null,
+  );
+  expect(page.getByRole('button', { name: 'Pair', exact: true }).query()).toBe(
+    null,
+  );
+});
+
+test('says the configured repository is read on a paired server', async () => {
+  await render(OnlineUpdate, {
+    props: {
+      source: maintenanceSource({
+        portal: phaseSource('paired'),
+        version: {
+          ...storyVersion,
+          update_portal: false,
+          update_repository: 'acme/core',
+        },
+      }),
+    },
+  });
+
+  await expect
+    .element(page.getByText(/set to read acme\/core, so the pairing does not/))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole('button', { name: 'Disconnect' }))
+    .toBeVisible();
+});
