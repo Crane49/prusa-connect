@@ -108,6 +108,12 @@ test('names the Beta Portal as the source while the server is paired', async () 
       page.getByRole('heading', { name: 'Releases from the Beta Portal' }),
     )
     .toBeVisible();
+  expect(
+    page.getByRole('heading', { name: 'Releases from GitHub' }).query(),
+  ).toBe(null);
+  await expect
+    .element(page.getByRole('button', { name: 'Disconnect' }))
+    .toBeVisible();
 });
 
 test('keeps GitHub when the configuration names a repository', async () => {
@@ -230,6 +236,39 @@ test('gives a release with no notes no button', async () => {
     .element(page.getByRole('heading', { name: 'Release 1.4.0' }))
     .toBeVisible();
   expect(page.getByRole('button', { name: 'Release notes' }).query()).toBe(
+    null,
+  );
+});
+
+test('folds the pairing of an unpaired server behind a button', async () => {
+  await render(OnlineUpdate, { props: { source: maintenanceSource() } });
+
+  await expect
+    .element(
+      page.getByRole('heading', { name: 'Releases from the Beta Portal' }),
+    )
+    .toBeVisible();
+  await expect
+    .element(page.getByText('The Beta Portal is not paired.'))
+    .toBeVisible();
+  expect(page.getByRole('button', { name: 'Start pairing' }).query()).toBe(
+    null,
+  );
+
+  await page.getByRole('button', { name: 'Pair', exact: true }).click();
+
+  await expect
+    .element(page.getByRole('button', { name: 'Start pairing' }))
+    .toBeVisible();
+});
+
+test('shows a pairing under way without the button', async () => {
+  await render(OnlineUpdate, {
+    props: { source: maintenanceSource({ portal: phaseSource('code') }) },
+  });
+
+  await expect.element(page.getByText('Pairing code')).toBeVisible();
+  expect(page.getByRole('button', { name: 'Pair', exact: true }).query()).toBe(
     null,
   );
 });

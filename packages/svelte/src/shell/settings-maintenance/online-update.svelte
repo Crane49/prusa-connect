@@ -73,6 +73,14 @@
   // a dialog. One dialog serves every release.
   let notesOf = $state<UpgradeRelease>();
   const headingId = $props.id();
+  const portalHeadingId = `${headingId}-portal`;
+  // A server that is not paired shows one line and a button. The pairing
+  // steps open on that button, and stay open for every later phase.
+  let pairingOpen = $state(false);
+  const pairingFolded = $derived(
+    !pairingOpen &&
+      (source.portal?.phase === 'intro' || source.portal?.phase === 'loading'),
+  );
   // Where the releases come from: the Beta Portal while this server is
   // paired with it and a pairing moves the updates there, GitHub otherwise.
   // The version names the repository; the pairing state is followed live.
@@ -131,36 +139,71 @@
   <div
     class="flex flex-col gap-section-gap p-panel-padding-mobile @lg/pane:p-panel-padding"
   >
-    <section
-      class="flex flex-col gap-section-gap"
-      aria-labelledby={headingId}
-      data-part="release-source"
-      data-source={releaseSource.kind}
-    >
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 id={headingId} class="text-body font-medium">
-            {releaseSource.title}
-          </h3>
-          <p class="text-caption text-muted-foreground">{releaseSource.body}</p>
-        </div>
-        {#if releaseSource.kind !== 'unknown'}
-          <Badge variant={releaseSource.kind === 'portal' ? 'info' : 'outline'}>
-            {releaseSource.badge}
-          </Badge>
-        {/if}
-      </div>
-      {@render releaseList()}
-    </section>
+    <!-- The releases stand under the source they come from. While the server
+         is paired that is the Beta Portal, so the GitHub section is not drawn. -->
+    {#if releaseSource.kind !== 'portal'}
+      <section
+        class="flex flex-col gap-section-gap"
+        aria-labelledby={headingId}
+        data-part="release-source"
+        data-source={releaseSource.kind}
+      >
+        {@render sourceHeading(
+          headingId,
+          releaseSource.title,
+          releaseSource.body,
+          releaseSource.kind === 'github' ? releaseSource.badge : undefined,
+          'outline',
+        )}
+        {@render releaseList()}
+      </section>
 
-    <Separator />
+      <Separator />
+    {/if}
 
     {#if source.portal === undefined}
       <p class="text-body text-muted-foreground">
         {t('settingsMaintenance.delivery.unavailable')}
       </p>
     {:else}
-      <PortalPairingWizard pairing={source.portal} />
+      <section
+        class="flex flex-col gap-section-gap"
+        aria-labelledby={portalHeadingId}
+        data-part="portal-source"
+      >
+        {@render sourceHeading(
+          portalHeadingId,
+          t('settingsMaintenance.source.portal.title'),
+          t('settingsMaintenance.source.portal.body'),
+          t('settingsMaintenance.source.portal.badge'),
+          'info',
+        )}
+        {#if releaseSource.kind === 'portal'}
+          {@render releaseList()}
+        {/if}
+        {#if pairingFolded}
+          <div
+            class="flex flex-wrap items-center gap-3"
+            data-part="portal-unpaired"
+          >
+            <p class="text-body text-muted-foreground">
+              {t('settingsMaintenance.source.portal.unpaired')}
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={source.portal.phase === 'loading'}
+              onclick={() => {
+                pairingOpen = true;
+              }}
+            >
+              {t('settingsMaintenance.source.portal.pair')}
+            </Button>
+          </div>
+        {:else}
+          <PortalPairingWizard pairing={source.portal} />
+        {/if}
+      </section>
     {/if}
   </div>
 </SettingsPane>
@@ -299,3 +342,21 @@
     </p>
   </DialogContent>
 </Dialog>
+
+{#snippet sourceHeading(
+  id: string,
+  title: string,
+  body: string,
+  badge: string | undefined,
+  variant: 'info' | 'outline',
+)}
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h3 {id} class="text-body font-medium">{title}</h3>
+      <p class="text-caption text-muted-foreground">{body}</p>
+    </div>
+    {#if badge}
+      <Badge {variant}>{badge}</Badge>
+    {/if}
+  </div>
+{/snippet}
