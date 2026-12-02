@@ -6,6 +6,7 @@
   "settingsMaintenance.action.dismiss": "Dismiss",
   "settingsMaintenance.action.prepare": "Run preflight and prepare",
   "settingsMaintenance.action.stage": "Stage",
+  "settingsMaintenance.action.staged": "Already staged",
   "settingsMaintenance.apply.approve": "I approve what these extensions ask for and the versions they install.",
   "settingsMaintenance.apply.approveAsks": "New requests: {asks}",
   "settingsMaintenance.apply.approveOlder": "Goes back from {installed} to the older {version}.",

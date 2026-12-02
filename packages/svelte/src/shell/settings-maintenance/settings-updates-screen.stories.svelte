@@ -15,16 +15,17 @@
     url: `https://example.com/${name}`,
     size,
   });
-  const githubRelease = {
-    version: '1.3.0',
-    name: 'Release 1.3.0',
+  const releaseOf = (version: string) => ({
+    version,
+    name: `Release ${version}`,
     notes: 'Faster uploads to the printers.',
     published_at: '2026-11-24T18:01:38Z',
     prerelease: false,
     binary: asset('prusa_connect_aarch64', 61_055_464),
     sums: asset('SHA256SUMS', 86),
     signature: asset('SHA256SUMS.sig', 171),
-  };
+  });
+  const githubRelease = releaseOf('1.3.0');
 
   const { Story } = defineMeta({
     title: 'Parts/Screen components/Settings Updates',
@@ -64,6 +65,15 @@
         update_repository: 'acme/connect',
       },
       releases: [githubRelease],
+    })}
+  />
+</Story>
+
+<Story name="Release Staged" asChild>
+  <SettingsUpdatesScreen
+    source={maintenanceSource({
+      releases: [releaseOf('1.4.0'), releaseOf('1.3.0')],
+      upgrade: preparedUpgrade(),
     })}
   />
 </Story>

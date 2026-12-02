@@ -33,6 +33,14 @@
   let now = $state(Date.now());
 
   const working = $derived(source.busy !== undefined);
+  // The server stages nothing while an update is under way. Its release is
+  // marked as staged and the others wait until it is finished.
+  const underWay = $derived(
+    source.upgrade !== undefined &&
+      !['committed', 'rolled-back', 'failed-before-swap'].includes(
+        source.upgrade.state,
+      ),
+  );
   const limited = $derived(
     source.releaseError?.code === UPGRADE_SERVER_LIMITED_FAULT,
   );
@@ -207,10 +215,12 @@
             </div>
             <Button
               size="sm"
-              disabled={working}
+              disabled={working || underWay}
               onclick={() => void source.stage(release)}
             >
-              {t('settingsMaintenance.action.stage')}
+              {underWay && source.upgrade?.to_version === release.version
+                ? t('settingsMaintenance.action.staged')
+                : t('settingsMaintenance.action.stage')}
             </Button>
           </div>
           {#if release.notes}

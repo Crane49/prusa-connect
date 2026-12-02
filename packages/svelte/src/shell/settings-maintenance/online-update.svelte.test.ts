@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-svelte';
 
 import { phaseSource } from '../portal-pairing/story-source';
 import OnlineUpdate from './online-update.svelte';
-import { maintenanceSource } from './story-source';
+import { maintenanceSource, preparedUpgrade } from './story-source';
 
 const limited = {
   code: 'core.resource/UPGRADE_SERVER_LIMITED',
@@ -128,4 +128,52 @@ test('keeps GitHub when the configuration names a repository', async () => {
   await expect
     .element(page.getByText(/public releases of acme\/core/))
     .toBeVisible();
+});
+const asset = (name: string) => ({
+  name,
+  url: `https://example.com/${name}`,
+  size: 1,
+});
+const releaseOf = (version: string) => ({
+  version,
+  name: `Release ${version}`,
+  notes: '',
+  published_at: '2026-11-24T18:01:38Z',
+  prerelease: false,
+  binary: asset('prusa_connect_amd64'),
+  sums: asset('SHA256SUMS'),
+  signature: asset('SHA256SUMS.sig'),
+});
+
+test('marks the staged release and holds the others while it is under way', async () => {
+  await render(OnlineUpdate, {
+    props: {
+      source: maintenanceSource({
+        releases: [releaseOf('1.4.0'), releaseOf('1.3.0')],
+        upgrade: preparedUpgrade(),
+      }),
+    },
+  });
+
+  await expect
+    .element(page.getByRole('button', { name: 'Already staged' }))
+    .toBeDisabled();
+  await expect
+    .element(page.getByRole('button', { name: 'Stage', exact: true }))
+    .toBeDisabled();
+});
+
+test('offers every release again once the update is finished', async () => {
+  await render(OnlineUpdate, {
+    props: {
+      source: maintenanceSource({
+        releases: [releaseOf('1.3.0')],
+        upgrade: { ...preparedUpgrade(), state: 'committed' },
+      }),
+    },
+  });
+
+  await expect
+    .element(page.getByRole('button', { name: 'Stage', exact: true }))
+    .toBeEnabled();
 });
