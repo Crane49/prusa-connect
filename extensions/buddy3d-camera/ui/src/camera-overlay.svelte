@@ -26,6 +26,7 @@
     PopoverTrigger,
     PopoverContent,
     DetailTabs,
+    toast,
   } from '@prusa/connect-ui/primitives';
   import { onDestroy, tick } from 'svelte';
   import { CameraSettingsPanel, cameraTools } from '@prusa/connect-ui/shell';
@@ -102,14 +103,31 @@
   const controls = $derived(
     paired?.connected === true && store.mayOperate(camera),
   );
+  // The button stays while the camera restarts, disabled, so the person sees
+  // the restart where they asked for it.
   const restarts = $derived(
-    controls && paired?.features?.includes('CameraReboot') === true,
+    (controls || store.restarting(camera)) &&
+      paired?.features?.includes('CameraReboot') === true,
   );
 
   const offer = $derived(
     paired === undefined && store.mayConfigure && store.isMine(camera),
   );
   const problem = $derived(store.problemFor === camera ? store.problem : '');
+
+  // The camera answers a picture with a frame later, so the person hears
+  // the request went out.
+  const takePicture = async (): Promise<void> => {
+    if (await store.snapshot(camera))
+      toast.success(t('buddy3d.snapshotRequested'));
+  };
+  const restart = async (): Promise<void> => {
+    const back = await store.restart(camera, () =>
+      toast.info(t('buddy3d.restartSent')),
+    );
+    if (back === true) toast.success(t('buddy3d.restartDone'));
+    else if (back === false) toast.warning(t('buddy3d.restartLost'));
+  };
 
   let setWifi = $state<boolean>(false);
   let ssid = $state('');
@@ -296,7 +314,7 @@
           class="min-h-touch-target min-w-touch-target camera-glass"
           label={t('buddy3d.snapshot')}
           disabled={store.busy || !paired.connected}
-          onclick={() => void store.snapshot(camera)}
+          onclick={() => void takePicture()}
           ><CameraIcon class="size-5" aria-hidden="true" /></Button
         >{/if}
     </span>{#snippet failed()}<span role="status" class="text-xs"
@@ -608,11 +626,14 @@ ${t('buddy3d.lastFrame', { when: lastFrame })}`}
             <div
               class="flex flex-wrap items-center justify-between gap-2 text-sm"
             >
-              <Badge variant={paired.connected ? 'success' : 'secondary'}
-                >{paired.connected
-                  ? t('buddy3d.connected')
-                  : t('buddy3d.offline')}</Badge
-              >
+              {#if store.restarting(camera)}<Badge variant="secondary"
+                  >{t('buddy3d.restarting')}</Badge
+                >{:else}<Badge
+                  variant={paired.connected ? 'success' : 'secondary'}
+                  >{paired.connected
+                    ? t('buddy3d.connected')
+                    : t('buddy3d.offline')}</Badge
+                >{/if}
               <span
                 class="flex items-center gap-1 text-muted-foreground"
                 aria-label={sdLabel}
@@ -637,7 +658,7 @@ ${t('buddy3d.lastFrame', { when: lastFrame })}`}
                   <Button
                     size="md"
                     disabled={store.busy || !paired.connected}
-                    onclick={() => void store.snapshot(camera)}
+                    onclick={() => void takePicture()}
                     ><CameraIcon class="size-4" aria-hidden="true" />{t(
                       'buddy3d.snapshot',
                     )}</Button
@@ -680,15 +701,19 @@ ${t('buddy3d.lastFrame', { when: lastFrame })}`}
                           description={t('buddy3d.restartSaid')}
                           confirmLabel={t('buddy3d.restart')}
                           variant="confirm"
-                          onConfirm={() =>
-                            void store.control(camera, { restart: true })}
+                          onConfirm={() => void restart()}
                         >
                           {#snippet trigger({ props })}<Button
                               {...props}
                               variant="secondary"
                               size="md"
-                              disabled={store.busy}
-                              >{t('buddy3d.restart')}</Button
+                              disabled={store.busy ||
+                                store.restarting(camera)}
+                              >{t(
+                                store.restarting(camera)
+                                  ? 'buddy3d.restarting'
+                                  : 'buddy3d.restart',
+                              )}</Button
                             >{/snippet}
                         </ConfirmDialog>
                       {/if}

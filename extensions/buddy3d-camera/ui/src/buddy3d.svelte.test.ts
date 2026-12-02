@@ -100,3 +100,50 @@ describe('Buddy3D store reads', () => {
     expect(value.pairedAs('camera')?.status?.timelapse).toBe(true);
   });
 });
+
+describe('Buddy3D restart', () => {
+  const connected = (on: boolean) => ({
+    items: [{ name: 'camera', connected: on }],
+  });
+
+  it('waits until the camera has gone and connected again', async () => {
+    vi.useFakeTimers();
+    routes.listCameras.mockResolvedValue(connected(true));
+    const value = store();
+    const sent = vi.fn();
+    const done = value.restart('camera', sent);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toHaveBeenCalledOnce();
+    expect(value.restarting('camera')).toBe(true);
+    // Still connected on the first read: the camera has not dropped yet.
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(value.restarting('camera')).toBe(true);
+    routes.listCameras.mockResolvedValue(connected(false));
+    await vi.advanceTimersByTimeAsync(2000);
+    routes.listCameras.mockResolvedValue(connected(true));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await done).toBe(true);
+    expect(value.restarting('camera')).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('gives up on a camera that does not come back', async () => {
+    vi.useFakeTimers();
+    routes.listCameras.mockResolvedValue(connected(false));
+    const value = store();
+    const done = value.restart('camera');
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 2000);
+    expect(await done).toBe(false);
+    expect(value.restarting('camera')).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('waits for nothing when the camera refused the restart', async () => {
+    routes.controlCamera.mockRejectedValue(new Error('refused'));
+    const value = store();
+    const sent = vi.fn();
+    expect(await value.restart('camera', sent)).toBeUndefined();
+    expect(sent).not.toHaveBeenCalled();
+    expect(value.restarting('camera')).toBe(false);
+  });
+});

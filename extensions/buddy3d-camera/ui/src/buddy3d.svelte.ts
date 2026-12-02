@@ -19,6 +19,12 @@ import {
 /** How often the list is read again while a view is open. */
 const REFRESH_MS = 10_000;
 
+/** How often the list is read while a camera restarts, to see it go and come back. */
+const RESTART_POLL_MS = 2000;
+
+/** How long a restarting camera has to connect again before the wait gives up. */
+const RESTART_MS = 3 * 60_000;
+
 export class Buddy3d {
   status = $state<Status | undefined>(undefined);
   cameras = $state<readonly PairedCamera[]>([]);
@@ -38,6 +44,7 @@ export class Buddy3d {
   #nextLoad = 0;
   #appliedLoad = 0;
   readonly #asked: string[] = [];
+  #restarting = $state<readonly string[]>([]);
   #timer: ReturnType<typeof setInterval> | undefined;
   #watchers = 0;
 
@@ -130,6 +137,40 @@ export class Buddy3d {
     return this.#act(camera, () =>
       this.#api.routes.controlCamera({ path: { name: camera }, body }),
     );
+  }
+
+  /** Whether the camera was sent a restart and has not connected again yet. */
+  restarting(camera: string): boolean {
+    return this.#restarting.includes(camera);
+  }
+
+  /**
+   * Restarts the camera and waits until it has dropped its session and
+   * connected again. Answers whether it came back, and undefined when the
+   * camera did not take the restart.
+   */
+  async restart(
+    camera: string,
+    onSent?: () => void,
+  ): Promise<boolean | undefined> {
+    if (!(await this.control(camera, { restart: true }))) return undefined;
+    onSent?.();
+    this.#restarting = [...this.#restarting, camera];
+    try {
+      let gone = false;
+      const until = Date.now() + RESTART_MS;
+      while (Date.now() < until && !this.#host.signal.aborted) {
+        await new Promise((resolve) => setTimeout(resolve, RESTART_POLL_MS));
+        await this.load();
+        const connected = this.pairedAs(camera)?.connected === true;
+        if (!connected) gone = true;
+        else if (gone) return true;
+      }
+
+      return false;
+    } finally {
+      this.#restarting = this.#restarting.filter((name) => name !== camera);
+    }
   }
 
   /** The address cameras connect to now, for the empty address setting. */
