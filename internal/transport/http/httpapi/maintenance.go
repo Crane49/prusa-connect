@@ -586,10 +586,12 @@ func maintenanceFailure(action string, err error) error {
 		return httpfault.BetaPortalAccessSuspended()
 	case errors.Is(err, upgrade.ErrMachineRefused):
 		return httpfault.BetaPortalPairingNeeded()
-	case errors.Is(err, upgrade.ErrMachineRelease), errors.Is(err, upgrade.ErrDownloadSize):
-		return httpfault.BetaPortalUnavailable()
+	// Before the size of a download, which names no source: a GitHub file of
+	// the wrong size is under ErrRelease and is not the Beta Portal's failure.
 	case errors.Is(err, upgrade.ErrRelease):
 		return httpfault.ReleaseSourceUnavailable()
+	case errors.Is(err, upgrade.ErrMachineRelease), errors.Is(err, upgrade.ErrDownloadSize):
+		return httpfault.BetaPortalUnavailable()
 	}
 
 	return httpfault.Unexpected(action).Wrap(err)

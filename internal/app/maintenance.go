@@ -333,6 +333,12 @@ func (m *maintenance) stageDownload(
 
 	downloaded, err := upgrade.DownloadRelease(ctx, m.releases, release, dir, 0)
 	if err != nil {
+		// A file of the wrong size names no source. One that GitHub sent is
+		// GitHub's failure, so the answer does not blame the Beta Portal.
+		if errors.Is(err, upgrade.ErrDownloadSize) && !upgrade.SameOrigin(m.core.Upgrade.Server, release.Binary.URL) {
+			err = fmt.Errorf("%w: %w", upgrade.ErrRelease, err)
+		}
+
 		return upgrade.Journal{}, err
 	}
 	binary, err := os.Open(downloaded.Binary)

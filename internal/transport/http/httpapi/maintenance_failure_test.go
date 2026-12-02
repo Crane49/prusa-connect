@@ -52,6 +52,23 @@ func TestAFailedGitHubReadIsARetryableRefusalOfItsOwn(t *testing.T) {
 	}
 }
 
+// A file of the wrong size names no source. From GitHub it arrives under
+// ErrRelease and names GitHub; alone it stays the portal's answer.
+func TestAWrongSizedDownloadNamesTheSourceThatSentIt(t *testing.T) {
+	t.Parallel()
+
+	fromGitHub := fmt.Errorf("%w: %w", upgrade.ErrRelease, upgrade.ErrDownloadSize)
+	raised, ok := errors.AsType[*fault.Fault](maintenanceFailure("stage", fromGitHub))
+	if !ok || !fault.HasCode(raised, httpfault.CodeReleaseSourceUnavailable()) {
+		t.Fatalf("a GitHub download answers %v", raised)
+	}
+
+	raised, ok = errors.AsType[*fault.Fault](maintenanceFailure("stage", upgrade.ErrDownloadSize))
+	if !ok || !fault.HasCode(raised, httpfault.CodeBetaPortalUnavailable()) {
+		t.Fatalf("a portal download answers %v", raised)
+	}
+}
+
 // GitHub's rate limit arrives under ErrRelease too. The wait wins over the
 // plain failure, so the page counts it down.
 func TestAGitHubRateLimitBecomesTheLimitWithItsWait(t *testing.T) {

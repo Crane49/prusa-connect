@@ -67,13 +67,20 @@ func (s PairedSource) List(ctx context.Context, current string) ([]Release, erro
 }
 
 func (s PairedSource) Download(ctx context.Context, asset Asset, destination io.Writer) error {
-	base, baseErr := url.Parse(s.PortalURL)
-	address, err := url.Parse(asset.URL)
-	if baseErr == nil && err == nil && base.Host != "" && httporigin.Same(base, address) {
+	if SameOrigin(s.PortalURL, asset.URL) {
 		return s.Portal.Download(ctx, asset, destination)
 	}
 
 	return s.Public.Download(ctx, asset, destination)
+}
+
+// SameOrigin reports whether address is served at the origin of base. Two
+// addresses that do not parse, or a base that names no host, share none.
+func SameOrigin(base, address string) bool {
+	from, baseErr := url.Parse(base)
+	to, err := url.Parse(address)
+
+	return baseErr == nil && err == nil && from.Host != "" && httporigin.Same(from, to)
 }
 
 // MachineClient reads the generic machine update API served below BaseURL.
