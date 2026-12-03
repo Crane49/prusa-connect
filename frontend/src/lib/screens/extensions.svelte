@@ -598,9 +598,10 @@
   onMount(() => {
     void ctx.moduleCatalogue.load();
     void ctx.moduleCatalogue.readMemory();
-    // A refusal is recorded only once the loader runs, and this page may be
-    // the first one opened.
-    void context?.loader?.activate();
+    // The listing is read for the refusals it decides, such as a library
+    // range no release satisfies. No bundle is imported here: this page lists
+    // and removes modules, so it never runs one.
+    void context?.loader?.discover();
     void followLink();
 
     // A module that started after the listing loaded reports its memory only
