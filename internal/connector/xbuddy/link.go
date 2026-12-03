@@ -23,6 +23,45 @@ import (
 // makes that difference readable, because the methods here are the only ones
 // whose receiver dies at a reconnect.
 
+// Liveness is how long a connection may say nothing, how often the host asks it
+// to say something, and how long that asking may take.
+//
+// It is the whole of how fast a printer that went away silently is noticed. A
+// link that blackholes rather than resets leaves a socket that still accepts
+// writes, so the ping proves nothing on its own and ReadDeadline is what turns
+// the silence into a disconnection. Detection lands between one deadline less
+// one interval and one whole deadline after the printer goes quiet, because the
+// deadline was last armed by the frame before it.
+//
+// The zero value is the shipping connector's numbers, which is what a printer in
+// the field is already speaking. A field left at zero takes the shipping one.
+type Liveness struct {
+	// ReadDeadline is how long a connection may say nothing before it is
+	// treated as gone.
+	ReadDeadline time.Duration
+	// PingInterval is how often the host asks the printer to say something. It
+	// sits below ReadDeadline, because the pong is what re-arms the deadline.
+	PingInterval time.Duration
+	// PingTimeout bounds writing one ping.
+	PingTimeout time.Duration
+}
+
+func (l Liveness) orShipping() Liveness {
+	if l.ReadDeadline <= 0 {
+		l.ReadDeadline = readDeadline
+	}
+
+	if l.PingInterval <= 0 {
+		l.PingInterval = pingInterval
+	}
+
+	if l.PingTimeout <= 0 {
+		l.PingTimeout = pingTimeout
+	}
+
+	return l
+}
+
 // link is one websocket connection under a session.
 type link struct {
 	conn *websocket.Conn
