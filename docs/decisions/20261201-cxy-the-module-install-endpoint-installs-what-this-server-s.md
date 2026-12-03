@@ -1,6 +1,6 @@
 ---
 title: "ADR-20261201-cxy: the module install endpoint installs what this server's catalogue names"
-description: "POST /api/v1/modules takes a release's address and digest from the local index, core.modules_local or the marketplace."
+description: "POST /api/v1/modules takes a release's address and digest from the local index, core.modules_local or the marketplace, and refuses an older release unless the request allows it."
 date: 2026-12-01
 status: accepted
 supersedes: []
@@ -55,9 +55,15 @@ server reads, and the request only chooses a module and a version in it.
    is a URL that is not https, or is http to a host that is not loopback. It
    is also a URL with credentials or with no digest, another scheme, or a
    directory with a digest.
-6. `prusa-connect module add -from <path|url>` is unchanged. An operator at the
-   file names the release they want.
-7. Rules 4 and 9 of ADR-20261005-64j no longer apply to the endpoint: no
+6. `POST /api/v1/modules` refuses a release older than the installed one with
+   `core.resource/MODULE_DOWNGRADE_REFUSED`, unless the body carries
+   `allow_downgrade: true`. The same version again and a newer one are not
+   refused. A version that does not parse is not ordered and is not refused.
+   The refusal comes after the access check and before the dependencies and
+   every write, so a refused downgrade changes nothing.
+7. `prusa-connect module add -from <path|url>` is unchanged. An operator at the
+   file names the release they want, and the command refuses no downgrade.
+8. Rules 4 and 9 of ADR-20261005-64j no longer apply to the endpoint: no
    request names a release by address, and a digest is always the catalogue's.
    The passage of ADR-20261019-h76 that says `POST /api/v1/modules` with
    `from` still installs a module when `core.marketplace.enabled` is false no
@@ -66,11 +72,15 @@ server reads, and the request only chooses a module and a version in it.
 
 ## enforcement
 
-`internal/app/modulesource_test.go` holds rules 1 to 5, rule 4 through the
-`MODULE_SOURCE_AMBIGUOUS` cases, rule 3 through
-`TestAnIndexRowNamingALocalArchiveIsCheckedAgainstItsDigest`, and rule 5
-through `TestAnIndexThatCannotBeReadFailsTheInstallAsItFailsTheListing` and
-`TestAnIndexRowThisServerCannotInstallFromIsNotOffered`. The end-to-end suites
+`internal/app/modulesource_test.go` holds rules 1 to 6, rule 3 through
+`TestAnIndexRowNamingALocalArchiveIsCheckedAgainstItsDigest`, rule 4 through
+the `MODULE_SOURCE_AMBIGUOUS` cases, rule 5 through
+`TestAnIndexThatCannotBeReadFailsTheInstallAsItFailsTheListing` and
+`TestAnIndexRowThisServerCannotInstallFromIsNotOffered`, and rule 6 through
+`TestARefusedDowngradeInstallsNoDependency`. The answer of rule 6 is held by
+`TestInstallAnswers409WhenTheInstallerRefusesADowngrade` and
+`TestInstallPassesAllowDowngradeToTheInstaller` in
+`internal/transport/http/httpapi/moduleinstall_test.go`. The end-to-end suites
 `make module-database-e2e` and `make upgrade-process-e2e` install over HTTP
 from an index file.
 

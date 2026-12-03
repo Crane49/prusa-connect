@@ -269,6 +269,7 @@ func (m *moduleInstaller) installFrom(
 		grants:       m.grantsOf(who),
 		replacing:    func(instance ref.Ref) { m.stopInstance(instance) },
 		keepPrevious: true,
+		noDowngrade:  !release.AllowDowngrade,
 	}
 	operation.dependencies = m.dependenciesFor(release.Dependencies, true, operation)
 

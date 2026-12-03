@@ -1275,8 +1275,9 @@ a release by URL carries its `sha256`. A row that names a local `.tar.gz` may
 carry one, and the archive is checked against it. A row that names a directory
 carries none. A row this server cannot install from is refused with
 `MODULE_NOT_OFFERED`, and an `index.json` that cannot be read fails the install
-as it fails the listing. `prusa-connect module add -from` is not affected by
-this rule.
+as it fails the listing. A release older than the installed one is refused with
+`MODULE_DOWNGRADE_REFUSED` unless the body says `allow_downgrade`.
+`prusa-connect module add -from` is not affected by either rule.
 
 The server reads version 1 of the marketplace's API, at
 `/api/connect/v1/extensions`. That version only grows compatibly, and a

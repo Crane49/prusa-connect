@@ -1388,6 +1388,16 @@ A module the install needs is in no index this server reads.
 - **parameters** `resource`, `requires`
 - **what to do** requires names each missing module and its range. Install it from a release file first, add it to the index in the modules directory or to core.modules_local, or switch the marketplace on.
 
+### `core.resource/MODULE_DOWNGRADE_REFUSED` {#core-resource-module-downgrade-refused}
+
+The release is older than the one installed.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `name`, `version`
+- **what to do** Install a release that is not older than the installed one, or send allow_downgrade to replace the module with the older release.
+
 ### `core.resource/MODULE_DOWNLOAD_FAILED` {#core-resource-module-download-failed}
 
 This server could not download the release.

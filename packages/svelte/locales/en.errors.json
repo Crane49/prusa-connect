@@ -269,6 +269,8 @@
   "error.core.resource/MODULE_DEPENDENCY_MISSING.action": "requires names each module it needs, the range, and what this server has. Install, switch on or update that module, then try again.",
   "error.core.resource/MODULE_DEPENDENCY_NOT_OFFERED": "A module the install needs is in no index this server reads",
   "error.core.resource/MODULE_DEPENDENCY_NOT_OFFERED.action": "requires names each missing module and its range. Install it from a release file first, add it to the index in the modules directory or to core.modules_local, or switch the marketplace on.",
+  "error.core.resource/MODULE_DOWNGRADE_REFUSED": "The release is older than the one installed",
+  "error.core.resource/MODULE_DOWNGRADE_REFUSED.action": "Install a release that is not older than the installed one, or send allow_downgrade to replace the module with the older release.",
   "error.core.resource/MODULE_DOWNLOAD_FAILED": "This server could not download the release",
   "error.core.resource/MODULE_DOWNLOAD_FAILED.action": "Try again in a moment. If it keeps failing, the release's address is not one this server downloads from: it answered with an error, or it leads to this machine or the local network. The operator can list the release in index.json in the modules directory by a path on this server, or run prusa-connect module add -from with that path.",
   "error.core.resource/MODULE_FILES_HELD": "The module's files could not be deleted, so it is still installed",

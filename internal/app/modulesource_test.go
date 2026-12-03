@@ -167,6 +167,49 @@ func versioned(version string) string {
 	return strings.Replace(bothHalvesManifest(), "version: 1.0.0", "version: "+version, 1)
 }
 
+func TestAnOlderReleaseIsNotInstalledOverANewerOneUnlessAllowed(t *testing.T) {
+	t.Parallel()
+
+	installer, configPath := theInstaller(t, true)
+
+	newer, older := aRelease(t, versioned("2.0.0"), true), aRelease(t, versioned("1.0.0"), true)
+
+	listLocally(t, installer, "2.0.0", newer, "")
+	_, err := installer.Install(t.Context(), "user:operator", httpapi.ModuleRelease{
+		Module: theModulePath, Version: "2.0.0",
+	})
+	require.NoError(t, err)
+
+	listLocally(t, installer, "1.0.0", older, "")
+	_, err = installer.Install(t.Context(), "user:operator", httpapi.ModuleRelease{
+		Module: theModulePath, Version: "1.0.0",
+	})
+	requireCode(t, err, httpfault.CodeModuleDowngrade())
+	require.Equal(t, "2.0.0", declarationOf(t, installer, configPath).Spec.Module.Version,
+		"a refused downgrade changed the declaration")
+
+	held, err := installer.Install(t.Context(), "user:operator", httpapi.ModuleRelease{
+		Module: theModulePath, Version: "1.0.0", AllowDowngrade: true,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "1.0.0", held.Version)
+}
+
+func TestTheSameOrANewerReleaseIsNotADowngrade(t *testing.T) {
+	t.Parallel()
+
+	installer, _ := theInstaller(t, true)
+
+	for _, version := range []string{"1.0.0", "1.0.0", "1.1.0"} {
+		listLocally(t, installer, version, aRelease(t, versioned(version), true), "")
+
+		_, err := installer.Install(t.Context(), "user:operator", httpapi.ModuleRelease{
+			Module: theModulePath, Version: version,
+		})
+		require.NoError(t, err, version)
+	}
+}
+
 // installAt is a shortcut for tests about what happens after the source is
 // known: a request that carries from and sha256 is installed from exactly
 // those, skipping the catalogue but not the admin check. One that carries
@@ -222,6 +265,21 @@ func TestAnIndexRowNamingAURLWithNoDigestIsNotInstalled(t *testing.T) {
 	})
 	requireCode(t, err, httpfault.CodeModuleNotOffered())
 	notInstalled(t, installer, configPath)
+}
+
+func TestAPreReleaseUpdateIsNotADowngrade(t *testing.T) {
+	t.Parallel()
+
+	installer, _ := theInstaller(t, true)
+
+	for _, version := range []string{"1.2.0-beta2", "1.2.0-beta10"} {
+		listLocally(t, installer, version, aRelease(t, versioned(version), true), "")
+
+		_, err := installer.Install(t.Context(), "user:operator", httpapi.ModuleRelease{
+			Module: theModulePath, Version: version,
+		})
+		require.NoError(t, err, version)
+	}
 }
 
 func TestASwitchedOffMarketplaceNamesNoRelease(t *testing.T) {
@@ -315,6 +373,54 @@ func TestARepeatedIndexRowWithTheSameSourceInstalls(t *testing.T) {
 		Module: theModulePath, Version: "1.0.0",
 	})
 	require.NoError(t, err)
+}
+
+// A refused downgrade changes nothing, the modules the older release
+// requires included.
+func TestARefusedDowngradeInstallsNoDependency(t *testing.T) {
+	t.Parallel()
+
+	installer, configPath := theInstaller(t, true)
+
+	// The newer viewer requires nothing. The older one requires the reader,
+	// which is not installed and which the request's plan would add.
+	newer := strings.Replace(viewerManifest("^1.0"), "version: 1.0.0", "version: 2.0.0", 1)
+	newer = strings.Replace(newer, "require:\n  com.github.aux.acme.reader: \"^1.0\"\n", "", 1)
+	older := aRelease(t, viewerManifest("^1.0"), false)
+
+	index := func(viewerVersion, viewerSource string) {
+		writeIndex(t, installer,
+			map[string]string{"module": viewerPath, "version": viewerVersion, "source": viewerSource},
+			map[string]string{
+				"module": readerPath, "version": "1.2.0", "source": aRelease(t, readerManifest("1.2.0"), false),
+			})
+	}
+
+	index("2.0.0", aRelease(t, newer, false))
+	_, err := installer.Install(t.Context(), "user:operator", httpapi.ModuleRelease{
+		Module: viewerPath, Version: "2.0.0",
+	})
+	require.NoError(t, err)
+
+	before := declaredCount(t, installer, configPath)
+
+	index("1.0.0", older)
+	_, err = installer.Install(t.Context(), "user:operator", httpapi.ModuleRelease{
+		Module: viewerPath, Version: "1.0.0",
+		Dependencies: []httpapi.ModuleReleaseRef{{Module: readerPath, Version: "1.2.0"}},
+	})
+	requireCode(t, err, httpfault.CodeModuleDowngrade())
+	require.Equal(t, before, declaredCount(t, installer, configPath), "a refused downgrade changed the declarations")
+	require.NoDirExists(t, filepath.Join(installer.core.Modules, "reader"))
+}
+
+func declaredCount(t *testing.T, installer *moduleInstaller, configPath string) int {
+	t.Helper()
+
+	rows, err := resource.Installed(resource.Paths{File: configPath, Overlay: installer.core.Overlay})
+	require.NoError(t, err)
+
+	return len(rows)
 }
 
 func TestRepeatedIndexRowsAreCheckedForTheRequestedVersionButNotWhenEmpty(t *testing.T) {

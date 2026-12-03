@@ -1394,6 +1394,28 @@ describe('a link from the marketplace', () => {
       .toBeVisible();
   });
 
+  it('says when the link names an older release than the one installed, and asks nothing', async () => {
+    await openLink(`?install=${encodeURIComponent(PARTS)}&version=1.0.0`, {
+      'GET /api/v1/modules/index': json(200, {
+        items: [
+          partsOffer({
+            version: '2.0.0',
+            installed: true,
+            installed_version: '2.0.0',
+          }),
+        ],
+        marketplace: marketplace(),
+      }),
+    });
+
+    await expect
+      .element(
+        page.getByText(/asks for release 1.0.0 of Parts, which is older/u),
+      )
+      .toBeVisible();
+    expect(page.getByRole('alertdialog').elements()).toHaveLength(0);
+  });
+
   it('says when this server offers no such module', async () => {
     const go = await openLink('?install=github.com%2Fnobody%2Fnothing');
 

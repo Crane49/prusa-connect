@@ -141,6 +141,7 @@ export type ErrorCode =
   | "core.resource/MODULE_DEPENDENCY_CONFLICT"
   | "core.resource/MODULE_DEPENDENCY_MISSING"
   | "core.resource/MODULE_DEPENDENCY_NOT_OFFERED"
+  | "core.resource/MODULE_DOWNGRADE_REFUSED"
   | "core.resource/MODULE_DOWNLOAD_FAILED"
   | "core.resource/MODULE_FILES_HELD"
   | "core.resource/MODULE_FILE_TYPE_CONFLICT"
@@ -348,6 +349,7 @@ export const errorCodes: Readonly<Record<ErrorCode, ErrorCodeEntry>> = {
   "core.resource/MODULE_DEPENDENCY_CONFLICT": { status: 409, retryable: false, params: ["resource", "requires"], summary: "No release of a module is in the range of every module that needs it", action: "requires names who needs what. Update the module whose range is out of date, or install a release of the new module that fits the modules already installed." },
   "core.resource/MODULE_DEPENDENCY_MISSING": { status: 409, retryable: false, params: ["resource", "requires"], summary: "The module needs another module that is not installed, is switched off, or has a release out of range", action: "requires names each module it needs, the range, and what this server has. Install, switch on or update that module, then try again." },
   "core.resource/MODULE_DEPENDENCY_NOT_OFFERED": { status: 409, retryable: false, params: ["resource", "requires"], summary: "A module the install needs is in no index this server reads", action: "requires names each missing module and its range. Install it from a release file first, add it to the index in the modules directory or to core.modules_local, or switch the marketplace on." },
+  "core.resource/MODULE_DOWNGRADE_REFUSED": { status: 409, retryable: false, params: ["name", "version"], summary: "The release is older than the one installed", action: "Install a release that is not older than the installed one, or send allow_downgrade to replace the module with the older release." },
   "core.resource/MODULE_DOWNLOAD_FAILED": { status: 502, retryable: true, params: ["source"], summary: "This server could not download the release", action: "Try again in a moment. If it keeps failing, the release's address is not one this server downloads from: it answered with an error, or it leads to this machine or the local network. The operator can list the release in index.json in the modules directory by a path on this server, or run prusa-connect module add -from with that path." },
   "core.resource/MODULE_FILES_HELD": { status: 409, retryable: true, params: ["path"], summary: "The module's files could not be deleted, so it is still installed", action: "Send the same request again in a moment. If it keeps failing, something on this server is holding a file under the named path open. Close it, or delete the directory by hand, and the declaration goes with the next request." },
   "core.resource/MODULE_FILE_TYPE_CONFLICT": { status: 409, retryable: false, params: ["resource", "conflicts"], summary: "Another enabled module already reads or draws files of the same type", action: "conflicts names both modules, what each does with the files and the file types they share. Switch the other module off or remove it, or install a release of this one that names other file types." },

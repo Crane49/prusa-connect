@@ -110,7 +110,7 @@
   } from '../extensions/rows';
   import { OFFICIAL } from '../extensions/trust';
   import { SwitchedOffAlerts } from '../extensions/switched-off-alerts';
-  import { compareVersions } from '../semver';
+  import { compareVersions, isNewer } from '../semver';
   import { removableOf } from '../extensions/switch';
   import type { ExtensionFieldId } from '../extensions/types';
   import { APP_NAMESPACE } from '../i18n';
@@ -161,7 +161,8 @@
         kind: 'refused' | 'missing' | 'installed' | 'modulesOff' | 'community';
         module: string;
       }
-    | { kind: 'localOnly'; module: string; version: string; latest: string };
+    | { kind: 'localOnly'; module: string; version: string; latest: string }
+    | { kind: 'older'; module: string; version: string; installed: string };
   let linkNotice = $state<LinkNotice | undefined>(undefined);
 
   const all = $derived(
@@ -521,6 +522,18 @@
         version: wanted,
         latest: row.version,
       };
+    } else if (
+      row.installedVersion !== undefined &&
+      isNewer(row.installedVersion, wanted)
+    ) {
+      // The server refuses to replace a release with an older one unless the
+      // request allows it, and this page cannot make that request.
+      linkNotice = {
+        kind: 'older',
+        module,
+        version: wanted,
+        installed: row.installedVersion,
+      };
     } else if (installed) {
       linkNotice = { kind: 'installed', module };
     } else {
@@ -572,6 +585,12 @@
           name: titleOf(linkNotice.module),
           version: linkNotice.version,
           latest: linkNotice.latest,
+        });
+      case 'older':
+        return t('app.settings.extensions.link.older', {
+          name: titleOf(linkNotice.module),
+          version: linkNotice.version,
+          installed: linkNotice.installed,
         });
     }
   });

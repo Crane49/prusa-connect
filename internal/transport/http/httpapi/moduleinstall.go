@@ -487,7 +487,9 @@ func registerInstallModule(api huma.API, cfg Config) {
 			"wrote by hand that is the same as one of those is taken back too. Installs and " +
 			"removals of modules run one at a time.\n\n" +
 			"Installing over an installed module is the update: the running process is stopped " +
-			"before its files are replaced. With `approve`, an update keeps what the operator " +
+			"before its files are replaced. A release older than the installed one is refused with " +
+			"MODULE_DOWNGRADE_REFUSED unless the request carries `allow_downgrade`; the same release " +
+			"again is not a downgrade. With `approve`, an update keeps what the operator " +
 			"decided: a permission or an event they took away stays away, a records room they set is " +
 			"kept unless `records_mib` names another, and `added` lists what the release asks for " +
 			"that the one before did not.\n\n" +

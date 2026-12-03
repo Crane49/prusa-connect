@@ -75,6 +75,18 @@ var (
 			paramNameName, paramNameVersion,
 		))
 
+	// 409, because the release is older than the one installed and the
+	// request did not say it wants that.
+	moduleDowngrade = fault.Register(
+		fault.DomainResource(), "MODULE_DOWNGRADE_REFUSED", http.StatusConflict, fault.Document(
+			"The release is older than the one installed",
+			"Install a release that is not older than the installed one, or send allow_downgrade "+
+				"to replace the module with the older release.",
+			fault.RetryNever,
+			fault.ShowDetail,
+			paramNameName, paramNameVersion,
+		))
+
 	// 409, because the request is sound and this server was told not to act on
 	// it: a person switched the marketplace off, and switching it on again is
 	// what makes the same request work.
@@ -354,6 +366,16 @@ func ModuleSourceAmbiguous(module, version string) *fault.Fault {
 
 // CodeModuleSourceAmbiguous names an install refused for that.
 func CodeModuleSourceAmbiguous() fault.Code { return moduleSourceAmbiguous.Code() }
+
+// ModuleDowngrade reports an install of a release older than the installed one.
+func ModuleDowngrade(module, version, installed string) *fault.Fault {
+	return moduleDowngrade.New(version+" of "+module+" is older than the installed "+installed).With(
+		fault.StringParam(paramNameName, module),
+		fault.StringParam(paramNameVersion, version))
+}
+
+// CodeModuleDowngrade names an install refused because it would downgrade.
+func CodeModuleDowngrade() fault.Code { return moduleDowngrade.Code() }
 
 // MarketplaceUnreachable reports a marketplace that did not answer when an
 // install needed its catalogue.

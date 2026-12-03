@@ -1574,6 +1574,18 @@
       ]
     },
     {
+      "code": "core.resource/MODULE_DOWNGRADE_REFUSED",
+      "status": 409,
+      "summary": "The release is older than the one installed",
+      "action": "Install a release that is not older than the installed one, or send allow_downgrade to replace the module with the older release.",
+      "retryable": false,
+      "redacted": false,
+      "params": [
+        "name",
+        "version"
+      ]
+    },
+    {
       "code": "core.resource/MODULE_DOWNLOAD_FAILED",
       "status": 502,
       "summary": "This server could not download the release",

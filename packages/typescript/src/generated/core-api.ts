@@ -1843,7 +1843,7 @@ export interface paths {
          *
          *     A reinstall takes back each grant the old declaration justified and the new manifest no longer asks for, and it is refused before anything is written when the caller could not take one back. The graph does not record who wrote a grant, so a grant an administrator wrote by hand that is the same as one of those is taken back too. Installs and removals of modules run one at a time.
          *
-         *     Installing over an installed module is the update: the running process is stopped before its files are replaced. With `approve`, an update keeps what the operator decided: a permission or an event they took away stays away, a records room they set is kept unless `records_mib` names another, and `added` lists what the release asks for that the one before did not.
+         *     Installing over an installed module is the update: the running process is stopped before its files are replaced. A release older than the installed one is refused with MODULE_DOWNGRADE_REFUSED unless the request carries `allow_downgrade`; the same release again is not a downgrade. With `approve`, an update keeps what the operator decided: a permission or an event they took away stays away, a records room they set is kept unless `records_mib` names another, and `added` lists what the release asks for that the one before did not.
          *
          *     An update is kept only when the new release starts. The release it replaces is kept aside until then, and the answer waits up to a minute, because a module may migrate a database of its own before it reports ready. A new release that fails to start, such as one whose migration failed or one older than its database allows, is taken back: the old files, declaration and grants return, the old release runs again, and the answer is MODULE_UPDATE_ROLLED_BACK with the cause in reason. A migration that fails is undone whole, so the database is as it was. `schema_version` and `migrations` say what a start that succeeded did to the module's own database.
          *
@@ -6435,6 +6435,8 @@ export interface components {
             items: components["schemas"]["ModuleReason"][] | null;
         };
         ModuleRelease: {
+            /** @description Whether to replace an installed module with an older release. Without it an install of a release older than the installed one is refused with MODULE_DOWNGRADE_REFUSED. */
+            allow_downgrade?: boolean;
             /** @description Whether to write the permissions and the events the manifest asks for and switch the instance on. Without it the module is installed, switched off, and the answer says what it asked for. */
             approve?: boolean;
             /** @description With approve, also grant the ports the manifest lists under needs.listen. A port is reachable from the network, so it is approved apart from the other requests. Without it the module is installed without its ports, and requests lists each one. */
