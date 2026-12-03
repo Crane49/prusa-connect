@@ -150,6 +150,7 @@ func TestASwitchedOffPrinterIsListedUnderOffline(t *testing.T) {
 	plane := planeOn(t, graph)
 
 	ids := make([]string, 0, 2)
+	sessions := make([]*speakingSession, 0, 2)
 
 	for _, serial := range []string{"SIM-OFF-ON", "SIM-OFF-GONE"} {
 		session := arriveSpeaking(t, plane, serial)
@@ -158,6 +159,7 @@ func TestASwitchedOffPrinterIsListedUnderOffline(t *testing.T) {
 			tuple(t, authz.TypeDevice, id, authz.RelManager, manager)))
 		session.report(t, plane, "/state", `"FINISHED"`)
 		ids = append(ids, id)
+		sessions = append(sessions, session)
 	}
 
 	on, gone := ids[0], ids[1]
@@ -196,6 +198,11 @@ func TestASwitchedOffPrinterIsListedUnderOffline(t *testing.T) {
 	offlineCount, listed := countOf(states, "OFFLINE")
 	require.True(t, listed, "the state filter offers no offline value")
 	require.Equal(t, 1, offlineCount)
+
+	// Both printers have reported FINISHED, which the old sort also ordered by
+	// id, and ids are random. The connected one reports IDLE so that only the
+	// state of the switched-off one, read as OFFLINE, decides the order.
+	sessions[0].report(t, plane, "/state", `"IDLE"`)
 
 	sorted, err := plane.List(t.Context(), manager, httpapi.DeviceQuery{Sort: sortByState})
 	require.NoError(t, err)
