@@ -2110,6 +2110,26 @@ Only request headers are granted this way. The headers of the module's answer
 are held to the same list for every module. The rules are
 [ADR-20261118-nnm](../../../decisions/20261118-nnm-a-module-asks-the-operator-for-the-request-headers-it-reads.md).
 
+### What a route may return
+
+A module's answers and the files of its bundle are data for the app and for
+other programs. They are not pages a person opens in a browser. The server
+sends `X-Content-Type-Options: nosniff` and
+`Content-Security-Policy: default-src 'none'; sandbox` with every one, scripts
+included. A browser that renders an answer of type `text/html`,
+`image/svg+xml` or `application/xml` then shows a document that runs no script.
+A module's own `Content-Security-Policy` and `X-Content-Type-Options` are
+replaced, not merged.
+
+A worker started from a module's script runs under the same policy and cannot
+fetch. A page of the app that loads a module's script with `import` or a
+script element runs it under the page's own policy. Return JSON, text, images,
+files or scripts. To show a page, draw it in the module's bundle, which the
+app loads as a script.
+
+The rules are
+[ADR-20261202-776](../../../decisions/20261202-776-a-module-answer-is-an-inert-document.md).
+
 ## Watch it fail
 
 A guide that only shows success proves little. Change one digit of the recorded checksum and restart:
