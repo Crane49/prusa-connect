@@ -59,9 +59,10 @@ library, the application and a module's own tree, plus
    absence is never a fault. A module may name a key the core already names,
    and the module's own wins.
 8. The language comes from the person, then the browser, then the server,
-   then English. First comes the language the person chose, or the one
-   PrusaSlicer or another app that shows the page sent, when it has a
-   catalogue. This browser's session storage holds it. Then come
+   then English. First comes the language the person chose under Settings,
+   Appearance. This browser's local storage holds it, and Automatic forgets
+   it. A language PrusaSlicer or another app that shows the page names wins on
+   that page when it has a catalogue, and it is not kept. Then come
    `navigator.languages`, then `core.frontend.default_language`, which
    `GET /api/v1/ui` answers with no credential, and then English. It is set
    before the first screen draws, so nothing flashes in one language and is
