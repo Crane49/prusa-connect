@@ -402,6 +402,16 @@ A module may not be given that role.
 - **parameters** `object`, `relation`, `name`, `subject`
 - **what to do** Give the module operator on each printer it should act on. Manager or owner on a printer, manager on a resource kind and a dangerous verb are not written for a module.
 
+### `core.auth/MODULE_SERVICE_WORKER_REFUSED` {#core-auth-module-service-worker-refused}
+
+A module's address does not serve a service worker.
+
+- **status** `403`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `path`
+- **what to do** Register no service worker from a module's address. Draw the module's page in its bundle, which the app loads as a script.
+
 ### `core.auth/PAGE_SESSION_LIMITED` {#core-auth-page-session-limited}
 
 This app opened too many page sessions from this address.

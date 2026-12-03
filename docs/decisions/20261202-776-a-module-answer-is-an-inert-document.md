@@ -1,6 +1,6 @@
 ---
 title: "ADR-20261202-776: a module answer is an inert document"
-description: "The core sends nosniff and a policy that runs no script with every module answer, scripts included."
+description: "The core sends nosniff and a policy that runs no script with every module answer, scripts included, and refuses a request for a service worker script at a module address."
 date: 2026-12-02
 status: proposed
 supersedes: []
@@ -42,6 +42,11 @@ fetches nothing.
    operator's root mount.
 5. The page the core writes at a module address for a browser with no
    credential keeps its own policy, which loads nothing and runs no script.
+6. `Service-Worker-Allowed` stays out of every module answer, because the
+   response-header allowlist of ADR-20261118-nnm rule 6 does not pass it.
+7. A request to a module address that carries the `Service-Worker` request
+   header is answered 403 `MODULE_SERVICE_WORKER_REFUSED` before the module
+   runs. A browser sends the header when it fetches a service worker script.
 
 ## enforcement
 
@@ -53,6 +58,8 @@ fetches nothing.
 | 3 | `TestANotModifiedAnswerCarriesThePolicy` in `internal/transport/http/httpapi` |
 | 2 | `TestAnInformationalStatusLeavesTheHeaderOpenForTheFinalAnswer` in `internal/transport/http/httpapi` |
 | 1, 2 | `TestTheWrapperKeepsWhatAStagedRouteAndAFlushNeed` in `internal/transport/http/httpapi` |
+| 4, 7 | `TestAModuleAddressServesNoServiceWorker` in `internal/transport/http/httpapi` |
+| 6 | `TestAModuleCannotSetTheCoresHeaders` in `sdk/routesapi` |
 | 1, 2, 4 | `TestAModuleRouteIsMountedUnderItsNamespaceAndAuthorized` in `internal/app` |
 | 1, 2, 4 | `TestAModuleMountedAtARootPrefixIsReachedThereOnTheRealSurface` in `internal/app` |
 
@@ -62,7 +69,11 @@ module script reaches no other origin. A worker started from a module script
 fetches nothing. A document a browser cached without the policy takes it from
 the next 304. The app still loads a module's `ui.entry` and its chunks while script
 answers carry `default-src 'none'; sandbox`, because a script's own answer policy does
-not govern the page that imports it.
+not govern the page that imports it. The browser sends the `Service-Worker` header only with the
+script a worker is registered with, and not with a script the worker loads
+through `importScripts`. A worker registered from a module address before this
+version stays registered, because its update fetch gets the 403 and the
+browser keeps the worker it has.
 
 ## rejected
 
@@ -70,3 +81,4 @@ not govern the page that imports it.
 |---|---|
 | the policy left off a script | a frame opened on a script answer is a same-origin document that can fetch any origin, with nosniff or without |
 | the policy only on types known to render as a document | a type missing from the list, or a second Content-Type value, would be served without it |
+| refusing `Service-Worker-Allowed` only | a script could still register a worker at its own scope, and the worker outlives the module |

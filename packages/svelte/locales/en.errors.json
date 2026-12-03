@@ -73,6 +73,8 @@
   "error.core.auth/MISSING_EPOCH.action": "Nothing the caller can do. Quote the trace id when reporting it.",
   "error.core.auth/MODULE_GRANT_TOO_WIDE": "A module may not be given that role",
   "error.core.auth/MODULE_GRANT_TOO_WIDE.action": "Give the module operator on each printer it should act on. Manager or owner on a printer, manager on a resource kind and a dangerous verb are not written for a module.",
+  "error.core.auth/MODULE_SERVICE_WORKER_REFUSED": "A module's address does not serve a service worker",
+  "error.core.auth/MODULE_SERVICE_WORKER_REFUSED.action": "Register no service worker from a module's address. Draw the module's page in its bundle, which the app loads as a script.",
   "error.core.auth/PAGE_SESSION_LIMITED": "This app opened too many page sessions from this address",
   "error.core.auth/PAGE_SESSION_LIMITED.action": "Wait ten minutes, then open the page again.",
   "error.core.auth/PAGE_SESSION_REFUSED": "Only an app pairing credential opens a page session",

@@ -11,6 +11,7 @@ import (
 
 	"github.com/prusa3d/prusa-connect/internal/authz"
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
+	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
 )
 
 // answering is a module route that writes the given headers and a body.
@@ -207,6 +208,41 @@ func fetch(t *testing.T, address string) *http.Response {
 	require.NoError(t, err)
 
 	return response
+}
+
+// TestAModuleAddressServesNoServiceWorker holds the core to refusing the
+// request a browser sends for a service worker script, before the module runs.
+func TestAModuleAddressServesNoServiceWorker(t *testing.T) {
+	t.Parallel()
+
+	for _, mount := range []string{"", rootMount} {
+		reached := false
+		handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reached = true
+			w.Header().Set("Content-Type", "text/javascript")
+			_, _ = w.Write([]byte("self.onfetch = () => {}"))
+		})
+		server := farmAnswering(t, mount, handler)
+
+		target := ModuleMount(moduleNamespace) + "/worker.js"
+		if mount != "" {
+			target = mount + "/worker.js"
+		}
+
+		request := httptest.NewRequest(http.MethodGet, target, nil)
+		request.Header.Set("Service-Worker", "script")
+		refused := httptest.NewRecorder()
+		server.Handler().ServeHTTP(refused, request)
+
+		body := requireProblem(t, refused, http.StatusForbidden)
+		require.Equal(t, httpfault.CodeModuleServiceWorkerRefused(), body.Code, mount)
+		require.False(t, reached, "the module ran for a service worker request")
+
+		plain := ask(t, server, http.MethodGet, target, "")
+		require.Equal(t, http.StatusOK, plain.Code, mount)
+		require.Equal(t, "self.onfetch = () => {}", plain.Body.String())
+		require.Equal(t, []string{"nosniff"}, plain.Result().Header.Values("X-Content-Type-Options"))
+	}
 }
 
 // TestAnInformationalStatusLeavesTheHeaderOpenForTheFinalAnswer pins the 1xx

@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"net/http"
+
+	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
 )
 
 // inertModuleAnswers makes every answer of a module a thing a browser cannot
@@ -16,8 +18,20 @@ import (
 // window can fetch from any origin. A script a page of the app loads with
 // `import` or a script element runs under the policy of that page, and the
 // policy of the script's own response does not apply to it.
+//
+// A browser that fetches a service worker script sends the Service-Worker
+// request header. The request is refused before the module runs, so no module
+// address becomes the script of a worker that controls the app.
+// Service-Worker-Allowed, which widens a worker's scope, stays out of every
+// answer because the response-header allowlist drops it.
 func inertModuleAnswers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Service-Worker") != "" {
+			writeProblem(w, r, httpfault.ModuleServiceWorkerRefused(r.URL.Path))
+
+			return
+		}
+
 		next.ServeHTTP(&inertWriter{ResponseWriter: w}, r)
 	})
 }

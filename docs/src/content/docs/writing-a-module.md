@@ -2121,6 +2121,12 @@ included. A browser that renders an answer of type `text/html`,
 A module's own `Content-Security-Policy` and `X-Content-Type-Options` are
 replaced, not merged.
 
+The server answers 403 `MODULE_SERVICE_WORKER_REFUSED` to a request that
+carries the `Service-Worker` header, which a browser sends to fetch a service
+worker script, and the module does not run. `Service-Worker-Allowed` stays out
+of every answer, because the response-header allowlist drops it. A module
+registers no service worker.
+
 A worker started from a module's script runs under the same policy and cannot
 fetch. A page of the app that loads a module's script with `import` or a
 script element runs it under the page's own policy. Return JSON, text, images,

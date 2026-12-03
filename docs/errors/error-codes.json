@@ -457,6 +457,17 @@
       ]
     },
     {
+      "code": "core.auth/MODULE_SERVICE_WORKER_REFUSED",
+      "status": 403,
+      "summary": "A module's address does not serve a service worker",
+      "action": "Register no service worker from a module's address. Draw the module's page in its bundle, which the app loads as a script.",
+      "retryable": false,
+      "redacted": false,
+      "params": [
+        "path"
+      ]
+    },
+    {
       "code": "core.auth/PAGE_SESSION_LIMITED",
       "status": 429,
       "summary": "This app opened too many page sessions from this address",
