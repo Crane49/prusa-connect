@@ -1,12 +1,11 @@
 import { ApiError, NetworkError } from '@prusa/connect';
 import { theme } from '@prusa/connect-ui';
-import { locale } from '@prusa/connect-ui/i18n';
 import { slicer } from '@prusa/connect-ui/slicer';
 import { mount } from 'svelte';
 
 import App from './app.svelte';
 import { hostOf } from './lib/host';
-import { startLocale } from './lib/i18n';
+import { chooseLocale, startLocale } from './lib/i18n';
 import { log } from './lib/log';
 import { client } from './lib/client';
 import { startSlicerBridge } from './lib/slicer/bridge';
@@ -36,7 +35,9 @@ startSlicerBridge({
     window.location.reload();
   },
   onLook: ({ language, dark }) => {
-    if (language !== undefined) locale.set(language);
+    // The slicer's language is a choice, so the server's default never
+    // replaces it.
+    if (language !== undefined) chooseLocale(language);
     if (dark !== undefined) theme.follow(dark ? 'dark' : 'light');
   },
 });

@@ -58,10 +58,14 @@ library, the application and a module's own tree, plus
    `host.t`. A module that ships none shows the English its code carries, and
    absence is never a fault. A module may name a key the core already names,
    and the module's own wins.
-8. The language comes from the person, then the browser, then English. The
-   setting the person chose, held in this browser's session storage; then
-   `navigator.languages`; then English. It is set once before the first screen
-   draws, so nothing flashes in one language and is redrawn in another.
+8. The language comes from the person, then the browser, then the server,
+   then English. First comes the language the person chose, or the one
+   PrusaSlicer or another app that shows the page sent, when it has a
+   catalogue. This browser's session storage holds it. Then come
+   `navigator.languages`, then `core.frontend.default_language`, which
+   `GET /api/v1/ui` answers with no credential, and then English. It is set
+   before the first screen draws, so nothing flashes in one language and is
+   redrawn in another.
 9. English is generated into the code, and the gate keeps it honest.
    `packages/svelte/locales/*.json` are the files a translator edits.
    `pnpm build` runs `scripts/emit-catalogues.mjs`. It writes
