@@ -137,8 +137,8 @@ core:
 A few keys need more than a sentence.
 
 `core.api.stream_timeout` is the ceiling over a response that is a stream or a
-file: the event stream, the camera stream, the printer transfers, the storage
-content routes and staging a core release. Every other route gets
+file. It covers the event stream, the camera stream, the printer transfers, the
+storage content routes and staging a core release. Every other route gets
 `core.api.request_timeout` instead, and over that budget the server stops
 waiting for its own handler and answers 504. The stream budget may not be
 shorter than the request budget, and a file saying otherwise is refused.
