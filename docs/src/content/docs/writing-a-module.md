@@ -3366,6 +3366,19 @@ export default defineModule((host) => {
 
 `host.store` keeps its records on the server for each person.
 
+What your module holds is for one person. When that person signs out, the
+session expires, or another person signs in, the app loads a new page. Your
+module's code, its variables and anything it changed in the page are gone, and
+the next person's page runs your setup again. The app also removes everything
+in `localStorage` and `sessionStorage` that it does not keep for itself, so a
+key your module wrote there is not there for the next person. The app also
+clears this storage when somebody signs in on a browser that another person
+used last. The new page clears again, so a key written while the page unloads
+is removed too. Do not remove the app's own keys. The same goes for IndexedDB
+databases and Cache API caches, and a service worker your module registers is
+removed. Cookies are not removed, so do not keep a person's data in cookies.
+Keep a module's records in `host.store`, not in raw `localStorage`.
+
 The manifest's `entry` names the built file, relative to the bundle root. With
 the defaults above, and `dist/` as the directory the `asset` declaration
 points at, the manifest reads:
