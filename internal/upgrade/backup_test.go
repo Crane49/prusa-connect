@@ -85,8 +85,8 @@ func TestBackupSnapshotsVerifiesAndRestoresSQLiteAndFiles(t *testing.T) {
 	}
 }
 
-// A backup made by hand has no target version, so its name carries only the
-// version that made it. A backup taken before an update also names the target.
+// A backup with no update target is named after the version that made it
+// alone. One with a target also names it.
 func TestBackupNameNamesTheTargetOnlyWhenThereIsOne(t *testing.T) {
 	t.Parallel()
 
@@ -95,8 +95,8 @@ func TestBackupNameNamesTheTargetOnlyWhenThereIsOne(t *testing.T) {
 		to   string
 		want string
 	}{
-		{name: "manual", to: "", want: "20261123T104715Z-0.1.0-beta.1"},
-		{name: "before an update", to: "0.2.0", want: "20261123T104715Z-0.1.0-beta.1-to-0.2.0"},
+		{name: "no target", to: "", want: "20261123T104715Z-0.1.0-beta.1"},
+		{name: "with a target", to: "0.2.0", want: "20261123T104715Z-0.1.0-beta.1-to-0.2.0"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

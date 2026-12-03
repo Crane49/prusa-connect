@@ -61,8 +61,8 @@ func TestBackupCLIListsAndRestoresAHostDatabase(t *testing.T) {
 	}
 }
 
-// A backup made by hand has no target version, so the list shows only the
-// version that made it. A backup taken before an update shows both.
+// A backup with no update target lists only the version that made it. One
+// made with -upgrade-to lists both.
 func TestBackupCLIListShowsTheTargetOnlyWhenThereIsOne(t *testing.T) {
 	t.Parallel()
 
