@@ -121,7 +121,9 @@ Firmware enforces:
 
 - TLS 1.2 only
 - certificate verification required
-- cipher suite `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256`
+- one cipher suite: `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` in older firmware,
+  `TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256` in newer. Newer firmware is
+  built without AES-GCM, so the server has to accept both
 
 It supports two CA modes:
 

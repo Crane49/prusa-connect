@@ -333,7 +333,7 @@ silently left an allowlist unset is a permission the operator thinks they set.
 
 Two things are warned about rather than refused. A printer certificate carrying
 an IP address with no matching DNS name is only wrong for the printers
-configured by that address (`internal/connector/xbuddy/listener.go:338`). A
+configured by that address (`internal/connector/xbuddy/listener.go:414`). A
 `core.principal` that holds no grant is a graph written for somebody else, and
 saying so at startup is the difference between a server that looks broken and
 one that says which key to put back (`internal/app/app.go:412`).
