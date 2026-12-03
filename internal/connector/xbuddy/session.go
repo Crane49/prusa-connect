@@ -73,7 +73,8 @@ const maxFrameBytes = 1 << 20
 // outstanding longer than the silence this dialect already calls a dead printer
 // is not going to be answered. The caller is answered when the firmware accepts
 // a verb, and the same length then bounds how long the queue is held while an
-// accepted G-code command runs. See Session.awaitRunning.
+// accepted G-code command runs. See Session.awaitRunning. A verb marked
+// answersLate waits for the start deadline instead: see latestart.go.
 const defaultCommandDeadline = readDeadline
 
 // Session is one printer, which is not the same thing as one websocket.
@@ -113,6 +114,9 @@ type Session struct {
 	// in the queue is not counted: a printer that is away is waited for,
 	// and the caller's context is what ends that wait.
 	commandDeadline time.Duration
+	// startDeadline is commandDeadline for a verb marked answersLate. It is
+	// never shorter than commandDeadline.
+	startDeadline time.Duration
 
 	// inbox takes patches from whichever reader goroutine is live, and patches
 	// is what the host ranges over. patchPump is the only writer to patches, so
@@ -352,6 +356,7 @@ type settings struct {
 	grace           time.Duration
 	live            Liveness
 	commandDeadline time.Duration
+	startDeadline   time.Duration
 	log             *slog.Logger
 	onClose         func()
 	onFirmware      func(firmware string) bool
@@ -380,6 +385,7 @@ func newSession(cfg settings) *Session {
 		chunkCeiling:    ceiling,
 		live:            cfg.live.orShipping(),
 		commandDeadline: deadline,
+		startDeadline:   startDeadlineOf(cfg.startDeadline, deadline),
 		log:             cfg.log,
 		onClose:         cfg.onClose,
 		onFirmware:      cfg.onFirmware,
@@ -708,6 +714,8 @@ func (s *Session) deliver(pending *call) {
 
 		s.track(pending)
 
+		s.openQuiet(pending, current)
+
 		if err := current.write(frame); err != nil {
 			// It never reached the printer, so the next connection gets it.
 			s.forget(pending.id)
@@ -721,6 +729,7 @@ func (s *Session) deliver(pending *call) {
 		}
 
 		s.awaitAnswer(pending, current)
+		s.closeQuiet(pending, current)
 		s.awaitRunning(pending.id, current)
 
 		return
@@ -780,14 +789,16 @@ func (s *Session) awaitAnswer(pending *call, current *link) {
 	// answers pings and never answers the command keeps its connection healthy,
 	// so without this the pump holds that one command until whoever sent it
 	// gives up, and every command behind it waits with it.
-	overdue := time.NewTimer(s.commandDeadline)
+	overdue := time.NewTimer(s.deadlineFor(pending))
 	defer overdue.Stop()
 
 	// A G-code command whose caller gave up is still on the printer, so the
 	// pump waits for the printer's own answer: an ACCEPTED starts the hold that
-	// awaitRunning keeps.
+	// awaitRunning keeps. A verb marked answersLate is the same: the printer
+	// reads nothing else until it answers, and the connection is kept through
+	// the silence only while the pump waits.
 	ending := pending.settled
-	if pending.gcode {
+	if pending.gcode || wireTable[pending.verb].answersLate {
 		ending = pending.heard
 	}
 

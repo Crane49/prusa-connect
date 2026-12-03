@@ -69,6 +69,7 @@ The only dialect with machines in the field, so its wire is frozen rather than c
 - **`ping_timeout`** duration, optional, default `10s`. How long writing one ping may take before the connection is treated as stuck.
 - **`listener`** object, optional, default `no socket`. A socket of this dialect's own for printers to dial, with addr, tls and handshake_timeout under it. No block is the default, and printers then dial the server's own listener. The certificate must be ECDSA, because the firmware offers one cipher suite and that suite needs an ECDSA key.
 - **`command_deadline`** duration, optional, default `1m0s`. How long one command waits for the printer to answer it, counted from the moment its frame is written. A printer that reports telemetry and answers nothing keeps its connection healthy, so this is the only thing that ends that wait. A G-code command is answered when the printer accepts it, and the printer refuses every other command until it finishes, so this also bounds how long the next command is held while a G-code command runs.
+- **`start_print_deadline`** duration, optional, default `2m0s`. How long a print start waits for the printer to answer it. The firmware answers only once it has taken the start, and sends nothing until then, so the connection is not ended for that silence while the start waits. Raise it when a printer is logged answering a start late and close to this value. A value under command_deadline takes command_deadline.
 
 ## Storage backends
 

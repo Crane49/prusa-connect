@@ -126,6 +126,10 @@ core:
   #       # from the moment its frame is written. The printer answers when it
   #       # accepts the command, so this is not the length of the work.
   #       command_deadline: 60s
+  #       # How long a print start waits for the printer to answer it. The
+  #       # printer answers only once it has taken the start and sends nothing
+  #       # until then, so the connection is kept through that silence.
+  #       start_print_deadline: 2m0s
   #       # A socket of this dialect's own, which printers dial instead of the
   #       # API listener above. No block is the default, and then printers
   #       # dial that listener over plain HTTP.
