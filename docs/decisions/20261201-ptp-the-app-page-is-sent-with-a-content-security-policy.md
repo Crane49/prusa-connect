@@ -91,6 +91,13 @@ policy also does not stop a bundle from calling `eval`, which rule 4 allows.
     device listener and the metrics listener are other origins and are not
     covered. Rule 7 still holds, because the reference page has a policy of
     its own.
+11. The reference page at `/docs` allows a worker from a `blob:` address
+    only: `worker-src blob:`, for the core's page and for a module's page. Its
+    renderer builds the worker it starts from a blob. A page of this origin
+    can reach the reference page's window through a frame or a pop-up and
+    register a file of the server as a service worker there. That worker
+    would answer an address with a document that has no policy. With `blob:`
+    alone no file of this origin is a worker script on that page.
 
 ## enforcement
 
@@ -123,6 +130,7 @@ policy also does not stop a bundle from calling `eval`, which rule 4 allows.
 | 10 | `TestTheDefaultPolicyWaitsForTheFinalStatus` in `internal/transport/http/httpapi` |
 | 10 | `TestAnAnswerOf304IsFilledLikeAnyOther` in `internal/transport/http/httpapi` |
 | 10 | `TestAReportOnlyPolicyIsSentInItsOwnHeaderAlone` in `internal/transport/http/httpapi` |
+| 11 | `TestTheReferencePageStartsAWorkerFromABlobOnly` in `internal/transport/http/httpapi` |
 
 ## rejected
 
