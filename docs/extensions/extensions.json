@@ -135,7 +135,7 @@
           "key": "root",
           "type": "string",
           "required": true,
-          "summary": "The directory this instance owns. It is created when it does not exist."
+          "summary": "The directory this instance owns. It is created when it does not exist. It cannot be a directory the server keeps its own files in, one above it, or one inside it."
         },
         {
           "key": "allowed_extensions",
@@ -160,7 +160,7 @@
           "key": "path",
           "type": "string",
           "required": false,
-          "summary": "The directory this instance owns. It is created when it does not exist."
+          "summary": "The directory this instance owns. It is created when it does not exist. It cannot be a directory the server keeps its own files in, one above it, or one inside it."
         },
         {
           "key": "name",
@@ -192,7 +192,7 @@
           "key": "path",
           "type": "string",
           "required": false,
-          "summary": "The directory this instance owns. It is created when it does not exist."
+          "summary": "The directory this instance owns. It is created when it does not exist. It cannot be a directory the server keeps its own files in, one above it, or one inside it."
         },
         {
           "key": "name",

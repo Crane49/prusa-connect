@@ -69,6 +69,19 @@ server reads, and the request only chooses a module and a version in it.
    `from` still installs a module when `core.marketplace.enabled` is false no
    longer holds. With the marketplace off the endpoint installs only a release
    the local index or `core.modules_local` lists.
+9. A disk storage (`filesystem`, `local` and `temporary`) is refused when its
+   directory is a place this server owns, holds one, is inside one, or holds a
+   file this server owns. Owned directories are `core.modules`, `module-data`
+   beside it, each `core.modules_local` directory, each directory a row of
+   `index.json` names as `source`, and `upgrade`, `printer-thumbnails` and
+   `certs` in the server's own folders. Owned files are the configuration file,
+   `core.overlay` and the files beside it, `core.authz.database`,
+   `core.auth.accounts`, the API certificate and key, and the running binary.
+   The check runs on the configured path before anything is created. The
+   resource API answers `core.validation/REQUEST_INVALID` and writes nothing. A
+   row already in the file or the overlay is not built and stays `failed`. A
+   folder directly beside the overlay is allowed. A `source` row added after a
+   storage was built is checked when that storage is next built.
 
 ## enforcement
 
@@ -82,7 +95,7 @@ the `MODULE_SOURCE_AMBIGUOUS` cases, rule 5 through
 `TestInstallPassesAllowDowngradeToTheInstaller` in
 `internal/transport/http/httpapi/moduleinstall_test.go`. The end-to-end suites
 `make module-database-e2e` and `make upgrade-process-e2e` install over HTTP
-from an index file.
+from an index file. `internal/app/storageguard_test.go` holds rule 9.
 
 ## rejected
 

@@ -89,7 +89,7 @@ It is what makes the resource plane observable without an operator installing an
 
 #### Configuration
 
-- **`root`** string, required, default none. The directory this instance owns. It is created when it does not exist.
+- **`root`** string, required, default none. The directory this instance owns. It is created when it does not exist. It cannot be a directory the server keeps its own files in, one above it, or one inside it.
 - **`allowed_extensions`** list, optional, default none. What an upload into this storage may be called. Omit the key for the built-in list of print-file and image extensions; write an empty list to permit any extension.
 
 ### `core/local` {#core-local}
@@ -107,7 +107,7 @@ Every caller-supplied name is resolved through a directory handle on the store, 
 
 #### Configuration
 
-- **`path`** string, optional, default none. The directory this instance owns. It is created when it does not exist.
+- **`path`** string, optional, default none. The directory this instance owns. It is created when it does not exist. It cannot be a directory the server keeps its own files in, one above it, or one inside it.
 - **`name`** string, optional, default `Local disk`. The label a page shows for this store.
 - **`allowed_extensions`** list, optional, default none. What an upload into this storage may be called. Omit the key for the built-in list of print-file and image extensions; write an empty list to permit any extension.
 
@@ -126,7 +126,7 @@ Staging storage: a file lands here on its way to a printer and nothing outside t
 
 #### Configuration
 
-- **`path`** string, optional, default none. The directory this instance owns. It is created when it does not exist.
+- **`path`** string, optional, default none. The directory this instance owns. It is created when it does not exist. It cannot be a directory the server keeps its own files in, one above it, or one inside it.
 - **`name`** string, optional, default `Temporary`. The label a page shows for this store.
 - **`allowed_extensions`** list, optional, default none. What an upload into this storage may be called. Omit the key for the built-in list of print-file and image extensions; write an empty list to permit any extension.
 

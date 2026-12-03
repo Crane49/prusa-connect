@@ -233,10 +233,9 @@ func serve(
 		hub,
 		metrics,
 		moduleDataRoot(core),
-		!core.ModulesOn(),
-		core.SafeMode,
-		core.ModulesSwitchOff,
+		!core.ModulesOn(), core.SafeMode, core.ModulesSwitchOff,
 		opts.Reaper,
+		storageGuard{core: core, configPath: opts.ConfigPath, log: logger}.refuse,
 	)
 	if err != nil {
 		return err
@@ -279,12 +278,13 @@ func serveOver(
 	}
 
 	store, err := resource.New(resource.Config{
-		Paths:    resource.Paths{File: opts.ConfigPath, Overlay: core.Overlay},
-		Plane:    supervision.host,
-		Graph:    graph,
-		Org:      bootstrapOrg,
-		Declared: declaredSettings{types: supervision.types},
-		Logger:   logger,
+		Paths:     resource.Paths{File: opts.ConfigPath, Overlay: core.Overlay},
+		Plane:     supervision.host,
+		Graph:     graph,
+		Org:       bootstrapOrg,
+		Declared:  declaredSettings{types: supervision.types},
+		Logger:    logger,
+		Validator: storageGuard{core: core, configPath: opts.ConfigPath, log: logger, types: supervision.types},
 
 		ModulesOff: !core.ModulesOn(),
 		SafeMode:   core.SafeMode,
