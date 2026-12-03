@@ -4,6 +4,13 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.10.3 - 2026-12-03
+
+### Fixed
+
+- Each download of `local_cfg.tar` makes a new token, so the camera has 15 minutes from the download. Before, the file carried the token made when the camera was first paired. A token whose time had run out, or one kept from a camera removed under the same name, could not pair the camera. The only way out was a name never used before.
+- The extension's page marks a pairing whose camera was removed from its printer, and a person who may add cameras can forget it there. The core does not tell the module when it removes a camera, so the pairing stayed listed as assigned with no way to remove it.
+
 ## 0.10.2 - 2026-12-03
 
 ### Added

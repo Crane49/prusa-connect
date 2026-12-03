@@ -134,7 +134,7 @@
     else if (back === false) toast.warning(t('buddy3d.restartLost'));
   };
   const pair = async (): Promise<void> => {
-    if (offer && !(await store.setUp(camera))) return;
+    if (offer && (await store.setUp(camera)) === undefined) return;
     await openSettings('image');
   };
 
@@ -151,9 +151,13 @@
   // The camera reads everything from one local_cfg.tar on its SD card: where
   // to send, the certificate, the Wi-Fi and the token. The archive is made
   // here, so the Wi-Fi password never reaches the server. With no Wi-Fi or
-  // time server named, the camera keeps its own.
+  // time server named, the camera keeps its own. Each download pairs again
+  // under a new token, so the 15 minutes start now. The token shown may be
+  // one whose time ran out, or one kept from a camera removed under the
+  // same name.
   const saveLocalCfg = async (): Promise<void> => {
-    if (paired?.token === undefined) return;
+    const token = await store.setUp(camera);
+    if (token === undefined) return;
     const srvCfg = store.status?.srv_cfg ?? '';
     const archive = tar([
       {
@@ -166,8 +170,8 @@
       {
         name: 'sdcard_cfg.txt',
         text: setWifi
-          ? sdcardCfg(ssid.trim(), password, paired.token)
-          : sdcardCfg('', '', paired.token),
+          ? sdcardCfg(ssid.trim(), password, token)
+          : sdcardCfg('', '', token),
       },
     ]);
     saveFile('local_cfg.tar', archive, 'application/x-tar');
@@ -838,7 +842,8 @@ ${t('buddy3d.lastFrame', { when: lastFrame })}`}
                     size="sm"
                     disabled={(setWifi && ssid.trim() === '') ||
                       !store.status?.srv_cfg ||
-                      badTimeServer}
+                      badTimeServer ||
+                      store.busy}
                     onclick={() => void saveLocalCfg()}
                   >
                     {t('buddy3d.saveLocalCfg')}
