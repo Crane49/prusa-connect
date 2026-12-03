@@ -1484,7 +1484,7 @@
       "code": "core.resource/MARKETPLACE_DISABLED",
       "status": 409,
       "summary": "The marketplace is switched off on this server",
-      "action": "Switch the marketplace on again in the Extensions settings, or install the release from a path or an address in from. Modules already installed from it keep running.",
+      "action": "Switch the marketplace on again in the Extensions settings, or install the release from the local index. Modules already installed from it keep running.",
       "retryable": false,
       "redacted": false,
       "params": [
@@ -1495,7 +1495,7 @@
       "code": "core.resource/MARKETPLACE_UNREACHABLE",
       "status": 502,
       "summary": "The marketplace did not answer, so this server cannot say what it offers",
-      "action": "Try again in a moment. If it keeps failing, check that core.marketplace.url is right and that this server reaches it, or install the release from a path or an address in from.",
+      "action": "Try again in a moment. If it keeps failing, check that core.marketplace.url is right and that this server reaches it, or install the release from the local index.",
       "retryable": true,
       "redacted": false,
       "params": [
@@ -1577,7 +1577,7 @@
       "code": "core.resource/MODULE_DOWNLOAD_FAILED",
       "status": 502,
       "summary": "This server could not download the release",
-      "action": "Try again in a moment. If it keeps failing, the release's address is not one this server downloads from: it answered with an error, or it leads to this machine or the local network. Install the release from a path on this server instead.",
+      "action": "Try again in a moment. If it keeps failing, the release's address is not one this server downloads from: it answered with an error, or it leads to this machine or the local network. The operator can list the release in index.json in the modules directory by a path on this server, or run prusa-connect module add -from with that path.",
       "retryable": true,
       "redacted": false,
       "params": [
@@ -1666,6 +1666,18 @@
       "params": [
         "resource",
         "requires"
+      ]
+    },
+    {
+      "code": "core.resource/MODULE_SOURCE_AMBIGUOUS",
+      "status": 409,
+      "summary": "The local index lists this release more than once with different sources",
+      "action": "Edit index.json in the modules directory so the module and version appear once, or with the same source and sha256 each time.",
+      "retryable": false,
+      "redacted": false,
+      "params": [
+        "name",
+        "version"
       ]
     },
     {
@@ -1997,7 +2009,7 @@
     {
       "code": "core.validation/MODULE_DIGEST_MISMATCH",
       "status": 400,
-      "summary": "The downloaded release is not the one the request or the marketplace names",
+      "summary": "The downloaded release is not the one this server's catalogue lists",
       "action": "The bytes fetched from the release's address hash to another SHA-256 than the one stated, so this server refused them before unpacking anything. Ask the marketplace for the module again, or check that the address and the digest belong together.",
       "retryable": false,
       "redacted": false,
@@ -2010,8 +2022,8 @@
     {
       "code": "core.validation/MODULE_NOT_OFFERED",
       "status": 400,
-      "summary": "The marketplace offers no such release for this server",
-      "action": "Read the module index again and install a version a row offers, or name the release's address in from. The marketplace lists only releases built for this server's platform and accepting its version.",
+      "summary": "No catalogue this server reads offers such a release for this server",
+      "action": "Read the module index again and install a version a row offers. The index file, core.modules_local and the marketplace are the only sources. The marketplace lists only releases built for this server's platform and accepting its version.",
       "retryable": false,
       "redacted": false,
       "params": [
@@ -2029,6 +2041,18 @@
       "params": [
         "resource",
         "mount"
+      ]
+    },
+    {
+      "code": "core.validation/MODULE_SOURCE_NOT_LISTED",
+      "status": 400,
+      "summary": "The release's address or digest is not one this server's catalogue names",
+      "action": "An install takes the address and the digest of a release from the local index, core.modules_local or the marketplace, and a request that names another one is refused. Leave from and sha256 out, or copy them from the module's row in the index.",
+      "retryable": false,
+      "redacted": false,
+      "params": [
+        "name",
+        "version"
       ]
     },
     {

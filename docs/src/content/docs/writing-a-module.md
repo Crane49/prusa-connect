@@ -1265,6 +1265,19 @@ reads.
 offer, its digest and the permissions it asks for. An installed module carries
 `installed_version`, so a row whose `version` is newer is an update.
 
+`POST /api/v1/modules` installs only a release this server's own catalogue
+names: a row of `index.json`, an entry of `core.modules_local`, or the
+marketplace row for exactly that version. The request names the module and the
+version, and the server takes the release's address and digest from the row.
+`from` and `sha256` are optional in the body, and a value that differs from the
+row is refused with `MODULE_SOURCE_NOT_LISTED`. A row of `index.json` that names
+a release by URL carries its `sha256`. A row that names a local `.tar.gz` may
+carry one, and the archive is checked against it. A row that names a directory
+carries none. A row this server cannot install from is refused with
+`MODULE_NOT_OFFERED`, and an `index.json` that cannot be read fails the install
+as it fails the listing. `prusa-connect module add -from` is not affected by
+this rule.
+
 The server reads version 1 of the marketplace's API, at
 `/api/connect/v1/extensions`. That version only grows compatibly, and a
 breaking change gets a new path.
@@ -1283,7 +1296,8 @@ core:
 ```
 
 To read no marketplace, switch it off. The server then fetches nothing from
-it, and an install needs a release path or address in `from`:
+it, and an install takes only a release the local index or
+`core.modules_local` lists:
 
 ```yaml
 core:
