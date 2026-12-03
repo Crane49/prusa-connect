@@ -42,9 +42,11 @@ signature. Use either name.
 | `0.2` | the newest `0.2.x` release |
 | `0` | the newest `0.x.x` release |
 | `latest` | the newest release |
+| `beta` | the newest prerelease, such as `0.2.0-beta.1` or `0.2.0-rc.1` |
 
-A prerelease, such as `0.2.0-beta.1`, gets only its own tag. Name an exact version, so the server
-changes only when you change the version.
+A prerelease gets its own tag and moves `beta`, never `0.2`, `0` or `latest`. Those appear with the
+first stable release. A stable release leaves `beta` where it is, so `beta` can be older than
+`latest`. Name an exact version, so the server changes only when you change the version.
 
 Download the image with the version of the release you install:
 
