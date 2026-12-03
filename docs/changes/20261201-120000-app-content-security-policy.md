@@ -4,3 +4,4 @@
 ### Changed
 - The server refuses to start when `core.diagnostics.send_url` has a host with a character other than letters, digits, hyphens and dots, such as an IPv6 address in brackets or an underscore. Use a DNS name instead, in punycode when it is not ASCII.
 - A module's code in the web app can no longer start a Web Worker, a shared worker or a service worker, because the page's policy carries `worker-src 'none'`.
+- Every answer the server's handlers send without a Content-Security-Policy of their own now carries `default-src 'none'; sandbox`. An API answer, a web app file or a module file opened in a frame, a pop-up or a tab runs no script and loads nothing. A module's own HTML file no longer works as a framed page.

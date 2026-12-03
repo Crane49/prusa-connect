@@ -43,6 +43,11 @@ The policy is defence in depth. A module can still open another site in the
 window, and the address it opens can carry data. The policy lowers what a
 faulty or hostile module can do, and it is no promise.
 
+Every other answer that the server's handlers write, and that has no policy of
+its own, carries `default-src 'none'; sandbox`. A browser that opens one in a
+frame, a pop-up or a tab runs no script in it and loads nothing through it.
+This holds for both values of `core.frontend.content_security_policy`.
+
 To see what an installed module still loads from another origin, set
 `report-only`. The browser then loads the resource and writes the violation in
 its console. Switch back to `enforce` when the console is clean. The setting is

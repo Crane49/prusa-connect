@@ -145,7 +145,10 @@ func TestTheAppPolicyIsReadFromAnEntryDocumentStoredOnlyAsGzip(t *testing.T) {
 	require.Equal(t, appPolicy(plain), appPolicy(files))
 }
 
-func TestOnlyTheDocumentCarriesThePolicy(t *testing.T) {
+// TestEveryOtherFileOfTheAppIsSentInert is rule 10 of ADR-20261201-ptp for the
+// app's own files: a script, a stylesheet and a picture carry the inert policy,
+// so a browser that opens one as a document runs nothing in it.
+func TestEveryOtherFileOfTheAppIsSentInert(t *testing.T) {
 	t.Parallel()
 
 	handler := appPolicyFixture(t, AppOptions{})
@@ -153,7 +156,7 @@ func TestOnlyTheDocumentCarriesThePolicy(t *testing.T) {
 	for _, path := range []string{"/assets/index-abc123.js", "/assets/index-abc123.css", "/favicon.svg"} {
 		rec := call(t, handler, http.MethodGet, path, "")
 		require.Equal(t, http.StatusOK, rec.Code, path)
-		require.Empty(t, rec.Header().Get("Content-Security-Policy"), path)
+		require.Equal(t, inertPolicy, rec.Header().Get("Content-Security-Policy"), path)
 	}
 }
 

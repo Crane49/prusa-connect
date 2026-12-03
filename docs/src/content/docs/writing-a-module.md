@@ -2777,6 +2777,11 @@ another site still leaves the origin, and the address it opens can carry data.
 So the policy lowers what a faulty or hostile bundle can do, and it is no
 promise.
 
+A file of the module's bundle, or an answer of the module's route, that a
+browser opens as a document runs no script and loads nothing. The server sends
+it with `default-src 'none'; sandbox`. So a module cannot show its own HTML
+file in a frame or a pop-up. It renders its UI in the app's page.
+
 ### Framing a device's own page in a tab
 
 A device may serve a web UI of its own. The app's Content-Security-Policy
@@ -2818,9 +2823,10 @@ What the isolated page costs:
   uploading from this browser or waits there to be sent. So the browser asks
   the person first.
 - Isolation works only on HTTPS or on `localhost`.
-- A frame of the module's own HTML file is blocked, because the module's
-  files carry no embedder policy. A worker started from the module's URL is
-  refused on every page, because the app's policy carries `worker-src 'none'`.
+- A frame of the module's own HTML file runs no script and loads nothing,
+  because the server sends it with `default-src 'none'; sandbox`. A worker
+  started from the module's URL is refused on every page, because the app's
+  policy carries `worker-src 'none'`.
 
 What the device's page and the frame need, which the server cannot add:
 

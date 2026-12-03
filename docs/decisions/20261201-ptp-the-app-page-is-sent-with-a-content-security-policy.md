@@ -80,6 +80,17 @@ policy also does not stop a bundle from calling `eval`, which rule 4 allows.
    service worker can answer an address with a document that has no policy.
    A worker started from a module's URL is refused on every page, the isolated
    page of ADR-20261113-ctk included.
+10. Every answer a handler of the main listener writes that carries neither
+    `Content-Security-Policy` nor `Content-Security-Policy-Report-Only` is
+    sent with `default-src 'none'; sandbox`. A browser that opens such an
+    answer as a document, in a frame, a pop-up or a tab, runs no script in it
+    and loads nothing through it. An API answer, a problem document, a file of
+    the app other than the entry document and a file of a module's bundle are
+    such answers. The rule does not follow
+    `core.frontend.content_security_policy`: it is enforced in both modes. The
+    device listener and the metrics listener are other origins and are not
+    covered. Rule 7 still holds, because the reference page has a policy of
+    its own.
 
 ## enforcement
 
@@ -87,7 +98,6 @@ policy also does not stop a bundle from calling `eval`, which rule 4 allows.
 |---|---|
 | 1, 2 | `TestTheAppDocumentIsSentWithAContentSecurityPolicy` in `internal/transport/http/httpapi` |
 | 1 | `TestTheAppPolicyHoldsOnEveryFormOfTheDocument` in `internal/transport/http/httpapi` |
-| 1 | `TestOnlyTheDocumentCarriesThePolicy` in `internal/transport/http/httpapi` |
 | 1 | `TestThePolicyIsSentWithAGzipAnswerToo` in `internal/transport/http/httpapi` |
 | 1, 8 | `TestAChangeOfPolicyIsNotAnsweredWithA304` in `internal/transport/http/httpapi` |
 | 1, 8 | `TestTheEntityTagMovesWithThePolicy` in `internal/transport/http/httpapi` |
@@ -105,6 +115,14 @@ policy also does not stop a bundle from calling `eval`, which rule 4 allows.
 | 8 | `TestTheAppPolicySwitchReachesTheMount` in `internal/app` |
 | 8 | `TestTheAppPolicyIsEnforcedUnlessTheOperatorAsksToOnlyReportIt` in `internal/app/config` |
 | 9 | `TestTheAppDocumentIsSentWithAContentSecurityPolicy` in `internal/transport/http/httpapi` |
+| 10 | `TestAnAnswerWithNoPolicyOfItsOwnIsSentInert` in `internal/transport/http/httpapi` |
+| 10 | `TestAPreflightAndARefusedMethodAreSentInertToo` in `internal/transport/http/httpapi` |
+| 10 | `TestEveryOtherFileOfTheAppIsSentInert` in `internal/transport/http/httpapi` |
+| 10 | `TestAPolicyOfItsOwnIsKept` in `internal/transport/http/httpapi` |
+| 10 | `TestTheDefaultPolicyWriterForwardsHijackFlushAndUnwrap` in `internal/transport/http/httpapi` |
+| 10 | `TestTheDefaultPolicyWaitsForTheFinalStatus` in `internal/transport/http/httpapi` |
+| 10 | `TestAnAnswerOf304IsFilledLikeAnyOther` in `internal/transport/http/httpapi` |
+| 10 | `TestAReportOnlyPolicyIsSentInItsOwnHeaderAlone` in `internal/transport/http/httpapi` |
 
 ## rejected
 
@@ -114,6 +132,8 @@ policy also does not stop a bundle from calling `eval`, which rule 4 allows.
 | `'unsafe-inline'` in `script-src` for the import map | it allows every inline script. A hash allows the one |
 | a nonce for the import map | the document is one stored file for every viewer, so a nonce needs a rewrite and a new entity tag for each answer |
 | `frame-src 'self' http: https:` | a bundle could then send data to any origin through the address of a frame |
+| `frame-src 'none'` on the page in place of rule 10 | a pop-up of a same-origin answer still gets no policy, and a module's frame of `/docs` (rule 7) stops working |
+| `frame-ancestors 'none'` in the fallback of rule 10 | `default-src 'none'` already stops what a framing page does through the frame, so it adds a second string for no gain |
 | a second policy on script answers that lets a module's worker reach this origin | no code of the app or of a shipped extension starts a worker, and a service worker would still need its own refusal |
 
 ## open items
@@ -125,3 +145,5 @@ policy also does not stop a bundle from calling `eval`, which rule 4 allows.
   Assistant panel relies on.
 - The origins for `frame-src`, derived from the device records, as rule 6
   says.
+- An answer the HTTP library writes itself, for a request it cannot parse,
+  carries no policy.
