@@ -851,7 +851,7 @@ ${t('buddy3d.lastFrame', { when: lastFrame })}`}
                     {t('buddy3d.saveLocalCfg')}
                   </Button>
                   {#if blocked}<p class="text-destructive" data-part="blocked">
-                      {'said' in blocked ? blocked.said : t(blocked.key)}
+                      {t(blocked.key)}. {t('buddy3d.check.incomplete')}
                     </p>{/if}
                 </div>
                 <p class="text-muted-foreground">
