@@ -193,7 +193,7 @@ pcl-beta-test-core Up 40 seconds (healthy)
 $ curl -s http://127.0.0.1:18097/api/v1/health
 {"status":"ok","version":"0.1.0"}
 $ docker logs pcl-beta-test-core 2>&1 | head -1
-time=2026-09-29T13:52:12.828Z level=INFO msg=starting version=0.1.0 config=config/config.yaml overlay=config/config.d/resources.json
+time=2026-09-29T13:52:12.828Z level=INFO msg=starting version=0.1.0 config=/config/config.yaml overlay=config/config.d/resources.json
 ```
 
 The server writes its database and your print files into named volumes, which stay when you run
@@ -301,6 +301,11 @@ Nearby needs host networking. mDNS packets stay on the container's bridge, so
 the printers page lists nearby printers only with `network_mode: host`. The
 server then ignores the interfaces Docker makes for other containers.
 
+The bridge warning at startup and on the Network page appears only when the container's one
+interface is a veth link. Host networking on a Linux host does not show it. A container engine that
+runs inside its own VM or container does: host networking there still gives a veth link. Docker
+Desktop and OrbStack run this way, and so do kind and LXC nodes.
+
 A printer listener may be put below port 1024; see
 [Port 80 without capabilities](#port-80-without-capabilities).
 
@@ -351,7 +356,10 @@ Set `core.overlay`, `core.modules` and `core.authz.database` to absolute paths u
 volume whenever the file is mounted anywhere other than `/config`. All three keys derive from the
 directory holding the configuration file when they are left unset, and that directory is the
 read-only mount. With `core.modules` left there, the core starts and every extension install
-fails.
+fails. With `core.auth.local: true`, `core.auth.accounts` derives from that directory too. It names
+an account file from an earlier build. The core only reads that file, so it needs no writable
+volume. When the configuration file is mounted anywhere other than `/config`, set the key to
+that file's absolute path, such as `/config/config.d/accounts.json`.
 
 ### Credentials arrive as mounted files
 
@@ -399,7 +407,7 @@ use volumes rather than variables, so the same fix reaches it without moving the
 
 | Path | Contents | Config key |
 |---|---|---|
-| `/config/config.d` | the resource overlay the API writes, the authorization graph, and the installed extensions | `core.overlay`, `core.authz.database`, `core.modules` |
+| `/config/config.d` | the resource overlay, the authorization graph, the installed extensions, and an earlier build's account file | `core.overlay`, `core.authz.database`, `core.modules`, `core.auth.accounts` |
 | `/storage` | the `local` storage instance | `resources.storage.local.config.root` |
 | `/data`, `/files` | created by the image and mounted by compose. The shipped configuration writes nothing there | |
 | `/tmp` | scratch space, because the root filesystem is read-only | |

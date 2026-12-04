@@ -564,11 +564,12 @@ func awaitEvent(t *testing.T, messages <-chan observed, name string) map[string]
 			return message.payload
 		}
 
-		// A JOB_INFO the machine volunteered is not an answer to anything. It
-		// arrives after the terminal event of every verb that moved a print, so
-		// a case that waits for the next command's answer would otherwise fail
-		// on the frame the case before it caused.
-		if message.payload["event"] == "JOB_INFO" && message.payload["command_id"] == nil {
+		// A JOB_INFO or CANCELABLE_CHANGED the machine volunteered is not an
+		// answer to anything. It arrives after the terminal event of every verb
+		// that moved a print, so a case that waits for the next command's
+		// answer would otherwise fail on the frame the case before it caused.
+		if volunteered := message.payload["event"]; (volunteered == "JOB_INFO" ||
+			volunteered == "CANCELABLE_CHANGED") && message.payload["command_id"] == nil {
 			continue
 		}
 

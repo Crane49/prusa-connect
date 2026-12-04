@@ -2,6 +2,7 @@ package opt
 
 import (
 	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -83,6 +84,50 @@ type yPackage struct {
 	LengthMM *int     `yaml:"nominal_full_length"`
 }
 
+// directorySignature starts every central directory record.
+var directorySignature = []byte("PK\x01\x02")
+
+// directoryRecords counts the central directory signatures anywhere in the
+// ZIP. zip.NewReader holds a File for each record it reads, until one is not
+// valid, whatever count the archive states, so this count bounds what it
+// would hold. It reads the file once, in blocks, and holds none of it.
+func directoryRecords(r io.ReaderAt, size int64) (int, error) {
+	const block = 64 << 10
+
+	buf := make([]byte, block+len(directorySignature)-1)
+	n, kept := 0, 0
+
+	for off := int64(0); off < size; off += block {
+		got, err := r.ReadAt(buf[kept:kept+block], off)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return 0, err
+		}
+
+		seen := buf[:kept+got]
+		n += bytes.Count(seen, directorySignature)
+		// The last bytes go again in front of the next block, so a
+		// signature across two blocks is counted, and none twice.
+		kept = copy(buf, seen[max(0, len(seen)-len(directorySignature)+1):])
+	}
+
+	return n, nil
+}
+
+// fitsEntries refuses a ZIP with more central directory records than most,
+// before zip.NewReader holds them.
+func fitsEntries(r io.ReaderAt, size int64, most int) error {
+	records, err := directoryRecords(r, size)
+	if err != nil {
+		return fmt.Errorf("opt: read zip: %w", err)
+	}
+
+	if records > most {
+		return ErrTooLarge
+	}
+
+	return nil
+}
+
 // Read parses the catalogue ZIP. A YAML file that does not parse or has no
 // uuid is skipped and counted. A ZIP over the limits, without a manifest,
 // with an entry that cannot be read whole, or with no brand or material is
@@ -90,6 +135,9 @@ type yPackage struct {
 // swapping it in would drop materials nobody chose to drop.
 func Read(r io.ReaderAt, size int64, lim Limits) (Snapshot, error) {
 	var s Snapshot
+	if err := fitsEntries(r, size, lim.Entries); err != nil {
+		return s, err
+	}
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return s, fmt.Errorf("opt: open zip: %w", err)

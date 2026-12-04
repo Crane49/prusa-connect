@@ -35,7 +35,7 @@
   "setupWizard.admission.ask.note": "Każdą nową drukarkę zatwierdzasz po jej kodzie. To bezpieczny wybór.",
   "setupWizard.admission.ask.title": "Najpierw zapytaj mnie",
   "setupWizard.admission.lead": "Drukarka, która łączy się po raz pierwszy, pokazuje kod na swoim ekranie.",
-  "setupWizard.admission.open.note": "Drukarka dołącza od razu po połączeniu. Wybierz to tylko w sieci, której ufasz.",
+  "setupWizard.admission.open.note": "Drukarka dołącza od razu po połączeniu i nic nie sprawdza, która to drukarka. Każdy w sieci może połączyć się zamiast jednej z twoich drukarek. Wybierz to tylko w sieci, której ufasz.",
   "setupWizard.admission.open.title": "Wpuszczaj każdą drukarkę",
   "setupWizard.admission.title": "Jak dołącza nowa drukarka?",
   "setupWizard.aside.tagline": "Twoje drukarki na Twoim własnym serwerze.",
@@ -373,5 +373,8 @@
   "setupWizard.welcome.pointLocal": "Twoje drukarki i pliki zostają w Twojej sieci.",
   "setupWizard.welcome.pointTime": "Konfiguracja zajmuje około dwóch minut.",
   "setupWizard.welcome.start": "Rozpocznij konfigurację",
-  "setupWizard.welcome.title": "Witaj w Prusa Connect"
+  "setupWizard.welcome.title": "Witaj w Prusa Connect",
+  "addPrinter.wait.replaces.title": "Ta drukarka już tu jest jako {printer}",
+  "addPrinter.wait.replacesUnnamed.title": "Ta drukarka już jest na tym serwerze",
+  "addPrinter.wait.replaces.note": "Zatwierdź ją tylko wtedy, gdy drukarka miała dołączyć ponownie, na przykład po przywróceniu ustawień fabrycznych. Zatwierdzenie odbiera drukarce dostęp, który ma teraz."
 }

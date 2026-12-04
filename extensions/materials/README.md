@@ -28,9 +28,21 @@ own (SQLite or Postgres, the operator's choice at install).
   one on a tool cannot be archived. Unticking Archived brings it back and
   clears the reason and note. A printer that reads its NFC tag brings it back
   too.
-- **Upload ZIP** (loading the catalogue from a file) comes with a later Core.
-  A module request body is capped at 1 MiB today, and a catalogue ZIP does not
-  fit. Until then the module downloads it itself.
+- **Upload ZIP.** On a server with no internet, a person downloads the
+  catalogue ZIP on a computer that has internet. They upload it from the
+  Catalogue tab, or send it as the body of `POST /catalogue/upload`.
+  The host writes the body to the data directory, up to the limit the
+  operator approved for the route (64 MiB asked), and the module imports it
+  from there. The install and every update grant the route. An instance
+  whose config leaves it out of `service.staged_routes` refuses an upload
+  with `materials/UPLOAD_NOT_APPROVED`.
+- **A catalogue file in the config.** `catalogue_path` names a catalogue ZIP
+  on the server's disk. The module imports it each time it starts, and a
+  catalogue that has not changed is skipped. To update, replace the file and
+  restart the module. While `catalogue_path` is set, the download and the
+  upload are refused with `materials/CATALOGUE_MANAGED`, because the next
+  start would replace what they loaded. In Kubernetes, a ConfigMap holds at
+  most 1 MiB and the ZIP is larger, so use the upload or a mounted volume.
 
 Its namespace is `com.github.aux.prusa3d.materials`, derived by the host from the repository
 address `github.com/prusa3d/materials`. You never write the namespace: every address the module
@@ -123,6 +135,7 @@ arrives. A key the manifest does not name is refused before the process starts.
 | `max_spools` | int | `2000` | How many spools the module holds before it refuses to add another. |
 | `catalogue_url` | string | `https://github.com/OpenPrintTag/openprinttag-database/archive/refs/heads/main.zip` | The https address the OpenPrintTag catalogue ZIP is downloaded from. |
 | `catalogue_ca` | string | `` | A PEM file the catalogue download trusts beside the system roots. |
+| `catalogue_path` | string | `` | A catalogue ZIP on this server's disk, imported each time the module starts. |
 
 ```yaml
 resources:
@@ -142,7 +155,9 @@ of its own, so the run needs no network.
 - Search folds case for ASCII letters only on SQLite, whose `lower()` knows no
   more. `Prusament PLA` matches `prusament pla`, and `Šedá` matches `Šedá`,
   but `Ž` does not match `ž`. Postgres folds the whole alphabet.
-- Every request and response body is at most 1 MiB, and a list answers at most
+- Every request and response body is at most 1 MiB. The exception is the
+  body of `POST /catalogue/upload`, which the host writes to disk up to the
+  limit the operator approved. A list answers at most
   100 rows, as does a material's spools. Adding spools answers their ids, not
   the spools. A text a person writes is at most 200 bytes, notes 2000, with
   no control character but a tab or a line break.

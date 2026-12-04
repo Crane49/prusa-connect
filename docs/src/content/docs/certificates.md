@@ -173,7 +173,7 @@ What each listener serves and refuses:
 
 | listener | serves | TLS versions | cipher suites | ALPN |
 |---|---|---|---|---|
-| `core.api.addr` | the whole origin: API, OpenAPI document, `/docs`, the frontend, and the device wires | 1.3 and above | Go's defaults | `h2`, `http/1.1` |
+| `core.api.addr` | the whole origin: API, OpenAPI document, `/docs`, the frontend, and the device wires | 1.2 and above | for 1.2, ECDHE with AES-GCM or ChaCha20-Poly1305; for 1.3, Go's defaults | `h2`, `http/1.1` |
 | the connector's `listener.addr` | the device wires alone (`/p/register`, `/p/ws`). Everything else is a 404 problem document | 1.2 exactly | `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` only | none |
 
 The printer listener has a ceiling as well as a floor. Go ignores
@@ -182,14 +182,13 @@ whatever Go's 1.3 suites are and the single-suite pin above becomes a claim
 rather than a configuration. This socket carries two routes to one client whose
 profile is frozen in shipped firmware, so the ceiling costs nothing that dials
 it. Anything that is not a printer belongs on `core.api.addr`, which starts at
-1.3.
+1.2 because PrusaSlicer 2.9 speaks nothing newer.
 
 Two listeners because one socket cannot satisfy both clients: a printer verifies
 against one CA certificate loaded from a USB stick and speaks TLS 1.2 with a
 single ECDSA suite, and a browser verifies against its own trust store. One
-socket makes the printer's floor everybody's floor, presents one certificate to
-two trust stores, and answers the frontend and the whole API on whatever network
-the printers are on.
+socket presents one certificate to two trust stores and answers the frontend and
+the whole API on whatever network the printers are on.
 
 Neither listener has a minimum-version key. Who dials decides the floor, and a
 key with one correct value is a key somebody eventually gets wrong.

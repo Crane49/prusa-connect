@@ -31,7 +31,7 @@ Takes the pictures of a Buddy3D camera on your network, without Prusa's cloud, a
 
 | | |
 |---|---|
-| version | 0.8.1 |
+| version | 0.9.0 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/buddy3d-camera` |
 | namespace | `com.github.aux.prusa3d.buddy3d-camera` |
@@ -43,11 +43,12 @@ Takes the pictures of a Buddy3D camera on your network, without Prusa's cloud, a
 ## What it adds {#what-it-adds}
 
 - **Buddy3D cameras**: a tab on the module's page under Settings, Extensions
-- **Buddy3D camera**: a section under each camera of a printer
 - **Buddy3D camera**: the live view of a camera of a type it offers
+- **Buddy3D camera**: controls over the picture of a camera of a type it offers
 
 ## What it needs {#what-it-needs}
 
+- a server release `>=0.1.0-beta.3`
 - the server methods `access.check`, `camera.accept`
 - the permissions `observe`, `operate`, approved at install
 - the TCP port 9443, `camera`, approved at install, for Buddy3D cameras send their pictures and open their sessions here

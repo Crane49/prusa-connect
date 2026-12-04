@@ -420,6 +420,7 @@ export {
   createStorage,
   type FileDescription,
   type MoveResult,
+  type RemoveOutcome,
   Storage,
   type StorageMove,
   type TemporaryUpload,

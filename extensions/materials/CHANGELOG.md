@@ -7,6 +7,20 @@ Write the entry in the same change as the code. One bullet per behaviour a
 person outside this repository can observe: a route, a setting, a screen, a
 refusal. Name the route and the setting key, never a function or a file.
 
+## 0.3.0 - 2026-11-28
+
+### Added
+
+- `POST /catalogue/upload` takes the catalogue ZIP as the request body and imports it, so a server with no internet can load the catalogue. The Catalogue tab under Settings, Extensions, has an Upload ZIP button for it.
+- The update grants the upload route, as the install does. An instance whose config leaves the route out of `service.staged_routes` refuses uploads with `materials/UPLOAD_NOT_APPROVED`.
+- `catalogue_path` names a catalogue ZIP on the server's disk, imported each time the module starts. While it is set, the download and the upload are refused with `materials/CATALOGUE_MANAGED`.
+- The Catalogue tab shows which step an import is on, with a bar for the upload and for saving the rows.
+
+### Changed
+
+- `materials/IMPORT_RUNNING` says a catalogue import is running, not a download, since the import may come from an upload or from `catalogue_path`.
+- A core before 0.1.0-beta.2 refuses this release.
+
 ## 0.2.9 - 2026-11-26
 
 ### Fixed

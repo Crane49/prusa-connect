@@ -347,7 +347,11 @@ func (p *Printer) dispatch(ctx context.Context, conn *websocket.Conn, id uint32,
 		return p.announceTools(conn)
 	}
 
-	return p.announceJob(conn, command.Command)
+	if err := p.announceJob(conn, command.Command); err != nil {
+		return err
+	}
+
+	return p.announceCancelable(conn, command.Command)
 }
 
 // announceTools volunteers an INFO after a tool setter, with no command id,
@@ -423,6 +427,10 @@ func (p *Printer) runStateVerb(id uint32, command jsonCommand) (reason string, r
 		}
 	case "CANCEL_PRINTER_READY", "SET_IDLE":
 		if !p.setIdleState(stateIdle) {
+			return ReasonInvalidState, true
+		}
+	case "CANCEL_OBJECT", "UNCANCEL_OBJECT":
+		if !p.setCanceled(command.Kwargs, command.Command == "CANCEL_OBJECT") {
 			return ReasonInvalidState, true
 		}
 	case "DIALOG_ACTION":

@@ -317,6 +317,9 @@
   "app.settings.extensions.stop.switchedOffPlain": "Vypnut poté, co stále selhával",
   "app.settings.extensions.switch.label": "Zapnout nebo vypnout {name}",
   "app.settings.extensions.switch.locked.access": "Toto rozšíření nesmíš měnit.",
+  "app.settings.extensions.switch.locked.admin": "Nainstalovat ho může jen správce organizace.",
+  "app.settings.extensions.ports.admin": "Porty může měnit jen správce organizace, protože se při jejich uložení vydání nainstaluje znovu.",
+  "app.settings.extensions.installLocked": "Rozšíření může instalovat a aktualizovat jen správce organizace.",
   "app.settings.extensions.switch.locked.file": "Nastaveno v config.yaml",
   "app.settings.extensions.switch.locked.modules": "Zamknuto volbou core.modules_enabled v config.yaml",
   "app.settings.extensions.switch.locked.safeMode": "Zamknuto v nouzovém režimu. Zapni ho normálním restartem.",
@@ -465,5 +468,9 @@
   "app.slicer.waiting.heading": "Čeká se na PrusaSlicer",
   "app.slicer.waiting.note": "PrusaSlicer vás přihlásí k tomuto serveru. Stránka se otevře, jakmile to udělá.",
   "app.slicer.stale.heading": "Přihlaste se znovu v PrusaSliceru",
-  "app.slicer.stale.note": "Tento server už nepřijímá přihlášení, které PrusaSlicer drží. V PrusaSliceru se z tohoto serveru odhlaste a znovu se přihlaste."
+  "app.slicer.stale.note": "Tento server už nepřijímá přihlášení, které PrusaSlicer drží. V PrusaSliceru se z tohoto serveru odhlaste a znovu se přihlaste.",
+  "app.host.waiting.heading": "Čeká se na aplikaci",
+  "app.host.waiting.note": "Aplikace, která tuto stránku zobrazuje, vás přihlásí k tomuto serveru. Stránka se otevře, jakmile to udělá.",
+  "app.host.stale.heading": "Přihlaste se znovu v aplikaci",
+  "app.host.stale.note": "Tento server už nepřijímá přihlášení, které aplikace drží. V aplikaci se z tohoto serveru odhlaste a znovu se přihlaste."
 }

@@ -3,6 +3,7 @@
 import { createSlicer, type SlicerMessage } from '@prusa/connect-ui/slicer';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { hostOf } from '../host';
 import {
   ASK_MS,
   type BridgeWindow,
@@ -88,6 +89,7 @@ const rig = (
   };
   const bridge = startSlicerBridge({
     page,
+    host: hostOf(page),
     slicer: createSlicer(() => page),
     endSession: () => {
       state.ended += 1;

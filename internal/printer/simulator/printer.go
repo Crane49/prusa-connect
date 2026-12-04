@@ -263,6 +263,8 @@ type job struct {
 	path    string
 	frames  int
 	printed int
+	// canceled says which of the file's labelled objects the print skips.
+	canceled []bool
 }
 
 // lastJob is the print the machine most recently held, kept after the job is
