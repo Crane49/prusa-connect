@@ -443,6 +443,20 @@
       "params": []
     },
     {
+      "code": "core.auth/MODULE_GRANT_TOO_WIDE",
+      "status": 422,
+      "summary": "A module may not be given that role",
+      "action": "Give the module operator on each printer it should act on. Manager or owner on a printer, manager on a resource kind and a dangerous verb are not written for a module.",
+      "retryable": false,
+      "redacted": false,
+      "params": [
+        "object",
+        "relation",
+        "name",
+        "subject"
+      ]
+    },
+    {
       "code": "core.auth/PAGE_SESSION_LIMITED",
       "status": 429,
       "summary": "This app opened too many page sessions from this address",

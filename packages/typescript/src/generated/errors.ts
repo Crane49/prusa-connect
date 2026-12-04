@@ -42,6 +42,7 @@ export type ErrorCode =
   | "core.auth/LOGIN_LIMITED"
   | "core.auth/LOGIN_REFUSED"
   | "core.auth/MISSING_EPOCH"
+  | "core.auth/MODULE_GRANT_TOO_WIDE"
   | "core.auth/PAGE_SESSION_LIMITED"
   | "core.auth/PAGE_SESSION_REFUSED"
   | "core.auth/PAIRING_EXISTS"
@@ -246,6 +247,7 @@ export const errorCodes: Readonly<Record<ErrorCode, ErrorCodeEntry>> = {
   "core.auth/LOGIN_LIMITED": { status: 429, retryable: true, params: ["retry_after_seconds"], summary: "Too many login attempts are waiting from this address", action: "Wait for the time Retry-After gives in seconds, then log in again. Attempts from one address are checked one after another." },
   "core.auth/LOGIN_REFUSED": { status: 401, retryable: false, params: [], summary: "The username or password is wrong", action: "Type the username and the password again. An administrator sets a new password for an account whose password nobody has." },
   "core.auth/MISSING_EPOCH": { status: 500, retryable: false, params: [], summary: "The permissions epoch row is missing", action: "Nothing the caller can do. Quote the trace id when reporting it." },
+  "core.auth/MODULE_GRANT_TOO_WIDE": { status: 422, retryable: false, params: ["object", "relation", "name", "subject"], summary: "A module may not be given that role", action: "Give the module operator on each printer it should act on. Manager or owner on a printer, manager on a resource kind and a dangerous verb are not written for a module." },
   "core.auth/PAGE_SESSION_LIMITED": { status: 429, retryable: true, params: [], summary: "This app opened too many page sessions from this address", action: "Wait ten minutes, then open the page again." },
   "core.auth/PAGE_SESSION_REFUSED": { status: 403, retryable: false, params: [], summary: "Only an app pairing credential opens a page session", action: "Send the credential an app collected through the app pairing as Authorization: Bearer. A session, a credential a person minted and a page session open none, and a cookie is never read here." },
   "core.auth/PAIRING_EXISTS": { status: 409, retryable: false, params: ["provider", "subject"], summary: "That subject is already paired to a principal on this server", action: "Unpair it at DELETE /api/v1/auth/pairings/{provider}/{subject} first, then pair it again." },

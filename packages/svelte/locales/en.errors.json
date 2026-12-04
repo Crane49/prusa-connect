@@ -71,6 +71,8 @@
   "error.core.auth/LOGIN_REFUSED.action": "Type the username and the password again. An administrator sets a new password for an account whose password nobody has.",
   "error.core.auth/MISSING_EPOCH": "The permissions epoch row is missing",
   "error.core.auth/MISSING_EPOCH.action": "Nothing the caller can do. Quote the trace id when reporting it.",
+  "error.core.auth/MODULE_GRANT_TOO_WIDE": "A module may not be given that role",
+  "error.core.auth/MODULE_GRANT_TOO_WIDE.action": "Give the module operator on each printer it should act on. Manager or owner on a printer, manager on a resource kind and a dangerous verb are not written for a module.",
   "error.core.auth/PAGE_SESSION_LIMITED": "This app opened too many page sessions from this address",
   "error.core.auth/PAGE_SESSION_LIMITED.action": "Wait ten minutes, then open the page again.",
   "error.core.auth/PAGE_SESSION_REFUSED": "Only an app pairing credential opens a page session",

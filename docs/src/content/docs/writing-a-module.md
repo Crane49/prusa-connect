@@ -442,21 +442,27 @@ nobody behind it, a sync loop or a poll, is its own work.
 
 `service.permissions` is the ceiling on that own work. It lists the actions the
 instance may take as itself. `observe` reads devices and subscribes to the
-stream, and `operate` or `configure` sends a verb of that class.
-`admit_device` approves a registration, and `read_storage` reads a file one of
-the server's storages holds. A call outside the list is refused. A call inside
-it is then decided by the authorization graph for the instance's own principal,
-`sink:spools` here. So the module reaches what it declared and what the operator
-granted, and never more than either. An absent list is an instance that may do
-nothing as itself.
+stream, `operate` sends a verb of that class, and `read_storage` reads a file
+one of the server's storages holds. A call outside the list is refused. A call
+inside it is then decided by the authorization graph for the instance's own
+principal, `sink:spools` here. So the module reaches what it declared and what
+the operator granted, and never more than either. An absent list is an instance
+that may do nothing as itself.
+
+The server gives a module no role above operator on a printer
+(ADR-20261201-qc4). So a module cannot send a `configure` verb or approve a
+registration (`admit_device`) as itself. Manager and owner on a printer are the
+only relations that carry `configure`, and manager on the driver resource kind
+is the only one that carries `admit_device`. The grant routes refuse all three
+for a module with `MODULE_GRANT_TOO_WIDE`. Both still work in a call the module makes for a person
+it is serving, when that person holds the action.
 
 The list takes any action the authorization graph holds, `view_audit` among
-them. That one is a declaration and not yet a gate. What a module receives
-on the event stream is decided by the graph alone. So an instance the operator
-granted `view_audit` on a printer reads that printer's
-`com.prusa.connect.device.command.authorized` frames, whether or not the word
-is in the list. Write it anyway: the install then prints what the module asks
-for, and an operator reads the request before they approve it.
+them. It is a declaration and not a gate. What a module receives on the event
+stream is decided by the graph alone. Manager is the only role that carries
+`view_audit`, and the server refuses manager for a module, so a module cannot be
+granted `view_audit`. Without it the `com.prusa.connect.device.command.authorized`
+frames do not reach the module.
 
 ### Saying what the module needs
 
@@ -1556,7 +1562,7 @@ Two bounds are worth knowing before writing a producer. One payload is 8 KiB, so
 
 A module that wants to know what the fleet is printing reads two event types instead of polling. `bus.subscribe` with `com.prusa.connect.device.job.started` and `com.prusa.connect.device.job.settled` gives one frame when a print begins on any printer the module may see, and one when it stops. Both carry `job_id`, which is the id of the job row and joins the pair. The settled frame also carries `outcome`, one of `finished`, `failed`, `cancelled` and `unknown`. Beside it are the machine's own last word, the last progress, how long the machine says it printed and how much filament it says the print used. Both are state events, so a module that saved its cursor and was restarted is given the frames it missed, and neither is published twice for one print.
 
-Who started the print is not on either frame. The started frame carries the `command_id` of the instruction that began it, and none for a print somebody made at the machine's own screen. A module that holds `view_audit` reads the person from `com.prusa.connect.device.command.authorized` under the same id.
+Who started the print is not on either frame. The started frame carries the `command_id` of the instruction that began it, and none for a print somebody made at the machine's own screen. The person is on `com.prusa.connect.device.command.authorized` under the same id. Reading that frame takes `view_audit`, which the server does not grant to a module (ADR-20261201-qc4).
 
 ```go
 err := busapi.Subscribe(ctx, conn, busapi.SubscribeParams{
@@ -1735,7 +1741,7 @@ err := cameras.Accept(ctx, "", "bed-cam", jpeg)
 // errors.Is(err, cameraapi.ErrNoCamera): not declared, not visible, or not a push camera
 ```
 
-It takes `operate` on the camera, which is what the HTTP push route takes. When the module sends as itself, the host checks its `permissions:` list before the graph, so the manifest lists `operate`. Approving the install writes no grant for it. Whoever sets up the camera writes `device:<camera>#operator@sink:<instance>` through the grants API, so a module reaches only the cameras it was given. A frame is a JPEG of at most 8 MiB (ADR-20261106-2er).
+It takes `operate` on the camera, which is what the HTTP push route takes. When the module sends as itself, the host checks its `permissions:` list before the graph, so the manifest lists `operate`. Approving the install writes no grant for it. Whoever sets up the camera writes `device:<camera>#operator@sink:<instance>` through the grants API, so a module reaches only the cameras it was given. The server refuses to write `manager` or `owner` on a device for a module instance, with the code `MODULE_GRANT_TOO_WIDE` (ADR-20261201-qc4). A frame is a JPEG of at most 8 MiB (ADR-20261106-2er).
 
 A module that feeds cameras can show what it knows about each one, such as whether it is connected. It can also offer the settings only it can change. Declare a `camera-section` for that. It is drawn under every camera in a printer's Cameras tab and handed the camera's name, so the section draws nothing for a camera the module does not feed (ADR-20261106-xm4).
 

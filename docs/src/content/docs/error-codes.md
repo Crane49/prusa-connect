@@ -392,6 +392,16 @@ The permissions epoch row is missing.
 - **parameters** none
 - **what to do** Nothing the caller can do. Quote the trace id when reporting it.
 
+### `core.auth/MODULE_GRANT_TOO_WIDE` {#core-auth-module-grant-too-wide}
+
+A module may not be given that role.
+
+- **status** `422`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `object`, `relation`, `name`, `subject`
+- **what to do** Give the module operator on each printer it should act on. Manager or owner on a printer, manager on a resource kind and a dangerous verb are not written for a module.
+
 ### `core.auth/PAGE_SESSION_LIMITED` {#core-auth-page-session-limited}
 
 This app opened too many page sessions from this address.
