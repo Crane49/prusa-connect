@@ -1,7 +1,7 @@
 // The page inside PrusaSlicer (ADR-20261112-2eb rules 4 and 5). It runs in
 // Chromium because the bridge reads clicks on real links.
 import { createSlicer, type SlicerMessage } from '@prusa/connect-ui/slicer';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { hostOf } from '../host';
 import {
@@ -38,7 +38,12 @@ afterEach(() => {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const rig = (
-  options: { inSlicer?: boolean; signedIn?: boolean; cookie?: boolean } = {},
+  options: {
+    inSlicer?: boolean;
+    signedIn?: boolean;
+    cookie?: boolean;
+    refusedBefore?: boolean;
+  } = {},
 ): Rig & { bridge: ReturnType<typeof startSlicerBridge> } => {
   const target = new EventTarget();
   const sent: SlicerMessage[] = [];
@@ -90,6 +95,7 @@ const rig = (
   const bridge = startSlicerBridge({
     page,
     host: hostOf(page),
+    refusedBefore: options.refusedBefore ?? false,
     slicer: createSlicer(() => page),
     endSession: () => {
       state.ended += 1;
@@ -299,6 +305,26 @@ describe('the page inside PrusaSlicer', () => {
     expect(r.reloads).toBe(0);
   });
 
+  it('is stale when the page before it lost its session and the slicer holds none', async () => {
+    const r = rig({ refusedBefore: true, cookie: false });
+
+    api(r.page).v2.init({});
+    await settle();
+
+    expect(r.bridge?.stale).toBe(true);
+    expect(r.reloads).toBe(0);
+  });
+
+  it('does not reload when the page before it lost its session and the slicer holds one', async () => {
+    const r = rig({ refusedBefore: true, cookie: true });
+
+    api(r.page).v2.init({});
+    await settle();
+
+    expect(r.bridge?.stale).toBe(false);
+    expect(r.reloads).toBe(0);
+  });
+
   it('sends the init event with the language this page reads', () => {
     const r = rig();
 
@@ -312,6 +338,22 @@ describe('the page inside PrusaSlicer', () => {
     ]);
     expect(r.looks).toEqual([{ language: 'cs', dark: true }]);
     expect(r.reloads).toBe(0);
+  });
+
+  // The page keeps the language it chose without the slicer, such as the
+  // server's default, rather than taking English as if a person chose it.
+  it('names no language to the page for one it ships no catalogue for', () => {
+    const r = rig();
+
+    api(r.page).v2.init({ language: 'ja_JP', colorMode: 'DARK' });
+
+    expect(r.heard).toEqual([
+      {
+        type: 'slicerinit',
+        detail: { apiVersion: 2, data: { language: 'en', colorMode: 'DARK' } },
+      },
+    ]);
+    expect(r.looks).toEqual([{ dark: true }]);
   });
 
   it('swaps the two nozzle flags for version 1 and not for version 2', () => {
@@ -356,6 +398,19 @@ describe('the page inside PrusaSlicer', () => {
       { type: 'logout', detail: { apiVersion: 2, data: null } },
     ]);
     expect(r.reloads).toBe(1);
+  });
+
+  it('runs the page own sign-out on logout when one is registered, and ends and reloads nothing itself', async () => {
+    const r = rig({ signedIn: true, cookie: true });
+    const signOut = vi.fn(() => Promise.resolve());
+    r.bridge?.onLogout(signOut);
+
+    api(r.page).v2.logout();
+    await settle();
+
+    expect(signOut).toHaveBeenCalledOnce();
+    expect(r.ended).toBe(0);
+    expect(r.reloads).toBe(0);
   });
 
   it('opens a link to a new window in the system browser', () => {
