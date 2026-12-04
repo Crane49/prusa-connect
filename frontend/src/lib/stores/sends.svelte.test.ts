@@ -1835,6 +1835,76 @@ describe('Sends and a name the printer holds', () => {
     await kept;
   });
 
+  // The server sends a kept-both file under a free name, so its transfer lands
+  // at a numbered path. That transfer is the file's own, and the row of the
+  // name the person dropped must not stay beside it.
+  it('draws a send that keeps both files as one row under the free name once its transfer runs', async () => {
+    const { f, sends } = await dropWithTakenPrint();
+    const source = f.sources[0]!;
+
+    f.waiting.shift();
+    let finish = (): void => undefined;
+    const kept = sends.inTurn(
+      'p1',
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      { replacing: false },
+    );
+    await tick();
+    f.rows.unshift(
+      elsewhere({ transferId: 't-kept', deviceId: 'p1', mine: true }),
+    );
+    f.rows[0]!.storage = 'local';
+    f.rows[0]!.source = source;
+    f.rows[0]!.path = 'usb/a[1].bgcode';
+    flushSync();
+    await tick();
+
+    const ofFile = sends.rows.filter((row) => row.name.startsWith('a'));
+    expect(ofFile.map((row) => [row.name, row.step])).toEqual([
+      ['a[1].bgcode', 'sending'],
+    ]);
+
+    finish();
+    await kept;
+  });
+
+  it('does not take a transfer to another folder for the file that keeps both', async () => {
+    const { f, sends } = await dropWithTakenPrint();
+    const source = f.sources[0]!;
+
+    f.waiting.shift();
+    let finish = (): void => undefined;
+    const kept = sends.inTurn(
+      'p1',
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      { replacing: false },
+    );
+    await tick();
+    f.rows.unshift(
+      elsewhere({ transferId: 't-far', deviceId: 'p1', mine: true }),
+    );
+    f.rows[0]!.storage = 'local';
+    f.rows[0]!.source = source;
+    f.rows[0]!.path = 'usb/other/a[1].bgcode';
+    flushSync();
+    await tick();
+
+    expect(
+      sends.rows
+        .filter((row) => row.name.startsWith('a'))
+        .map((row) => row.name),
+    ).toEqual(['a.bgcode', 'a[1].bgcode']);
+
+    finish();
+    await kept;
+  });
+
   it('still draws a send that replaces the printer’s file as replacing', async () => {
     const { f, sends } = await dropWithTakenPrint();
 

@@ -114,12 +114,31 @@ interface Job {
   readonly step: SendStep;
   /** True once the person chose to replace the printer's file. */
   readonly replacing?: boolean;
+  /**
+   * True once the person chose to keep both files. The server then sends the
+   * file under a free name such as `part[1].bgcode`, so its transfer lands at
+   * another path than `destination`.
+   */
+  readonly keptBoth?: boolean;
   /** The bytes of a temporary copy sent so far, and of the whole file. */
   readonly sent: number;
   readonly total: number;
 }
 
 const nameOf = (path: string): string => path.split('/').pop() ?? path;
+
+/**
+ * Whether `path` is where the server puts a file that keeps both: the same
+ * folder, and the name with a number such as `[1]` added before its
+ * extension.
+ */
+const freeNameOf = (destination: string, path: string): boolean => {
+  const folderOf = (one: string): string =>
+    one.slice(0, one.lastIndexOf('/') + 1);
+  if (folderOf(destination) !== folderOf(path)) return false;
+
+  return nameOf(path).replace(/\[\d+\]/, '') === nameOf(destination);
+};
 
 /** What a job's transfer moves, as the store of running transfers names it. */
 const movedOf = (job: Job): TransferMoved => ({
@@ -283,8 +302,10 @@ export class Sends {
         id: `job:${String(job.id)}`,
         deviceId: job.deviceId,
         printerName: job.printerName,
-        name: job.name,
-        path: job.destination,
+        // A file that keeps both lands under a free name, so its row says
+        // that name once its transfer runs.
+        name: relay === undefined ? job.name : nameOf(relay.path),
+        path: relay?.path ?? job.destination,
         step: opening ? before : job.step,
         progress: this.#progressOf(job, relay),
         mine: true,
@@ -677,7 +698,12 @@ export class Sends {
 
         return undefined;
       }
-      this.#put({ ...waiting, step: 'sending', replacing });
+      this.#put({
+        ...waiting,
+        step: 'sending',
+        replacing,
+        keptBoth: !replacing,
+      });
       try {
         return await work();
       } finally {
@@ -887,6 +913,17 @@ export class Sends {
 
   // The newest running transfer that moves this job's file to its printer.
   #transferOf(job: Job): RunningTransferRow | undefined {
+    // A file that keeps both moves under a free name, so it is found by the
+    // stored file it moves and by the folder and name it lands as.
+    if (job.keptBoth === true) {
+      return runningTransferOf(
+        this.#running.rows.filter((row) =>
+          freeNameOf(job.destination, row.path),
+        ),
+        { deviceId: job.deviceId, storage: job.storage, source: job.source },
+      );
+    }
+
     return runningTransferOf(this.#running.rows, {
       deviceId: job.deviceId,
       storage: job.storage,
