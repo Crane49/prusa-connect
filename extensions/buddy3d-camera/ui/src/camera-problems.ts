@@ -43,3 +43,14 @@ export const cameraProblems = (
   }
   return problems;
 };
+/** Why local_cfg.tar cannot be made yet: the module's sentence, or a locale key. */
+export const setupBlocked = (
+  module: Status | undefined,
+  readFailed: boolean,
+): { said: string } | { key: string } | undefined => {
+  if (module?.srv_cfg) return undefined;
+  if (module?.problem) return { said: module.problem };
+  return {
+    key: readFailed ? 'buddy3d.problemStatus' : 'buddy3d.problemModule',
+  };
+};

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { PairedCamera } from './api';
-import { cameraProblems } from './camera-problems';
+import type { PairedCamera, Status } from './api';
+import { cameraProblems, setupBlocked } from './camera-problems';
 const camera = (): PairedCamera => ({
   name: 'one',
   printer: 'printer',
@@ -99,5 +99,28 @@ describe('camera problem summary', () => {
         true,
       ).map((p) => p.id),
     ).toEqual(['buddy-read', 'buddy-module']);
+  });
+});
+describe('setupBlocked', () => {
+  const status = (over: Partial<Status>): Status => ({
+    ready: true,
+    address: '10.0.0.2',
+    port: 8443,
+    listening: true,
+    srv_cfg: 'IMG_SRV=custom\n',
+    snapshot_interval: 30,
+    ...over,
+  });
+  it('says nothing once srv_cfg is there, and why when it is not', () => {
+    expect(setupBlocked(status({}), false)).toBeUndefined();
+    expect(
+      setupBlocked(status({ srv_cfg: '', problem: 'no port' }), false),
+    ).toEqual({ said: 'no port' });
+    expect(setupBlocked(status({ srv_cfg: '' }), false)).toEqual({
+      key: 'buddy3d.problemModule',
+    });
+    expect(setupBlocked(undefined, true)).toEqual({
+      key: 'buddy3d.problemStatus',
+    });
   });
 });
