@@ -17,6 +17,12 @@
 //	printersim -model COREONE -tagged
 //	printersim -model MK4S -mmu
 //	printersim -model XL -filament PETG
+//	printersim -state /var/lib/printersim
+//
+// With -state, each printer keeps the token it received at registration in a
+// file named after its serial number, as a real printer keeps it in its memory.
+// A restarted printersim then reconnects as the same printers, with no new
+// registration for an operator to approve.
 package main
 
 import (
@@ -59,6 +65,7 @@ type options struct {
 	list     bool
 	tagged   bool
 	mmu      bool
+	state    string
 	filament string
 }
 
@@ -122,6 +129,12 @@ func run() error {
 		return err
 	}
 
+	store := tokenStore{dir: opts.state}
+	err = restoreTokens(ctx, store, printers, log)
+	if err != nil {
+		return err
+	}
+
 	defer stopCameras(startCameras(ctx, opts, printers))
 
 	log.InfoContext(ctx, "starting simulated printers",
@@ -131,7 +144,7 @@ func run() error {
 		slog.Int("commands", len(printers[0].Model().Commands)),
 		slog.String("server", opts.url))
 
-	failures := start(ctx, printers, log)
+	failures := start(ctx, store, printers, log)
 
 	report(printers, failures)
 
@@ -166,6 +179,8 @@ func parse() options {
 			"as a printer with an NFC reader does. Needs -model COREONE")
 	flag.BoolVar(&opts.mmu, "mmu", false,
 		"fit an MMU3 and report tools in the tree shape of firmware 8, so a load names the slot it loads")
+	flag.StringVar(&opts.state, "state", "",
+		"directory that keeps each printer's token, so a restarted printer connects without registering again")
 	flag.StringVar(&opts.filament, "filament", "",
 		"report tools in the tree shape of firmware 8 with this filament type, such as PETG, in every head, "+
 			"so a change of filament can be tried")
@@ -280,6 +295,63 @@ func build(opts options, log *slog.Logger) ([]*simulator.Printer, error) {
 	return printers, nil
 }
 
+// restoreTokens gives every printer the token saved for its serial number. A
+// printer with a token connects without registering. The state directory is
+// created when it does not exist yet.
+func restoreTokens(ctx context.Context, store tokenStore, printers []*simulator.Printer, log *slog.Logger) error {
+	if store.dir == "" {
+		return nil
+	}
+
+	if err := os.MkdirAll(store.dir, 0o700); err != nil {
+		return fmt.Errorf("create the state directory: %w", err)
+	}
+
+	for _, printer := range printers {
+		path, err := store.path(printer.Serial())
+		if err != nil {
+			return err
+		}
+
+		token, err := store.load(printer.Serial())
+		if err != nil {
+			return fmt.Errorf("printer %s: %w", printer.Serial(), err)
+		}
+
+		if token == "" {
+			continue
+		}
+
+		printer.SetToken(token)
+
+		log.InfoContext(ctx, "simulated printer reuses its saved token; delete the file to register it again",
+			slog.String("serial", printer.Serial()),
+			slog.String("file", path))
+	}
+
+	return nil
+}
+
+// runPrinter registers a printer that holds no token, saves the token it
+// receives, and then runs the printer until the context ends.
+func runPrinter(ctx context.Context, store tokenStore, printer *simulator.Printer) error {
+	if printer.Token() == "" {
+		if err := printer.Register(ctx); err != nil {
+			return fmt.Errorf("register: %w", err)
+		}
+
+		if err := store.save(printer.Serial(), printer.Token()); err != nil {
+			return err
+		}
+	}
+
+	if err := printer.Run(ctx); err != nil {
+		return fmt.Errorf("run: %w", err)
+	}
+
+	return nil
+}
+
 // fillHeads loads the filament type in every head of the printer, from head 0
 // up to the first id that holds no filament. An empty type loads nothing.
 func fillHeads(printer *simulator.Printer, material string) error {
@@ -299,7 +371,7 @@ func fillHeads(printer *simulator.Printer, material string) error {
 	}
 }
 
-func start(ctx context.Context, printers []*simulator.Printer, log *slog.Logger) int {
+func start(ctx context.Context, store tokenStore, printers []*simulator.Printer, log *slog.Logger) int {
 	var (
 		group    sync.WaitGroup
 		mu       sync.Mutex
@@ -308,7 +380,7 @@ func start(ctx context.Context, printers []*simulator.Printer, log *slog.Logger)
 
 	for _, printer := range printers {
 		group.Go(func() {
-			err := printer.RegisterAndRun(ctx)
+			err := runPrinter(ctx, store, printer)
 			if err == nil || ctx.Err() != nil {
 				return
 			}

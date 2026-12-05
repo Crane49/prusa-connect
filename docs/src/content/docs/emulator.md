@@ -103,6 +103,12 @@ simulated printer waits until you approve its code on the fleet page. To let
 them in on arrival, set `mode: none` under `core.connectors` in the server's
 configuration, or choose that in the first run.
 
+A simulated printer keeps its token in memory, so a restarted `printersim`
+registers each printer again. Add `-state <directory>` and each printer saves
+its token in that directory, in a file named after its serial number. After a
+restart it connects with the saved token, as a real printer does, and nobody
+approves it again. Delete the file to register that printer again.
+
 | flag | does |
 |---|---|
 | `-url` | the server to connect to. Default `http://localhost:8080` |
@@ -121,6 +127,7 @@ configuration, or choose that in the first run.
 | `-mmu` | fit an MMU3, so a load names its slot. Needs a model with an MMU variant, and not `-tagged`. See [filament and spools](#filament-and-spools) |
 | `-filament` | load this filament type, such as `PETG`, in every head. Not with `-tagged` or `-mmu`. See [filament and spools](#filament-and-spools) |
 | `-v` | log every session, every refusal and every G-code line received |
+| `-state` | the directory each printer saves its token in, so a restart does not register it again. Default none |
 
 Ctrl+C stops the fleet. There are no PID files and no log files to clean up:
 one process runs the whole fleet.
