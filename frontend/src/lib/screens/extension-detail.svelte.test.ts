@@ -4,8 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
-import { Modules } from '@prusa/connect-ui/data';
-import { type ModuleContributes, SlotRegistry } from '@prusa/connect-ui/slots';
+import { Fleet, Modules } from '@prusa/connect-ui/data';
+import {
+  createModuleLoader,
+  type ModuleContributes,
+  SlotRegistry,
+} from '@prusa/connect-ui/slots';
 
 import { appContext } from '../../test/app-context';
 import PlainPane from '../../test/plain-pane.svelte';
@@ -442,6 +446,69 @@ describe('the page of one extension', () => {
     expect(tabs[0]?.textContent).toContain('Settings');
     expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
     expect(tabs[1]?.textContent).toContain('Spool shelves');
+  });
+
+  it('draws what the module said about a setting: its title and the value in use', async () => {
+    const registry = new SlotRegistry();
+    registry.declare(NAMESPACE, contributes);
+    registry.registerSection(NAMESPACE, 'settings', 'spools', PlainPane);
+    registry.describeSetting(NAMESPACE, 'shelf', {
+      title: 'Shelf address',
+      placeholder: () => Promise.resolve('192.168.1.20'),
+    });
+
+    await open(
+      registry,
+      [
+        {
+          ...instance,
+          config: {},
+          module: {
+            ...instance.module,
+            options: [{ key: 'shelf', type: 'string', default: '', doc: '' }],
+          },
+        },
+      ],
+      { namespace: NAMESPACE },
+    );
+
+    const field = page.getByLabelText('Shelf address');
+    await expect.element(field).toHaveAttribute('placeholder', '192.168.1.20');
+  });
+
+  it('keeps the manifest default when the module gives no value in use', async () => {
+    const registry = new SlotRegistry();
+    registry.describeSetting(NAMESPACE, 'shelf', {
+      placeholder: () => Promise.reject(new Error('offline')),
+    });
+    registry.describeSetting(NAMESPACE, 'label', {
+      placeholder: () => Promise.resolve(undefined),
+    });
+
+    await open(
+      registry,
+      [
+        {
+          ...instance,
+          config: {},
+          module: {
+            ...instance.module,
+            options: [
+              { key: 'shelf', type: 'string', default: 'A1', doc: '' },
+              { key: 'label', type: 'string', default: 'Spools', doc: '' },
+            ],
+          },
+        },
+      ],
+      { namespace: NAMESPACE },
+    );
+
+    await expect
+      .element(page.getByLabelText('Shelf'))
+      .toHaveAttribute('placeholder', 'A1');
+    await expect
+      .element(page.getByLabelText('Label'))
+      .toHaveAttribute('placeholder', 'Spools');
   });
 
   it('opens on no pane of a module the app refused', async () => {
@@ -929,5 +996,128 @@ describe("a service module's history and restart", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('the bundles the page of one extension imports', () => {
+  it('imports the bundle of that extension and no other', async () => {
+    const other = {
+      ...instance,
+      name: 'reader',
+      namespace: 'com.github.aux.acme.reader',
+      uid: 'uid-reader',
+      ui: {
+        ...instance.ui,
+        entry_url: '/api/v1/modules/com.github.aux.acme.reader/ui/ui/index.js',
+      },
+    };
+    const items = [instance, other];
+    const { client } = stubClient({
+      'GET /api/v1/resources': json(200, { items }),
+      'GET /api/v1/principal': json(200, { principal: 'user:demo' }),
+    });
+    const modules = new Modules(client);
+    await modules.load();
+    const registry = new SlotRegistry();
+    const importModule = vi.fn((url: string) =>
+      Promise.resolve(url === '' ? { default: undefined } : {}),
+    );
+    const loader = createModuleLoader({
+      client,
+      registry,
+      fleet: new Fleet(client),
+      importModule,
+      storage: null,
+      readCatalogue: () => Promise.resolve(undefined),
+    });
+
+    await render(WithSlots, {
+      props: {
+        registry,
+        loader,
+        screen: ExtensionDetail,
+        ctx: appContext(
+          {
+            'GET /api/v1/modules/index': json(200, { items: [] }),
+            'GET /api/v1/devices': json(200, { items: [] }),
+          },
+          { modules, params: { namespace: NAMESPACE, tab: 'spools' } },
+        ),
+      },
+    });
+
+    await expect.poll(() => importModule.mock.calls.length).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const urls = importModule.mock.calls.map(([url]) => url);
+    expect(urls.every((url) => url.includes(`/modules/${NAMESPACE}/`))).toBe(
+      true,
+    );
+  });
+
+  it('imports the bundle of the extension the address names after it changes', async () => {
+    const OTHER = 'com.github.aux.acme.reader';
+    const other = {
+      ...instance,
+      name: 'reader',
+      namespace: OTHER,
+      uid: 'uid-reader',
+      ui: {
+        ...instance.ui,
+        entry_url: `/api/v1/modules/${OTHER}/ui/ui/index.js`,
+      },
+    };
+    const { client } = stubClient({
+      'GET /api/v1/resources': json(200, { items: [instance, other] }),
+      'GET /api/v1/principal': json(200, { principal: 'user:demo' }),
+    });
+    const modules = new Modules(client);
+    await modules.load();
+    const registry = new SlotRegistry();
+    const importModule = vi.fn((url: string) =>
+      Promise.resolve(url === '' ? { default: undefined } : {}),
+    );
+    const loader = createModuleLoader({
+      client,
+      registry,
+      fleet: new Fleet(client),
+      importModule,
+      storage: null,
+      readCatalogue: () => Promise.resolve(undefined),
+    });
+    const routes = {
+      'GET /api/v1/modules/index': json(200, { items: [] }),
+      'GET /api/v1/devices': json(200, { items: [] }),
+    };
+    const showing = (namespace: string) =>
+      appContext(routes, {
+        modules,
+        params: { namespace, tab: 'permissions' },
+      });
+    const imported = (namespace: string) =>
+      importModule.mock.calls.some(([url]) =>
+        url.includes(`/modules/${namespace}/`),
+      );
+
+    const view = await render(WithSlots, {
+      props: {
+        registry,
+        loader,
+        screen: ExtensionDetail,
+        ctx: showing(NAMESPACE),
+      },
+    });
+    await expect.poll(() => imported(NAMESPACE)).toBe(true);
+    expect(imported(OTHER)).toBe(false);
+
+    const next = showing(OTHER);
+    await view.rerender({
+      registry,
+      loader,
+      screen: ExtensionDetail,
+      ctx: next,
+    });
+
+    await expect.poll(() => imported(OTHER)).toBe(true);
+    await expect.poll(() => next.moduleCatalogue.whyOf(OTHER)).toBeDefined();
   });
 });

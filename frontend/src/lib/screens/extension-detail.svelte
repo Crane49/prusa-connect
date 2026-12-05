@@ -73,13 +73,22 @@
   onMount(() => {
     void ctx.fleet.load();
     void ctx.moduleCatalogue.load();
-    void ctx.moduleCatalogue.readWhy(ctx.params.namespace);
     void ctx.moduleCatalogue.readOutdated();
     void ctx.moduleCatalogue.readMemory();
-    void slots?.loader?.activate();
   });
 
   const namespace = $derived(ctx.params.namespace ?? '');
+
+  // The screen stays mounted when only the namespace in the address changes,
+  // so the page asks again and imports the bundle of the module it shows now.
+  $effect(() => {
+    const shown = namespace;
+    untrack(() => {
+      void ctx.moduleCatalogue.readWhy(shown);
+      void slots?.loader?.activateFor([shown]);
+    });
+  });
+
   const row = $derived(
     extensionRowsOf(catalogue.items, ctx.modules.items, ctx.modules.pages).find(
       (one) => one.namespace === namespace && one.instance !== undefined,
@@ -133,6 +142,33 @@
     declaredPanes.length > 0 ? declaredPanes : manifestPanes,
   );
   const options = $derived(row?.instance?.module?.options ?? []);
+  // What the module's bundle added to its settings. Each placeholder is read
+  // once when the page opens, or when the bundle describes the setting again.
+  const settingHints = $derived(slots?.registry.settingHints(namespace) ?? {});
+  const placeholders = $state<Record<string, string>>({});
+  $effect(() => {
+    let current = true;
+    for (const [key, hint] of Object.entries(settingHints)) {
+      hint
+        .placeholder?.()
+        .then((value) => {
+          if (current && value !== undefined) placeholders[key] = value;
+        })
+        .catch(() => undefined);
+    }
+
+    return () => {
+      current = false;
+    };
+  });
+  const fieldHints = $derived(
+    Object.fromEntries(
+      Object.entries(settingHints).map(([key, hint]) => [
+        key,
+        { title: hint.title, placeholder: placeholders[key] },
+      ]),
+    ),
+  );
   const askedPorts = $derived(row?.instance?.module?.asked?.listen ?? []);
   // The routes whose body is written to the module's folder, with the limit
   // the operator approved (ADR-20261120-xys rule 5).
@@ -526,7 +562,7 @@
 {/snippet}
 
 {#snippet panePanel()}
-  <SlotOutlet screen="settings" name="settings" entry={tab} />
+  <SlotOutlet screen="settings" name="settings" {namespace} entry={tab} />
 {/snippet}
 
 {#snippet dependenciesPanel()}
@@ -632,6 +668,7 @@
     {@const instance = row.instance}
     <ModuleSettingsForm
       options={row.instance.module?.options ?? []}
+      hints={fieldHints}
       config={row.instance.config}
       locked={lockedReason}
       saving={catalogue.writing !== undefined}

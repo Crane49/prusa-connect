@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { browserStorage, forgetRemembered, theme } from '@prusa/connect-ui';
   import { operationTable } from '@prusa/connect';
   import {
@@ -52,7 +52,7 @@
   import FirstRun from './lib/first-run.svelte';
   import { saveBlob } from './lib/download';
   import { entries, log, navigate } from './lib/log';
-  import { APP_NAMESPACE, chooseLocale } from './lib/i18n';
+  import { APP_NAMESPACE, applyDefaultLocale, chooseLocale } from './lib/i18n';
   import {
     extensionDetailHref,
     moduleNav,
@@ -70,6 +70,12 @@
   import { type AppContext, type AppScreen, screenFor } from './lib/screens';
   import { LiveUpdates } from './lib/stores/live-updates.svelte';
   import { debounced, moduleRefresh } from './lib/stores/module-refresh';
+  import {
+    forgetEarlierPerson,
+    lastPerson,
+    RETURN_KEY,
+    rememberPerson,
+  } from './lib/stores/browser-state';
   import { forgetThePerson, personStores } from './lib/stores/person-stores';
   import {
     addressAfterExpiry,
@@ -98,8 +104,17 @@
     useServerAppearance = false,
     deviceThumbnail = (deviceId, path) =>
       deviceThumbnailUrlOf(client, deviceId, path),
+    startPage = (address) => {
+      globalThis.location.replace(address);
+    },
+    endedBefore = false,
   }: {
     navigation?: RouterNavigation;
+    // Loads a new document at the address, which is what a person leaving
+    // does: nothing the old document ran survives it.
+    startPage?: (address: string) => void;
+    // The page that sign-out loaded left a note that the session ended.
+    endedBefore?: boolean;
     useServerAppearance?: boolean;
     deviceThumbnail?: NonNullable<AppContext['deviceThumbnail']>;
   } = $props();
@@ -138,6 +153,19 @@
     if (failed === screen) reset();
   });
   const settings = new AppSettings(client);
+  // The settings take no credential, so they are read before anybody signs
+  // in: the sign-in screen draws in this deployment's language too. Every
+  // read applies the server's language, which gives way to one this browser
+  // already chose; a read that failed leaves the language as it is.
+  const readSettings = async (): Promise<void> => {
+    await settings.read();
+    if (useServerAppearance && settings.error === undefined) {
+      applyDefaultLocale(settings.defaultLanguage);
+    }
+  };
+  onMount(() => {
+    void readSettings();
+  });
 
   // A skin an older build left in this browser's storage is deleted.
   forgetRemembered(browserStorage(), 'skin');
@@ -185,6 +213,8 @@
       return session.status === 'signed-in';
     },
   );
+  // The slicer's logout is the page's own sign-out.
+  bridge?.onLogout(() => session.signOut());
   // The slicer holds nothing this server takes.
   let slicerStale = $state(bridge?.stale ?? false);
   bridge?.onStale(() => {
@@ -440,18 +470,47 @@
     void session.readSetup().then(() => session.read());
   });
 
+  // True once a person left this document, which a new one replaces. It is
+  // never reset, so nothing is drawn again for the next person here.
+  let leaving = $state(false);
+  // True while the storage an earlier person left is being cleared.
+  let clearing = $state(false);
+
+  // A person who signs in on a browser another person used last, or one with
+  // no recorded person, finds what the earlier person stored cleared before
+  // any signed-in screen is drawn. No module has run in this document yet, so
+  // it needs no new one. This runs once per document: a switch of person
+  // inside it is handled below.
+  let personChecked = false;
+  $effect.pre(() => {
+    if (personChecked || session.status !== 'signed-in') return;
+    const id = session.principal?.id;
+    if (id === undefined) return;
+    personChecked = true;
+    if (lastPerson() === id) return;
+    clearing = true;
+    void forgetEarlierPerson(id).then(() => {
+      clearing = false;
+    });
+  });
+
   // One person's data is never drawn for the next, and neither are the
   // modules admitted for them. This runs before the work below starts again
   // for the new person.
   forgetEachPerson(session, () => {
-    forgetThePerson({
+    // Nothing of this document is drawn again. On a switch the next person is
+    // recorded first, so their document does not clear again.
+    leaving = true;
+    if (session.principal !== undefined) rememberPerson(session.principal.id);
+    const refused = session.ended === 'refused';
+    void forgetThePerson({
       stores: person,
       loader,
-      router,
-      home:
-        session.ended === 'refused'
-          ? addressAfterExpiry(PATHS.home, router.path, router.search)
-          : PATHS.home,
+      home: refused
+        ? addressAfterExpiry(PATHS.home, router.path, router.search)
+        : PATHS.home,
+      refused,
+      load: startPage,
     });
     maintenance.reset();
   });
@@ -483,7 +542,12 @@
   // Nothing is fetched until there is a session to fetch it with. When
   // another person signs in from another tab, this runs again for them.
   whileSignedIn(session, () => {
-    void settings.read();
+    // The read on mount answers for everybody: this joins it while it is out,
+    // and tries again only when it failed.
+    void (async () => {
+      if (!settings.asked) await readSettings();
+      if (settings.error !== undefined) await readSettings();
+    })();
     void appVersion.load();
     // The bell names a printer asking to join by its model.
     void deviceModels.read();
@@ -534,8 +598,6 @@
 
   // The issuer sends the browser back to `/`, so the address the sign-in was
   // carrying waits in sessionStorage across the round trip.
-  const RETURN_KEY = 'pcl.signin.return';
-
   const signInThroughProvider = (): void => {
     signInFailure = undefined;
     try {
@@ -629,8 +691,11 @@
 {/snippet}
 
 <svelte:boundary onerror={logCrash}>
-  {#if !session.setupAsked || session.status === 'unknown'}
-    <!-- Neither question has been answered yet. -->
+  {#if !session.setupAsked || session.status === 'unknown' || (useServerAppearance && !settings.asked)}
+    <!-- Neither question has been answered yet, or the language and the
+         theme of this deployment are not known yet. -->
+  {:else if leaving || clearing}
+    <!-- A new document is loading, or the storage is being cleared. -->
   {:else if firstRun}
     <FirstRun
       flow={setupFlow}
@@ -642,6 +707,11 @@
       onfinish={async (
         credentials: { username: string; password: string } | undefined,
       ) => {
+        // The first run restarted the server with its new settings, and the
+        // page did not reload: the title, the language, the printer address
+        // and the rest are read again before the frame draws. They are read
+        // before signing in, so a read that fails is tried again at sign-in.
+        await readSettings();
         if (credentials !== undefined) {
           await session.signIn(credentials.username, credentials.password);
         }
@@ -657,7 +727,9 @@
     <SignInScreen
       {host}
       instanceName={settings.title}
-      ended={session.ended}
+      ended={session.ended === 'never' && endedBefore
+        ? 'refused'
+        : session.ended}
       busy={session.busy}
       failure={signInFailure}
       error={session.error}

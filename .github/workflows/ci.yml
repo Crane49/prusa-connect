@@ -271,8 +271,38 @@ jobs:
         # difference from the target is what the pull request changes.
         echo "WRITING_STYLE_BASE=${STYLE_BASE:-${RANGE%%..*}}" >> "$GITHUB_ENV"
 
+    # A fork brings in its parent's main branch with a merge, and the range
+    # above then holds the parent's commits. The fork did not write them and
+    # cannot rewrite them without leaving the parent's history, and the parent
+    # judged them when they arrived there. So in a fork the parent's main branch
+    # is fetched, and the two gates below skip what it holds. A repository that
+    # is not a fork skips this step and judges the whole range.
+    - name: Name the parent's main branch in a fork
+      id: parent
+      if: ${{ !cancelled() && steps.range.outcome == 'success' && github.event.repository.fork }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        PARENT=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // empty')
+        BRANCH=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.default_branch // empty')
+        if [ -z "$PARENT" ] || [ -z "$BRANCH" ]; then
+          echo "::error::$GITHUB_REPOSITORY is a fork, and GitHub named no parent or no main branch for it"
+          exit 1
+        fi
+        git fetch --no-tags --quiet "https://github.com/$PARENT" "+refs/heads/$BRANCH:refs/parent/main"
+        echo "the parent is $PARENT, and its branch $BRANCH is at $(git rev-parse --short refs/parent/main)"
+        echo "ref=refs/parent/main" >> "$GITHUB_OUTPUT"
+
+    # EXCLUDE_PARENT goes to the two gates below by step and never to the job
+    # through GITHUB_ENV. The architecture tests run these scripts in fixture
+    # clones that do not hold the ref, and an inherited value failed them.
+    # Outside a fork the step above is skipped, the value is empty, and both
+    # gates read empty as unset.
     - name: Run the changelog gates
       if: ${{ !cancelled() && steps.range.outcome == 'success' }}
+      env:
+        EXCLUDE_PARENT: ${{ steps.parent.outputs.ref }}
       run: make changelog-check RANGE="$RANGE"
 
     # The commit-message gates of .agents/rules/git-discipline.md. Same reason
@@ -281,6 +311,8 @@ jobs:
     # once, when it arrives, and check 4 reads the window ending at its tip.
     - name: Run the commit message gates
       if: ${{ !cancelled() && steps.range.outcome == 'success' }}
+      env:
+        EXCLUDE_PARENT: ${{ steps.parent.outputs.ref }}
       run: make commit-style-check RANGE="$RANGE"
 
     # WRITING_STYLE_BASE is set by the range step above and reaches the script

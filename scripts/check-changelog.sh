@@ -13,7 +13,8 @@
 # range to check something else: `scripts/check-changelog.sh main..HEAD`.
 #
 # EXCLUDE_PUBLISHED in the environment narrows that range to the commits no
-# remote-tracking ref already holds. See where it is read, below.
+# remote-tracking ref already holds. EXCLUDE_PARENT narrows it to the commits a
+# fork's parent does not hold. See where each is read, below.
 #
 # Nothing at or below FLOOR is judged. The rule landed in b935cff and a commit
 # written before it could not carry a trailer, so a range reaching further back
@@ -96,7 +97,7 @@ fi
 # written by someone else, and unrewritable. EXCLUDE_PUBLISHED narrows the two
 # enumerations below to the commits no remote-tracking ref already holds.
 # .githooks/pre-push sets it. CI never does, because a pull request is answerable
-# for its whole range.
+# for its whole range, apart from the parent's commits that EXCLUDE_PARENT names.
 #
 # The value appends to an existing `--not` and never opens a second one. A second
 # `--not` reverses the first back, so `--not "$FLOOR" --not --remotes` would ask
@@ -104,6 +105,24 @@ fi
 # there yet, one is opened here; empty, it selects nothing and git ignores it.
 EXCLUDED=""
 [ -n "${EXCLUDE_PUBLISHED:-}" ] && EXCLUDED="--remotes"
+
+# A fork merges its parent's main branch, and that merge carries commits the
+# fork did not write and cannot rewrite. The parent judged them when they
+# arrived there. EXCLUDE_PARENT names a ref that holds the parent's main branch,
+# and the commits it reaches are not judged here. CI sets it in a fork only.
+# A ref that does not resolve fails the gate: excluding nothing would judge
+# the parent's commits again and fail on them, and the cause would be hidden.
+if [ -n "${EXCLUDE_PARENT:-}" ]; then
+	if ! git rev-parse -q --verify "$EXCLUDE_PARENT^{commit}" >/dev/null 2>&1; then
+		echo "changelog: EXCLUDE_PARENT names $EXCLUDE_PARENT, which is not a commit in this clone."
+		echo "  Fetch the parent's main branch into that ref, or unset EXCLUDE_PARENT."
+		exit 1
+	fi
+	PARENT_HOLDS=$(git rev-list --count --no-merges "$RANGE" --not $EXCLUDED 2>/dev/null || echo 0)
+	EXCLUDED="$EXCLUDED $EXCLUDE_PARENT"
+	PARENT_HOLDS=$((PARENT_HOLDS - $(git rev-list --count --no-merges "$RANGE" --not $EXCLUDED 2>/dev/null || echo 0)))
+	echo "changelog: $PARENT_HOLDS commit(s) in $RANGE are on $EXCLUDE_PARENT, the parent's main branch, and are not judged"
+fi
 
 ALL=$(git rev-list --no-merges "$RANGE" --not $EXCLUDED 2>/dev/null || true)
 COMMITS=$(git rev-list --no-merges "$RANGE" --not "$FLOOR" $EXCLUDED 2>/dev/null || true)
