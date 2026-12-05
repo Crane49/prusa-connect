@@ -21,7 +21,8 @@
 #                    pre-push hook and CI. RANGE defaults to @{upstream}..HEAD.
 #
 # EXCLUDE_PUBLISHED in the environment narrows range mode to the commits no
-# remote-tracking ref already holds. See where it is read, below.
+# remote-tracking ref already holds. EXCLUDE_PARENT narrows it to the commits a
+# fork's parent does not hold. See where each is read, below.
 #
 # Range mode exists for the same reason scripts/check-changelog.sh has one: a
 # clone that never ran `make install-hooks` commits with no hook at all, so a
@@ -512,7 +513,7 @@ fi
 # written by someone else, and unrewritable. EXCLUDE_PUBLISHED narrows the
 # enumeration below to the commits no remote-tracking ref already holds.
 # .githooks/pre-push sets it. CI never does, because a pull request is answerable
-# for its whole range.
+# for its whole range, apart from the parent's commits that EXCLUDE_PARENT names.
 #
 # The value appends to an existing `--not` and never opens a second one. A second
 # `--not` reverses the first back, so `--not "$FLOOR" --not --remotes` would ask
@@ -520,6 +521,26 @@ fi
 # there yet, one is opened here; empty, it selects nothing and git ignores it.
 EXCLUDED=""
 [ -n "${EXCLUDE_PUBLISHED:-}" ] && EXCLUDED="--remotes"
+
+# A fork merges its parent's main branch, and that merge carries commits the
+# fork did not write and cannot rewrite. The parent judged them when they
+# arrived there. EXCLUDE_PARENT names a ref that holds the parent's main branch,
+# and the commits it reaches are not judged here. CI sets it in a fork only.
+# A ref that does not resolve fails the gate: excluding nothing would judge
+# the parent's commits again and fail on them, and the cause would be hidden.
+# The window for check 4 below keeps them, for the reason it keeps published
+# commits.
+if [ -n "${EXCLUDE_PARENT:-}" ]; then
+	if ! git rev-parse -q --verify "$EXCLUDE_PARENT^{commit}" >/dev/null 2>&1; then
+		echo "$CROSS EXCLUDE_PARENT names $EXCLUDE_PARENT, which is not a commit in this clone."
+		echo "  Fetch the parent's main branch into that ref, or unset EXCLUDE_PARENT."
+		exit 1
+	fi
+	PARENT_HOLDS=$(git rev-list --count --no-merges "$RANGE" --not $EXCLUDED 2>/dev/null || echo 0)
+	EXCLUDED="$EXCLUDED $EXCLUDE_PARENT"
+	PARENT_HOLDS=$((PARENT_HOLDS - $(git rev-list --count --no-merges "$RANGE" --not $EXCLUDED 2>/dev/null || echo 0)))
+	echo "commit style: $PARENT_HOLDS commit(s) in $RANGE are on $EXCLUDE_PARENT, the parent's main branch, and are not judged"
+fi
 
 # The set check 6 judges, as %h so it matches the label the same format writes.
 # Range mode reads it; message mode judges every message and never looks.
