@@ -89,7 +89,14 @@ func TestTheGatesSkipWhatTheParentHolds(t *testing.T) {
 
 		cmd := exec.Command(shell, script, base+"..HEAD")
 		cmd.Dir = clone
-		cmd.Env = os.Environ()
+
+		// A value from the caller's environment would decide the case this
+		// test means to set, so both narrowing variables are dropped first.
+		for _, entry := range os.Environ() {
+			if !strings.HasPrefix(entry, "EXCLUDE_PARENT=") && !strings.HasPrefix(entry, "EXCLUDE_PUBLISHED=") {
+				cmd.Env = append(cmd.Env, entry)
+			}
+		}
 
 		if parent != "" {
 			cmd.Env = append(cmd.Env, "EXCLUDE_PARENT="+parent)

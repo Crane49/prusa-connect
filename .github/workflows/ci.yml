@@ -292,10 +292,17 @@ jobs:
         fi
         git fetch --no-tags --quiet "https://github.com/$PARENT" "+refs/heads/$BRANCH:refs/parent/main"
         echo "the parent is $PARENT, and its branch $BRANCH is at $(git rev-parse --short refs/parent/main)"
-        echo "EXCLUDE_PARENT=refs/parent/main" >> "$GITHUB_ENV"
+        echo "ref=refs/parent/main" >> "$GITHUB_OUTPUT"
 
+    # EXCLUDE_PARENT goes to the two gates below by step and never to the job
+    # through GITHUB_ENV. The architecture tests run these scripts in fixture
+    # clones that do not hold the ref, and an inherited value failed them.
+    # Outside a fork the step above is skipped, the value is empty, and both
+    # gates read empty as unset.
     - name: Run the changelog gates
       if: ${{ !cancelled() && steps.range.outcome == 'success' }}
+      env:
+        EXCLUDE_PARENT: ${{ steps.parent.outputs.ref }}
       run: make changelog-check RANGE="$RANGE"
 
     # The commit-message gates of .agents/rules/git-discipline.md. Same reason
@@ -304,6 +311,8 @@ jobs:
     # once, when it arrives, and check 4 reads the window ending at its tip.
     - name: Run the commit message gates
       if: ${{ !cancelled() && steps.range.outcome == 'success' }}
+      env:
+        EXCLUDE_PARENT: ${{ steps.parent.outputs.ref }}
       run: make commit-style-check RANGE="$RANGE"
 
     # WRITING_STYLE_BASE is set by the range step above and reaches the script
