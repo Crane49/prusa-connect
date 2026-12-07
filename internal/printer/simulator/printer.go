@@ -172,6 +172,14 @@ type Printer struct {
 	offline bool
 	online  chan struct{}
 	delay   time.Duration
+	// startStall is how long a valid START_PRINT holds the whole printer,
+	// stallFrame whether one telemetry frame leaves first, and stalled is true
+	// while it holds. See SetStartStall.
+	startStall time.Duration
+	stallFrame bool
+	stalled    bool
+	// silent is SetSilent.
+	silent bool
 	// acceptFirst answers every command with ACCEPTED before its own answer,
 	// as the Prusa Connect SDK does. See SetAcceptFirst.
 	acceptFirst bool
@@ -186,6 +194,9 @@ type Printer struct {
 	// means the id of the command that started it.
 	nextJobID uint32
 	lastJob   job
+	// announced is the state the last STATE_CHANGED told the host. See
+	// announceState.
+	announced string
 	// jobState is what JOB_INFO says the print is doing. It is not the machine's
 	// state: Buddy reports one of PRINTING, FINISHED and IDLE for a print and
 	// ten words for itself (Prusa-Firmware-Buddy/src/state/printer_state.cpp:563),
@@ -450,6 +461,8 @@ func (p *Printer) session(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+
+	conn.SetPingHandler(p.pingHandler(conn))
 
 	if !p.beginSession(conn) {
 		// The printer was taken offline while this dial was in flight. Serving

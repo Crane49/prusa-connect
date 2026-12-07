@@ -64,8 +64,12 @@ authors=$(gh api --paginate "repos/$REPO/pulls/$PR/commits" \
 missing=()
 while IFS= read -r author; do
 	[ -n "$author" ] || continue
+	# A bot is skipped whether GitHub links its commit to the bot account or
+	# leaves only the bot's noreply address, as it does for some commits that
+	# github-actions[bot] makes in a workflow.
 	case "$author" in
 	*"[bot]") continue ;;
+	"an unlinked author, "*"[bot]@users.noreply.github.com") continue ;;
 	esac
 	if ! grep -qxF "$author" <<<"$signed"; then
 		missing+=("$author")

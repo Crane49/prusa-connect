@@ -182,7 +182,10 @@ sequenceDiagram
 5. `awaitAnswer` waits for the event with the same id. It also stops at the
    command deadline of 60 seconds, when the connection ends or when the session
    closes. The result is then `COMMAND_UNANSWERED`, and the driver never sends
-   the frame again, because the printer may have done the work. `RESET_PRINTER`
+   the frame again, because the printer may have done the work.
+   `START_PRINT` waits for `start_print_deadline` instead, 120 seconds by
+   default. The firmware answers it only once it has taken the start and sends
+   nothing until then, so the connection stays open through that silence. `RESET_PRINTER`
    and `M999 R` reboot the printer, which drops the socket before it can
    answer, so for these two a connection that ends counts as success. A G-code
    command answered `ACCEPTED` is still running on the printer, which refuses
@@ -253,13 +256,14 @@ folder names the module, and `make compose-build` builds a binary with it.
    printer sent. `dispatchTelemetry` and `dialogPayload` keep the
    `json.RawMessage`. Decoding a number into a Go float and encoding it again
    changes large integers and the number of decimals.
-3. `Session.report` never blocks. When the inbox of 64 patches is full, it
-   removes the oldest patch, counts it in `dropped` and adds the new one. A
-   blocking `report` stops the read goroutine, and then no command gets its
-   answer while the host is slow. The doc comment on `Session.State` in
-   `sdk/connectorapi` asks the same of every driver. Never wait for the host,
-   bound what waits, drop the oldest and count it. `connectorapi.CountsLink` is
-   how the host reads that count.
+3. `Session.report` never blocks. The inbox holds 64 patches for a printer
+   with one head and more for one with several (see `patchBacklogFor`). When
+   it is full, `report` removes the oldest patch, counts it in `dropped` and
+   adds the new one. A blocking `report` stops the read goroutine, and then no
+   command gets its answer while the host is slow. The doc comment on
+   `Session.State` in `sdk/connectorapi` asks the same of every driver. Never
+   wait for the host, bound what waits, drop the oldest and count it.
+   `connectorapi.CountsLink` is how the host reads that count.
 4. A dialog patch does not go through the inbox. Each path in `dialogPaths` has
    its own slot in `reserved`, a newer value replaces the one that waits, and
    `patchPump` sends the slots first. The printer sends the text of a dialog
@@ -335,7 +339,7 @@ the serial and the model.
 |---|---|---|
 | the registration table is full of approved entries | refuses the new registration with status 503 and `Retry-After` | log `the registration table is full` |
 | the token or the fingerprint is wrong | status 401 on the WebSocket path, status 403 on the auth path | nothing in the log |
-| the printer answers no ping for 60 seconds | `read` ends, `detach` keeps the session and its queue | event `presence changed`, `pcl_printer_up` |
+| the printer answers no ping for 60 seconds, or for the start deadline and 60 seconds more while a `START_PRINT` waits | `read` ends, `detach` keeps the session and its queue | event `presence changed`, `pcl_printer_up` |
 | the printer sends a frame the driver cannot read | drops the frame, keeps the connection, counts it | `link.refused_frames`, one warning for each connection |
 | the host reads patches too slowly | drops the oldest patch | `link.dropped_telemetry` |
 | the queue of a session is full | refuses the command | status 409, `COMMAND_QUEUE_FULL` |
