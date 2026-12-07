@@ -1,0 +1,15 @@
+# Host ports of the Fractal test tree, so the browser on the host reaches each
+# server. Each reads from the root .env with a default. The test opens them as
+# <node>.localhost:<port>: a browser keeps cookies per host name and not per
+# port, and each server sets a session cookie of its own.
+services:
+  fractal-hq:
+    ports: ["127.0.0.1:${FRACTAL_HQ_PORT:-18300}:8080"]
+  fractal-brno:
+    ports: ["127.0.0.1:${FRACTAL_BRNO_PORT:-18301}:8080"]
+  fractal-praha:
+    ports: ["127.0.0.1:${FRACTAL_PRAHA_PORT:-18302}:8080"]
+  fractal-zabovresky:
+    ports: ["127.0.0.1:${FRACTAL_ZABOVRESKY_PORT:-18303}:8080"]
+  fractal-vinohrady:
+    ports: ["127.0.0.1:${FRACTAL_VINOHRADY_PORT:-18304}:8080"]

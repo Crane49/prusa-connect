@@ -1,0 +1,8 @@
+# The Fractal test tree: servers joined by Fractal, with simulated printers.
+# `make fractal-check` builds it, starts it under a project name of its own,
+# runs frontend/test/fractal against it and removes it.
+name: prusa-connect-fractal
+include:
+  - path:
+      - docker/fractal-fixture/fractal-fixture.yml
+      - docker/fractal-fixture/fractal-fixture.local.yml

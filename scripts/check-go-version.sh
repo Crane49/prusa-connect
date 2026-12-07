@@ -111,7 +111,7 @@ echo "go.mod pins Go $PIN"
 SDK_PIN="$(awk '/^go /{print $2; exit}' "$ROOT/sdk/go.mod")"
 [ "$SDK_PIN" = "$PIN" ] && ok "sdk/go.mod" || fail "sdk/go.mod pins $SDK_PIN"
 
-for f in docker/server/Dockerfile docker/server/Dockerfile.dev .github/dockerfiles/Dockerfile.build docker/mockup/Dockerfile; do
+for f in docker/server/Dockerfile docker/server/Dockerfile.dev .github/dockerfiles/Dockerfile.build docker/mockup/Dockerfile docker/printersim-fixture/Dockerfile; do
   ARG_PIN="$(grep -m1 '^ARG GO_VERSION=' "$ROOT/$f" | cut -d= -f2)"
   [ "$ARG_PIN" = "$PIN" ] && ok "$f" || fail "$f has ARG GO_VERSION=$ARG_PIN"
 done
@@ -135,7 +135,7 @@ RACE_PIN="$(grep -m1 -E "$FROM_GOLANG" "$ROOT/docker/race/Dockerfile" \
 # digest, which the check above ties to the release go.mod pins.
 RACE_DIGEST="$(grep -m1 -E "$FROM_GOLANG" "$ROOT/docker/race/Dockerfile" \
   | sed -E 's/.*@(sha256:[0-9a-f]+).*/\1/' || true)"
-for f in docker/server/Dockerfile docker/server/Dockerfile.dev .github/dockerfiles/Dockerfile.build docker/mockup/Dockerfile; do
+for f in docker/server/Dockerfile docker/server/Dockerfile.dev .github/dockerfiles/Dockerfile.build docker/mockup/Dockerfile docker/printersim-fixture/Dockerfile; do
   BUILDER_DIGEST="$(grep -m1 -E "$FROM_GOLANG" "$ROOT/$f" | sed -E 's/.*@(sha256:[0-9a-f]+).*/\1/' || true)"
   [ "$BUILDER_DIGEST" = "$RACE_DIGEST" ] && ok "$f golang digest" \
     || fail "$f builds FROM golang@$BUILDER_DIGEST, docker/race/Dockerfile names $RACE_DIGEST"
