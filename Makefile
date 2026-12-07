@@ -1,6 +1,6 @@
 # Run `make` to see the list of available commands.
 
-.PHONY: help run demo-modules demo install-deps install-hooks generate-printer-config certificate-server certificate-prusa certificate-all server-up server-down server-restart status logs build sync-version build-config _build-full-binary build-full build-ci build-minimal _printer-build-inputs build-printer build-cross _build-cross-full _build-cross-minimal print-build-tags compose-build compose-check _ensure-pnpm clean clean-js clean-frontend clean-docs test test-unit test-race test-race-linux test-engines test-engines-down module-database-e2e upgrade-process-e2e test-adapters fixtures-up fixtures-down postgres-dev-up postgres-dev-down postgres-dev-reset test-matrix test-matrix-full test-e2e test-firmware mini404-smoke firmware-up test-printer test-minimal test-config test-full coverage coverage-integration journey-check fractal-check oidc-providers-check preflight test-shard go-cache-warm ci-local ci-local-fast ci-local-list pre-commit lint lint-fix style-check arch-check workflows-check secrets-check makefile-check changelog-check changelog-new changelog-preview commit-style-check adr-new migration-new hooks-check go-version-check vuln-check binary-check deadcode-check sdk-check side-modules-check api-check api-accept vocab-check vocab-accept generate-error-codes error-codes-check generate-extensions extensions-check generate-capabilities capabilities-check generate-resource-kinds resource-kinds-check generate-authz-vocabulary authz-vocabulary-check generate-event-types event-types-check generate-slots slots-check generate-device-issues device-issues-check generate-device-models device-models-check generate-printer-error-codes generate-wire-protocol wire-check generate-openapi openapi-check docs install-docs-deps docs-site-check docs-links-check docs-tables-check docs-check generate-config-reference config-reference-check generate-sdk-reference sdk-reference-check docs-up docs-down _client-sdk-deps client-sdk-build generate-client-sdk client-sdk-check client-sdk-install-check fractal-client-build _client-ui-deps client-ui-build client-ui-lint client-ui-svelte-check client-ui-test client-ui-storybook client-ui-check _app-deps frontend-build frontend-storybook-deps frontend-storybook design-check fleet-stats-ui-build frontend-check embed-app embedded-app-check clean-app registry-up registry-down registry-reset registry-publish registry-status registry-use scaffold-driver new-module example-spools-check docker-check docker-clean mockup-up mockup-status mockup-seed mockup-check mockup-down release-alpha release-beta release-stable
+.PHONY: help run demo-modules demo install-deps install-hooks generate-printer-config certificate-server certificate-prusa certificate-all server-up server-down server-restart status logs build sync-version build-config _build-full-binary build-full build-ci build-minimal _printer-build-inputs build-printer build-cross _build-cross-full _build-cross-minimal print-build-tags compose-build compose-check _ensure-pnpm clean clean-js clean-frontend clean-docs test test-unit test-race test-race-linux test-engines test-engines-down module-database-e2e upgrade-process-e2e test-adapters fixtures-up fixtures-down postgres-dev-up postgres-dev-down postgres-dev-reset test-matrix test-matrix-full test-e2e test-firmware mini404-smoke firmware-up test-printer test-minimal test-config test-full coverage coverage-integration journey-check fractal-check fractal-up fractal-down oidc-providers-check preflight test-shard go-cache-warm ci-local ci-local-fast ci-local-list pre-commit lint lint-fix style-check arch-check workflows-check secrets-check makefile-check changelog-check changelog-new changelog-preview commit-style-check adr-new migration-new hooks-check go-version-check vuln-check binary-check deadcode-check sdk-check side-modules-check api-check api-accept vocab-check vocab-accept generate-error-codes error-codes-check generate-extensions extensions-check generate-capabilities capabilities-check generate-resource-kinds resource-kinds-check generate-authz-vocabulary authz-vocabulary-check generate-event-types event-types-check generate-slots slots-check generate-device-issues device-issues-check generate-device-models device-models-check generate-printer-error-codes generate-wire-protocol wire-check generate-openapi openapi-check docs install-docs-deps docs-site-check docs-links-check docs-tables-check docs-check generate-config-reference config-reference-check generate-sdk-reference sdk-reference-check docs-up docs-down _client-sdk-deps client-sdk-build generate-client-sdk client-sdk-check client-sdk-install-check fractal-client-build _client-ui-deps client-ui-build client-ui-lint client-ui-svelte-check client-ui-test client-ui-storybook client-ui-check _app-deps frontend-build frontend-storybook-deps frontend-storybook design-check fleet-stats-ui-build frontend-check embed-app embedded-app-check clean-app registry-up registry-down registry-reset registry-publish registry-status registry-use scaffold-driver new-module example-spools-check docker-check docker-clean mockup-up mockup-status mockup-seed mockup-check mockup-down release-alpha release-beta release-stable
 
 CONFIG_FILE ?= config/config.yaml
 EXTRA_BUILD_TAGS ?=
@@ -729,6 +729,32 @@ journey-check: ## (go, pnpm, node, curl, a Playwright Chromium) a person uploads
 # started by a person.
 fractal-check: ## (docker, pnpm, node) a tree of servers joined by Fractal grows, driven in a real browser
 	bash scripts/check-fractal.sh
+
+# The same tree for a person to click through. It runs under a compose project
+# of its own, so fractal-check neither prepares nor removes it, and nothing in
+# it is set up: every server waits for its first-run wizard, every printer for
+# its approval and every server below for its admission. The host ports are
+# the ones fractal-check uses, so the two do not run at once.
+FRACTAL_MANUAL = docker compose -p prusa-connect-fractal-manual -f docker-compose.fractal.yml
+
+fractal-up: ## (docker) start the Fractal test tree to click through by hand, with nothing set up
+	@$(REQUIRE_DOCKER)
+	@echo "Building the server image and the printer simulator..."
+	@docker compose -f docker-compose.yml build prusa-connect
+	@$(FRACTAL_MANUAL) --profile later build
+	@$(FRACTAL_MANUAL) up --detach --wait --no-build
+	@echo "OK    the tree is up. The first-run code of every server is fractal-fixture-2026."
+	@echo "      hq          http://hq.localhost:$${FRACTAL_HQ_PORT:-18300}"
+	@echo "      brno        http://brno.localhost:$${FRACTAL_BRNO_PORT:-18301}"
+	@echo "      praha       http://praha.localhost:$${FRACTAL_PRAHA_PORT:-18302}"
+	@echo "      zabovresky  http://zabovresky.localhost:$${FRACTAL_ZABOVRESKY_PORT:-18303}"
+	@echo "      The rest of the tree starts by name, vinohrady on $${FRACTAL_VINOHRADY_PORT:-18304}:"
+	@echo "      $(FRACTAL_MANUAL) up -d fractal-vinohrady fractal-vinohrady-printer-1"
+	@echo "      and fractal-{brno,praha,zabovresky}-printer-2."
+	@echo "      scripts/conctl.sh does by hand what the pages do not offer yet: conctl.sh help"
+
+fractal-down: ## (docker) stop the tree fractal-up started and remove everything it held
+	@$(FRACTAL_MANUAL) --profile later down --volumes --remove-orphans --timeout 1
 
 # This walks the first-run wizard to the sign-in at a real OpenID Connect
 # provider, through the restart, and signs people in and out at Keycloak,

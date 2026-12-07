@@ -18,6 +18,10 @@
 # compose project, and FRACTAL_<SERVER>_PORT another host port, so two runs can
 # stand beside each other.
 #
+# The tree a test left behind is the tree after the tests. `make fractal-up`
+# starts it with nothing set up and nothing run over it, to click through by
+# hand, and `make fractal-down` removes it.
+#
 # It needs Docker with compose, pnpm and node. It starts nothing outside the
 # compose project it names.
 set -eu
