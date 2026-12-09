@@ -109,18 +109,47 @@ export const denied = async (): Promise<string[]> =>
     .split('\n')
     .filter((line) => line !== '');
 
+/** What one allow rule of a router let through, since the router started. */
+export interface Passed {
+  /** The connections it let in, each counted by its first packet. */
+  readonly opened: number;
+  /** The bytes on its protocols and ports into the site. */
+  readonly into: number;
+  /** The bytes back out of the site on its ports: the answers. */
+  readonly back: number;
+}
+
+/** What the rule with this name let through the router of a site. */
+export const passedThrough = async (
+  site: ServerName,
+  rule: string,
+): Promise<Passed> => {
+  for (const line of (await fence(site, 'counters')).split('\n')) {
+    const [name, opened, into, back] = line.split(' ');
+    if (name === rule) {
+      return { opened: Number(opened), into: Number(into), back: Number(back) };
+    }
+  }
+
+  throw new Error(`the router of ${site} has no rule ${rule}`);
+};
+
 /** Makes every router forget what it dropped. */
 export const forgetDenied = async (): Promise<void> => {
   await Promise.all(SITES.map((site) => fence(site, 'clear')));
 };
 
+/** The sites with a machine in their LAN that tries connections, fractal-probe-<site>. */
+export type ProbedSite = 'hq' | 'brno';
+
 /**
- * Whether a machine in the LAN of hq can open a TCP connection to a port of
- * a host, as one of the servers there could. A failure to start the machine
- * reads as no connection too, so a test that expects none checks that the
- * router saw it as well.
+ * Whether a machine in the LAN of a site can open a TCP connection to a port
+ * of a host, as the server there could. A failure to start the machine reads
+ * as no connection too, so a test that expects none checks that the router
+ * saw it as well.
  */
-export const reachableFromHq = async (
+export const reachableFrom = async (
+  site: ProbedSite,
   host: string,
   port: number,
 ): Promise<boolean> => {
@@ -129,7 +158,7 @@ export const reachableFromHq = async (
       'run',
       '--rm',
       '--no-deps',
-      'fractal-probe-hq',
+      `fractal-probe-${site}`,
       '-z',
       '-w',
       '2',

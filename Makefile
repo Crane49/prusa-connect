@@ -753,7 +753,7 @@ fractal-up: ## (docker) start the Fractal test tree to click through by hand, wi
 	@echo "      and fractal-{brno,praha,zabovresky}-printer-2."
 	@echo "      scripts/conctl.sh does by hand what the pages do not offer yet: conctl.sh help"
 	@echo "      Each server is in a site of its own behind fractal-router-<site>, which lets"
-	@echo "      only a server below open the NATS ports of the one above. What it dropped:"
+	@echo "      only a server below open the Fractal ports of the one above. What it dropped:"
 	@echo "      $(FRACTAL_MANUAL) exec fractal-router-hq fence denied"
 
 fractal-down: ## (docker) stop the tree fractal-up started and remove everything it held

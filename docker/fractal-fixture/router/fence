@@ -14,7 +14,7 @@
 #   fence add '<rule>'       put one rule before every other one
 #   fence del <name>         take every rule of that name away
 #   fence refresh            find the published hosts again, after one restarted
-#   fence counters           the packets each named rule matched: <name> <packets>
+#   fence counters           what each named rule let through: <name> <opened> <bytes in> <bytes back>
 #   fence denied             what was dropped: <from> -> <to> <proto>/<port> <count>
 #   fence clear              forget what was dropped and zero the counters
 #
@@ -28,6 +28,12 @@
 #   deny  name=cut     from=brno to=hq
 #       who may open a connection to what. The first rule that matches decides,
 #       and the answers to an allowed connection pass on their own.
+#
+# fence counters reads, for each named rule, how many connections it let in,
+# counted by their first packet, and the bytes of the traffic on the protocols
+# and ports of an allow rule: into the site, and back out of it for tcp and
+# udp, which are the answers. The bytes are counted by the ports, so two allow
+# rules with the same ports count the same bytes.
 #
 # from= and to= take a site, a list a,b, or *. tcp= and udp= take ports, a
 # list 4222,7422 or a range 8800-8810. icmp= takes a type, such as
@@ -180,6 +186,41 @@ filter() {
 	done
 }
 
+# tally prints the rules that count the bytes of one allow line, for this
+# site: into the site, and back out of it for tcp and udp. They decide
+# nothing: a packet goes on through FORWARD after them.
+tally() {
+	echo "$1" | while IFS='|' read -r kind name from to tcp udp icmp site host; do
+		[ "$kind" = allow ] || continue
+		expand "$to" | grep -qx "$SITE" || continue
+		lan=$(iface_of "$SITE")
+		for source in $(expand "$from"); do
+			[ "$source" = "$SITE" ] && continue
+			in=$(iface_of "$source")
+			matches "$tcp" "$udp" "$icmp" | while read -r match; do
+				echo "-i $in -o $lan $match -m comment --comment into:$name"
+				case $match in
+				*--dports*) echo "-i $lan -o $in $(echo "$match" | sed 's/--dports/--sports/') -m comment --comment back:$name" ;;
+				'') echo "-i $lan -o $in -m comment --comment back:$name" ;;
+				esac
+			done
+		done
+	done
+}
+
+# install_rule appends the rules of one allow or deny line: the decision to FENCE,
+# and what counts its bytes to TALLY.
+install_rule() {
+	filter "$1" | while read -r rule; do
+		# shellcheck disable=SC2086 # a rule is words.
+		iptables -A FENCE $rule
+	done
+	tally "$1" | while read -r rule; do
+		# shellcheck disable=SC2086 # a rule is words.
+		iptables -A TALLY $rule
+	done
+}
+
 # publish installs the forwarding of every publish line of this site, after
 # taking away the forwarding installed before.
 publish() {
@@ -229,9 +270,12 @@ start() {
 	lan=$(iface_of "$SITE")
 
 	# What passes: the answers to what was let through, then the rules, and
-	# the rest is written down and dropped.
+	# the rest is written down and dropped. TALLY counts every packet first,
+	# and decides nothing.
 	iptables -N FENCE
+	iptables -N TALLY
 	iptables -P FORWARD DROP
+	iptables -A FORWARD -j TALLY
 	iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 	iptables -A FORWARD -j FENCE
 	iptables -A FORWARD -j NFLOG --nflog-group 1
@@ -251,10 +295,7 @@ start() {
 	iptables -t nat -A POSTROUTING -o "$lan" -m conntrack --ctstate DNAT -j MASQUERADE
 
 	printf '%s\n' "$rules" | grep -E '^(allow|deny)\|' | while read -r line; do
-		filter "$line" | while read -r rule; do
-			# shellcheck disable=SC2086 # a rule is words.
-			iptables -A FENCE $rule
-		done
+		install_rule "$line"
 	done
 
 	publish
@@ -283,25 +324,45 @@ add() {
 			iptables -I FENCE "$at" $rule
 			at=$((at + 1))
 		done < "$STATE/new"
+		tally "$line" | while read -r rule; do
+			# shellcheck disable=SC2086 # a rule is words.
+			iptables -A TALLY $rule
+		done
 		;;
 	esac
 }
 
 del() {
-	iptables -S FENCE | grep -- "--comment fence:$1 " | sed 's/^-A /-D /' | while read -r rule; do
+	{
+		iptables -S FENCE | grep -- "--comment fence:$1 "
+		iptables -S TALLY | grep -E -- "--comment (into|back):$1 "
+	} | sed 's/^-A /-D /' | while read -r rule; do
 		# shellcheck disable=SC2086 # the rule is words iptables printed.
 		iptables $rule
 	done
 }
 
 counters() {
-	iptables -L FENCE -v -n -x | awk '
-		match($0, /fence:[A-Za-z0-9_.-]+/) {
-			name = substr($0, RSTART + 6, RLENGTH - 6)
+	{
+		iptables -L FENCE -v -n -x
+		iptables -L TALLY -v -n -x
+	} | awk '
+		match($0, /(fence|into|back):[A-Za-z0-9_.-]+/) {
+			tag = substr($0, RSTART, RLENGTH)
+			at = index(tag, ":")
+			kind = substr(tag, 1, at - 1)
+			name = substr(tag, at + 1)
 			if (!(name in seen)) { order[++n] = name; seen[name] = 1 }
-			packets[name] += $1
+			if (kind == "fence") opened[name] += $1
+			else if (kind == "into") into[name] += $2
+			else back[name] += $2
 		}
-		END { for (i = 1; i <= n; i++) print order[i], packets[order[i]] }'
+		END {
+			for (i = 1; i <= n; i++) {
+				name = order[i]
+				print name, opened[name] + 0, into[name] + 0, back[name] + 0
+			}
+		}'
 }
 
 # denied names the site each dropped packet came from by the subnet its
@@ -371,6 +432,7 @@ denied) denied ;;
 clear)
 	: > "$DENIED"
 	iptables -Z FENCE
+	iptables -Z TALLY
 	;;
 *) die "unknown command '$cmd'. The commands are start, ready, add, del, refresh, counters, denied and clear" ;;
 esac

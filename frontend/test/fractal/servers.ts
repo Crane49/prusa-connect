@@ -6,6 +6,7 @@
 // core's routes and fractal-client for the routes of the Fractal module.
 import { PrusaConnect } from '@prusa/connect';
 import { bind, type Operations } from 'fractal-client';
+import type { Browser, Page } from 'playwright';
 import { type ServerName, serverUrl } from './tree.ts';
 
 /** The account the setup creates on every server of the tree. */
@@ -191,4 +192,23 @@ export const printersBelow = async (
   }
 
   return out;
+};
+
+/** A new browser window on a server's own page, signed in on the sign-in page. */
+export const signedInPage = async (
+  browser: Browser,
+  at: Server,
+): Promise<Page> => {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+  });
+  const page = await context.newPage();
+
+  await page.goto(`${at.url}/`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('textbox', { name: 'Username' }).fill(ACCOUNT.username);
+  await page.getByRole('textbox', { name: 'Password' }).fill(ACCOUNT.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForSelector('main', { timeout: 60_000 });
+
+  return page;
 };

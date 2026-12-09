@@ -15,12 +15,16 @@
 # Between the sites is fractal-router-<site>, one per site, which answers to
 # the public name of its site, <site>.wan, in every other site. A server joins
 # the server above it at that name, and the router of the site above forwards
-# only what FENCE_RULES publish and allow there: the NATS ports, opened from
-# below. Everything else is dropped, and `fence denied` in a router says what,
-# so a test can prove that the servers talk over Fractal alone and that a
-# connection is always opened by the server below. Inside its own site the
-# name <site>.wan is the server itself, as split DNS makes it on a real LAN:
-# the module joins the server's own printers to its advertised address.
+# only what FENCE_RULES publish and allow there: the NATS ports and the port
+# files of the Fractal module, 8443, opened from below. Everything else is
+# dropped, and `fence denied` in a router says what, so a test can prove that
+# the servers talk and pass files over Fractal alone and that a connection is
+# always opened by the server below. Inside its own site the name <site>.wan
+# is the server itself, as split DNS makes it on a real LAN: the module joins
+# the server's own printers to its advertised address.
+#
+# Every server has a files block, and its files address is http: the tree has
+# no certificates, so each server takes a server above whose address is http.
 #
 # A fixture, not a deployment: nothing here is worth keeping, and the test run
 # removes the containers and their volumes when it ends.
@@ -70,16 +74,23 @@ x-fractal-config: &fractal-config |
 x-fence-rules: &fence-rules |
   # What the router of each site forwards from outside, and to which host.
   # Only a server that takes servers below it publishes anything.
-  publish site=hq     host=fractal-hq     tcp=4222,7422
-  publish site=brno   host=fractal-brno   tcp=4222,7422
-  publish site=praha  host=fractal-praha  tcp=4222,7422
+  publish site=hq     host=fractal-hq     tcp=4222,7422,8443
+  publish site=brno   host=fractal-brno   tcp=4222,7422,8443
+  publish site=praha  host=fractal-praha  tcp=4222,7422,8443
 
   # Who may open a connection to what: a server below joins the NATS of the
-  # server above it, and nothing else crosses the border of a site.
-  allow name=brno-up        from=brno        to=hq     tcp=4222,7422
-  allow name=praha-up       from=praha       to=hq     tcp=4222,7422
-  allow name=zabovresky-up  from=zabovresky  to=brno   tcp=4222,7422
-  allow name=vinohrady-up   from=vinohrady   to=praha  tcp=4222,7422
+  # server above it, and fetches the files the servers above share from the
+  # port files of the server above it. Nothing else crosses the border of a
+  # site. The files have rules of their own, so a test reads from their
+  # counters that a file crossed a border over Fractal.
+  allow name=brno-up              from=brno        to=hq     tcp=4222,7422
+  allow name=praha-up             from=praha       to=hq     tcp=4222,7422
+  allow name=zabovresky-up        from=zabovresky  to=brno   tcp=4222,7422
+  allow name=vinohrady-up         from=vinohrady   to=praha  tcp=4222,7422
+  allow name=brno-files-up        from=brno        to=hq     tcp=8443
+  allow name=praha-files-up       from=praha       to=hq     tcp=8443
+  allow name=zabovresky-files-up  from=zabovresky  to=brno   tcp=8443
+  allow name=vinohrady-files-up   from=vinohrady   to=praha  tcp=8443
 
 x-fractal-node: &fractal-node
   # The server image of this checkout as it is. The tree's configuration is
@@ -187,6 +198,39 @@ x-fractal-router: &fractal-router
         cpus: "0.02"
         memory: 8M
 
+x-fractal-probe: &fractal-probe
+  image: prusa-connect-fractal-router:local
+  profiles: [probe]
+  entrypoint: ["nc"]
+  restart: "no"
+  env_file:
+    - path: ../../.env
+      required: false
+  labels:
+    com.prusa3d.description: "A machine in the LAN of one site that tries connections"
+    com.prusa3d.service: "test-fixture"
+  healthcheck:
+    test: ["CMD", "true"]
+    interval: 5s
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "1m"
+      max-file: "1"
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  deploy:
+    resources:
+      limits:
+        cpus: "0.1"
+        memory: 16M
+      reservations:
+        cpus: "0.01"
+        memory: 8M
+
 x-fractal-printer: &fractal-printer
   image: prusa-connect-printersim-fixture:local
   build:
@@ -233,6 +277,7 @@ services:
       FRACTAL_CONFIG: *fractal-config
       FRACTAL_SETTINGS: >-
         {"node_id": "hq", "data_dir": "/data/fractal",
+         "files": {"base_url": "http://hq.wan:8443", "allow_cleartext_parent": true},
          "accept": {"advertise": "nats://hq.wan:7422", "client_listen": "0.0.0.0:4222",
                     "leaf_listen": "0.0.0.0:7422", "ask_first": true},
          "shadow": {"patterns": ["*"]},
@@ -248,6 +293,7 @@ services:
       FRACTAL_CONFIG: *fractal-config
       FRACTAL_SETTINGS: >-
         {"node_id": "brno", "data_dir": "/data/fractal",
+         "files": {"base_url": "http://brno.wan:8443", "allow_cleartext_parent": true},
          "join": {"address": "nats://hq.wan:4222"},
          "accept": {"advertise": "nats://brno.wan:7422", "client_listen": "0.0.0.0:4222",
                     "leaf_listen": "0.0.0.0:7422", "ask_first": false},
@@ -265,6 +311,7 @@ services:
       FRACTAL_CONFIG: *fractal-config
       FRACTAL_SETTINGS: >-
         {"node_id": "praha", "data_dir": "/data/fractal",
+         "files": {"base_url": "http://praha.wan:8443", "allow_cleartext_parent": true},
          "join": {"address": "nats://hq.wan:4222"},
          "accept": {"advertise": "nats://praha.wan:7422", "client_listen": "0.0.0.0:4222",
                     "leaf_listen": "0.0.0.0:7422", "ask_first": true},
@@ -282,6 +329,7 @@ services:
       FRACTAL_CONFIG: *fractal-config
       FRACTAL_SETTINGS: >-
         {"node_id": "zabovresky", "data_dir": "/data/fractal",
+         "files": {"base_url": "http://zabovresky.wan:8443", "allow_cleartext_parent": true},
          "join": {"address": "nats://brno.wan:4222"},
          "heartbeat_interval": "2s", "poll_interval": "1s"}
     volumes:
@@ -296,6 +344,7 @@ services:
       FRACTAL_CONFIG: *fractal-config
       FRACTAL_SETTINGS: >-
         {"node_id": "vinohrady", "data_dir": "/data/fractal",
+         "files": {"base_url": "http://vinohrady.wan:8443", "allow_cleartext_parent": true},
          "join": {"address": "nats://praha.wan:4222"},
          "heartbeat_interval": "2s", "poll_interval": "1s"}
     volumes:
@@ -367,41 +416,16 @@ services:
       site_zabovresky: {aliases: [vinohrady.wan]}
       site_vinohrady: {}
 
-  # A machine in the LAN of hq, for a test that tries what the servers must
-  # not. It is nc: `docker compose run --rm fractal-probe-hq -z -w 2 brno.wan 4222`.
+  # A machine in the LAN of a site, for a test that tries what the servers
+  # must not. It is nc: `docker compose run --rm fractal-probe-hq -z -w 2
+  # brno.wan 4222`.
   fractal-probe-hq:
-    image: prusa-connect-fractal-router:local
-    profiles: [probe]
-    entrypoint: ["nc"]
-    restart: "no"
-    env_file:
-      - path: ../../.env
-        required: false
-    labels:
-      com.prusa3d.description: "A machine in the LAN of hq that tries connections"
-      com.prusa3d.service: "test-fixture"
-    healthcheck:
-      test: ["CMD", "true"]
-      interval: 5s
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "1m"
-        max-file: "1"
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    deploy:
-      resources:
-        limits:
-          cpus: "0.1"
-          memory: 16M
-        reservations:
-          cpus: "0.01"
-          memory: 8M
+    <<: *fractal-probe
     networks: [site_hq]
+
+  fractal-probe-brno:
+    <<: *fractal-probe
+    networks: [site_brno]
 
   # The serial of a simulated printer is its -serial with -0000 after it.
   fractal-brno-printer-1:

@@ -6,15 +6,14 @@
 // tree, and each leaves its change for the ones after it.
 //
 // Each server is in a site of its own, behind a router that drops whatever the
-// rules do not allow, and the rules allow only a server below to open the NATS
-// ports of the server above. So after each case no router may have dropped
-// anything: the tree grew over Fractal alone, opened from below.
-import type { Browser, Page } from 'playwright';
+// rules do not allow, and the rules allow only a server below to open the
+// Fractal ports of the server above. So after each case no router may have
+// dropped anything: the tree grew over Fractal alone, opened from below.
+import type { Browser } from 'playwright';
 import { chromium } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import {
-  ACCOUNT,
   admitServer,
   approvePrinter,
   printersBelow,
@@ -22,6 +21,7 @@ import {
   type Server,
   server,
   SETTLE,
+  signedInPage,
 } from './servers.ts';
 import { denied, start } from './tree.ts';
 
@@ -40,22 +40,6 @@ afterAll(async () => {
 afterEach(async () => {
   expect(await denied()).toEqual([]);
 });
-
-/** A new browser window on a server's own page, signed in on the sign-in page. */
-const signedInPage = async (at: Server): Promise<Page> => {
-  const context = await browser.newContext({
-    viewport: { width: 1280, height: 900 },
-  });
-  const page = await context.newPage();
-
-  await page.goto(`${at.url}/`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('textbox', { name: 'Username' }).fill(ACCOUNT.username);
-  await page.getByRole('textbox', { name: 'Password' }).fill(ACCOUNT.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForSelector('main', { timeout: 60_000 });
-
-  return page;
-};
 
 /** The serial numbers of the printers hq holds the state of, by node path. */
 const atHq = async (): Promise<Record<string, string>> =>
@@ -81,7 +65,7 @@ describe('a Fractal tree of four servers', () => {
     const code = await registrationOf(brno, 'BRNO2-0000');
 
     // The step under test, the way a person does it.
-    const page = await signedInPage(brno);
+    const page = await signedInPage(browser, brno);
     await page.goto(`${brno.url}/printers/add`);
     await page
       .getByRole('button', { name: new RegExp(`^Approve .*, code ${code}$`) })
