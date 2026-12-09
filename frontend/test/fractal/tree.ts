@@ -79,6 +79,70 @@ export const stop = async (...services: string[]): Promise<void> => {
   await compose('stop', '--timeout', '1', ...services);
 };
 
+/**
+ * The sites of the tree, one per server, each a network of its own behind a
+ * router, fractal-router-<site>, that forwards into the site only what the
+ * rules in fractal-fixture.yml allow.
+ */
+export const SITES: readonly ServerName[] = [
+  'hq',
+  'brno',
+  'praha',
+  'zabovresky',
+  'vinohrady',
+];
+
+/** Runs fence, the command of the router of a site, and answers what it printed. */
+export const fence = async (
+  site: ServerName,
+  ...args: string[]
+): Promise<string> =>
+  compose('exec', '-T', `fractal-router-${site}`, 'fence', ...args);
+
+/**
+ * What the routers dropped since they were last cleared, a line for each
+ * kind of connection: `<from site> -> <to site> <protocol>/<port> <packets>`.
+ */
+export const denied = async (): Promise<string[]> =>
+  (await Promise.all(SITES.map((site) => fence(site, 'denied'))))
+    .join('')
+    .split('\n')
+    .filter((line) => line !== '');
+
+/** Makes every router forget what it dropped. */
+export const forgetDenied = async (): Promise<void> => {
+  await Promise.all(SITES.map((site) => fence(site, 'clear')));
+};
+
+/**
+ * Whether a machine in the LAN of hq can open a TCP connection to a port of
+ * a host, as one of the servers there could. A failure to start the machine
+ * reads as no connection too, so a test that expects none checks that the
+ * router saw it as well.
+ */
+export const reachableFromHq = async (
+  host: string,
+  port: number,
+): Promise<boolean> => {
+  try {
+    await compose(
+      'run',
+      '--rm',
+      '--no-deps',
+      'fractal-probe-hq',
+      '-z',
+      '-w',
+      '2',
+      host,
+      String(port),
+    );
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** Removes the whole tree, the volumes and the services started later. */
 export const remove = async (): Promise<void> => {
   await compose(

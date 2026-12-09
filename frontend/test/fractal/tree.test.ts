@@ -4,9 +4,14 @@
 // The global setup started the tree with hq, brno, praha and zabovresky, and
 // one printer on each server below hq. The cases run in order over that one
 // tree, and each leaves its change for the ones after it.
+//
+// Each server is in a site of its own, behind a router that drops whatever the
+// rules do not allow, and the rules allow only a server below to open the NATS
+// ports of the server above. So after each case no router may have dropped
+// anything: the tree grew over Fractal alone, opened from below.
 import type { Browser, Page } from 'playwright';
 import { chromium } from 'playwright';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   ACCOUNT,
@@ -18,7 +23,7 @@ import {
   server,
   SETTLE,
 } from './servers.ts';
-import { start } from './tree.ts';
+import { denied, start } from './tree.ts';
 
 let browser: Browser;
 let hq: Server;
@@ -30,6 +35,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser.close();
+});
+
+afterEach(async () => {
+  expect(await denied()).toEqual([]);
 });
 
 /** A new browser window on a server's own page, signed in on the sign-in page. */

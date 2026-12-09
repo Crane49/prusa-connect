@@ -10,7 +10,10 @@
 #   2. builds the three packages the tests import and installs the
 #      application's dependencies, which carry vitest and Playwright
 #   3. runs frontend/test/fractal. Its global setup starts the tree once,
-#      prepares it, and removes it after the last test
+#      prepares it, and removes it after the last test. Each server of the
+#      tree is in a site of its own, behind a router that drops whatever the
+#      rules in docker/fractal-fixture/fractal-fixture.yml do not allow, and
+#      a test fails when a router dropped anything it did not expect
 #
 # PCL_FRACTAL_KEEP=1 leaves the tree running after the lane, to look at it in a
 # browser. `docker compose -p prusa-connect-fractal -f docker-compose.fractal.yml
