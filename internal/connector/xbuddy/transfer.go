@@ -146,7 +146,8 @@ type transfer struct {
 	// covered is how many distinct bytes have been served, and what a report
 	// says was sent. A Buddy board asks for the end of a G-code file first and
 	// may ask for a range again, so neither the furthest byte nor the bytes
-	// served measure progress. Only the goroutine serving blocks writes it.
+	// served measure progress. Only the goroutine serving blocks writes it, or
+	// for an SDK printer the HTTP download.
 	covered atomic.Int64
 	spans   coverage
 
@@ -181,11 +182,14 @@ type transfer struct {
 
 // report tells the host how far the transfer has got, carrying whatever the
 // device last said about its own side.
-func (t *transfer) report(sent int64) {
+//
+// The figure is read under the lock, so a report that waited for another one
+// never delivers an older figure after it.
+func (t *transfer) report() {
 	t.reportMu.Lock()
 	defer t.reportMu.Unlock()
 
-	t.emit(sent)
+	t.emit(t.covered.Load())
 }
 
 // recordReceived stores the device's own count and reports it. The count is
@@ -263,7 +267,7 @@ func (s *Session) Send(ctx context.Context, up connectorapi.Upload) error {
 	// is deliberately absent from the published baseline, and the host resolves
 	// caps against that baseline, so a session that looked for it there would
 	// refuse every file on every printer. See Driver.sendable.
-	if !s.caps.Has(connectorapi.VerbFileUpload) || !s.sends.Has(VerbStartInlineDownload) {
+	if !s.caps.Has(connectorapi.VerbFileUpload) || !s.sends.Has(s.startVerb()) {
 		return connectorapi.CapabilityNotSupported.
 			New("the printer cannot be sent a file").
 			With(fault.StringParam("verb", connectorapi.VerbFileUpload.String()))
@@ -319,7 +323,9 @@ func (s *Session) Send(ctx context.Context, up connectorapi.Upload) error {
 	s.logInfo(ctx, "the printer accepted the file and will fetch it",
 		slog.String("path", pending.path), slog.String("transfer", pending.hash))
 
-	pending.report(0)
+	// Not zero: an SDK printer may have fetched part of the file before its
+	// answer to the start command arrived here.
+	pending.report()
 
 	err = s.awaitTransfer(ctx, pending)
 
@@ -332,9 +338,16 @@ func (s *Session) Send(ctx context.Context, up connectorapi.Upload) error {
 		err = s.confirmLanding(ctx, pending)
 	}
 
+	// A landed file is whole on the printer. An SDK printer reads the last
+	// buffer of an HTTP download, and can finish the transfer, before the
+	// handler has counted that buffer.
+	if err == nil {
+		pending.raiseCovered(pending.total)
+	}
+
 	// The last report, whichever way the transfer ended. A host that gave up or
 	// was refused still learns how far the file got.
-	pending.report(pending.covered.Load())
+	pending.report()
 
 	s.logInfo(ctx, "the transfer ended",
 		slog.String("path", pending.path),
@@ -345,11 +358,22 @@ func (s *Session) Send(ctx context.Context, up connectorapi.Upload) error {
 	return err
 }
 
+// startVerb is the command that starts a transfer on this printer. An SDK
+// printer does not know START_INLINE_DOWNLOAD: it takes START_CONNECT_DOWNLOAD
+// with the same arguments and fetches the file from downloadPattern.
+func (s *Session) startVerb() connectorapi.Capability {
+	if s.sdk.on {
+		return VerbStartConnectDownload
+	}
+
+	return VerbStartInlineDownload
+}
+
 // startTransfer puts the command on the wire that tells the device to come and
 // fetch the file.
 func (s *Session) startTransfer(ctx context.Context, pending *transfer, size int64) error {
 	result, err := s.Do(ctx, connectorapi.Command{
-		Verb: VerbStartInlineDownload,
+		Verb: s.startVerb(),
 		Args: map[string]string{
 			"path":      pending.path,
 			"hash":      pending.hash,
@@ -449,7 +473,7 @@ func (s *Session) awaitTransfer(ctx context.Context, pending *transfer) error {
 // beginTransfer files the offer so that the device's first block request can
 // find it. It is what makes one transfer at a time true by construction.
 func (s *Session) beginTransfer(up connectorapi.Upload) (*transfer, error) {
-	hash, err := mintTransferHash()
+	hash, err := mintTransferHash(s.sdk.on)
 	if err != nil {
 		return nil, err
 	}
@@ -506,11 +530,16 @@ func (s *Session) endTransfer(pending *transfer) {
 	pending.settle(nil)
 }
 
-// mintTransferHash returns the token a transfer is named by on the wire.
-func mintTransferHash() (string, error) {
+// mintTransferHash returns the token a transfer is named by on the wire. An SDK
+// printer puts it into a URL path unescaped, so it gets the URL-safe alphabet.
+func mintTransferHash(urlSafe bool) (string, error) {
 	raw := make([]byte, hashBytes)
 	if _, err := rand.Read(raw); err != nil {
 		return "", fmt.Errorf("xbuddy: naming a transfer: %w", err)
+	}
+
+	if urlSafe {
+		return base64.RawURLEncoding.EncodeToString(raw), nil
 	}
 
 	return base64.StdEncoding.EncodeToString(raw), nil
@@ -731,7 +760,7 @@ func (s *Session) serveOneBlock(
 		slog.Int64("wrote", pending.served.Load()-before))
 
 	// The bytes past the last step of the range.
-	pending.report(pending.covered.Load())
+	pending.report()
 
 	return buffer
 }
@@ -788,7 +817,7 @@ func (s *Session) streamBlock(
 
 			unreported += int64(read)
 			if unreported >= progressStep {
-				pending.report(pending.covered.Load())
+				pending.report()
 
 				unreported = 0
 			}
@@ -979,8 +1008,11 @@ func (s *Session) finishTransfer(event printerEvent) {
 // Before that id is bound there is nothing to match on, and the answer is then
 // what the wire has already shown. An id this session has retired is an attempt
 // that ended, and the running transfer is only the subject of an id-carrying
-// event once the device has opened it, which happens on the goroutine that
-// dispatches this event and is therefore ordered before it. Settling on
+// event once the device has opened it. A Buddy board opens it with its first
+// block request, on the goroutine that dispatches this event. An SDK printer
+// opens it with its HTTP fetch, which the download handler marks under s.mu
+// before the first byte, and it sends TRANSFER_FINISHED only once it holds
+// the bytes. Either way the opening comes before the event. Settling on
 // anything else fails the next transfer with the word for the one before it.
 func (s *Session) endsTheTransfer(event printerEvent, pending *transfer) bool {
 	if event.TransferID == nil {

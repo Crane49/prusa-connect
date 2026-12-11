@@ -712,6 +712,28 @@ T00000315
 
 Followed by raw binary bytes of the requested chunk.
 
+### HTTP download for SDK printers
+
+A printer on Prusa-Connect-SDK-Printer (its `User-Agent` starts with
+`Prusa-Connect-SDK-Printer/`, for example the HT90) does not take inline
+transfers. The server sends it `START_CONNECT_DOWNLOAD` with the same `path`,
+`hash` and `team_id`, and the printer fetches the file over HTTP, or HTTPS when
+its `tls` setting is on:
+
+```text
+GET /p/teams/{team_id}/files/{hash}/raw
+Fingerprint: <fingerprint>
+Token: <token>
+```
+
+The route takes the same credentials as `/p/ws` and serves only the file the
+running transfer holds. It answers `404` for another hash or team and once the
+transfer has ended, and `405` for any method but `GET`, `HEAD` included. A
+write that waits more than 60 seconds for the printer ends the answer. The
+answer carries `Content-Length`, `Content-Disposition`
+and `Content-Type` `text/x.gcode` for `.gcode` or `application/octet-stream`
+for anything else. The transfer then ends with `TRANSFER_FINISHED` as above.
+
 ## Command lifecycle and acknowledgements
 
 At the application level, command completion is driven by `command_id`.

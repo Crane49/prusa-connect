@@ -691,7 +691,7 @@ func deviceRouter(cfg Config) *chi.Mux {
 
 	for _, mount := range cfg.Mounts {
 		if mount.Device {
-			mux.Handle(mount.Pattern, guard(mount.Handler))
+			mux.Handle(mount.Pattern, guard(asSent(mount.Handler)))
 		}
 	}
 
@@ -745,6 +745,10 @@ func (s *Server) mountBeside(cfg Config) {
 		handler := mount.Handler
 		if mount.Pattern == rootCatchAll {
 			handler = s.rootModules(cfg, s.unroutedPrinter(navigations(handler)))
+		}
+
+		if mount.Device {
+			handler = asSent(handler)
 		}
 
 		s.mux.Handle(mount.Pattern, guard(handler))

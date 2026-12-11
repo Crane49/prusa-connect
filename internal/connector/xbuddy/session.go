@@ -110,6 +110,9 @@ type Session struct {
 	// what a caller may ask for. See Driver.sendable.
 	sends connectorapi.Set
 
+	// sdk is set for a printer on Prusa-Connect-SDK-Printer. See sdkFetch.
+	sdk sdkFetch
+
 	// queue carries a command from Do to the pump. See commandQueue.
 	queue *commandQueue
 	// transferMoved wakes the pump when a transfer begins or ends, so it holds
@@ -367,6 +370,7 @@ type settings struct {
 	identity        connectorapi.Identity
 	caps            connectorapi.Set
 	sends           connectorapi.Set
+	sdk             sdkFetch
 	storage         string
 	chunkCeiling    int
 	queueDepth      int
@@ -398,6 +402,7 @@ func newSession(cfg settings) *Session {
 		identity:        cfg.identity,
 		caps:            cfg.caps,
 		sends:           cfg.sends,
+		sdk:             cfg.sdk,
 		storage:         cfg.storage,
 		chunkCeiling:    ceiling,
 		live:            cfg.live.orShipping(),

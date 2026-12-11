@@ -140,7 +140,9 @@ type AwaitsCommandEnd interface {
 // and is not updated on this project's schedule, so a driver serving those
 // machines says which paths it needs and is mounted on them verbatim.
 type DialsAbsolutePaths interface {
-	// Routes are the absolute paths this driver's devices dial.
+	// Routes are the absolute paths this driver's devices dial. A route may be
+	// a pattern in the host router's syntax, which is chi's: a segment the
+	// device fills in is written {name}, as in /p/teams/{team_id}/files.
 	Routes() []string
 }
 

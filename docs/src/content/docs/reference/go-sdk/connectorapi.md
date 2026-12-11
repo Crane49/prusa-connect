@@ -2108,7 +2108,9 @@ IsZero reports whether the declaration says nothing at all.
 
 ```go
 type DialsAbsolutePaths interface {
-    // Routes are the absolute paths this driver's devices dial.
+    // Routes are the absolute paths this driver's devices dial. A route may be
+    // a pattern in the host router's syntax, which is chi's: a segment the
+    // device fills in is written {name}, as in /p/teams/{team_id}/files.
     Routes() []string
 }
 ```
