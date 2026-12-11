@@ -186,6 +186,7 @@ page leaves before the last byte, so a file on its way may never land.
 | 14 | `TestAnAbortEndsAReadThatWaitsForTheClientOverBothProtocols` in `httpapi` | exists |
 | 14 | `TestAnAbortClosesAnHTTP1ConnectionAndNoOther` in `httpapi` | exists |
 | 14 | `TestAnAbortBetweenTwoReadsClosesAnHTTP1Connection` in `httpapi` | exists |
+| 14 | `TestTheStopRouteEndsAStalledUploadToTheEchoMachine` in `internal/app` | exists |
 | 15 | `TestAClientLeavingMidBodyFailsTheTransfer` in `internal/app` | exists |
 | 15 | `TestAShortBodyFailsTheTransfer` in `internal/app` | exists |
 | 15 | `TestATransferWhoseLastByteArrivedOutlivesItsClient` in `internal/app` | exists |
@@ -197,6 +198,7 @@ page leaves before the last byte, so a file on its way may never land.
 | 15 | `TestABodyReadWholeIsNeverAborted` in `internal/app` | exists |
 | 15 | `TestAnAbortedBodyIsNeverArmedAgainAndAReadBodyIsNotAborted` in `httpapi` | exists |
 | 15 | `TestAnAbortAfterTheLastByteKeepsTheConnection` in `httpapi` | exists |
+| 15 | `TestTheEchoMachineDropsABodyWhoseClientLeft` in `internal/app` | exists |
 | 15 | `TestASlowPrinterIsAnsweredOverBothProtocols` in `httpapi` | exists |
 | 16 | none. `SendBody` has one caller, the HTTP route | none |
 | 17, 18 | the upload tests in `frontend/src/lib/stores/sends.svelte.test.ts` | exists |

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -37,7 +38,7 @@ func TestTheEchoMachineTakesAFileStraightFromTheRequest(t *testing.T) {
 	sent := uploadToDevice(t, running, id, "memory/part.gcode", strings.NewReader(body), int64(len(body)))
 	require.Equal(t, http.StatusOK, sent.status, sent.body)
 
-	listing := deviceListing(t, running, id, echoStorage)
+	listing := deviceListing(t, running, id)
 	require.Len(t, listing.Items, 1, "the file is not listed")
 	require.Equal(t, "memory/part.gcode", listing.Items[0].Path)
 	require.Equal(t, int64(len(body)), listing.Items[0].Size)
@@ -65,7 +66,7 @@ func TestTheEchoMachineRefusesAFileItHasNoRoomFor(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(sent.body), &problem))
 	require.Equal(t, "core.printer/TRANSFER_REFUSED", problem.Code)
 	require.Equal(t, "NO_SPACE", problem.Params["machine_reason"])
-	require.Empty(t, deviceListing(t, running, id, echoStorage).Items)
+	require.Empty(t, deviceListing(t, running, id).Items)
 }
 
 // A body that stops before the end leaves nothing on the machine.
@@ -96,7 +97,7 @@ func TestTheEchoMachineKeepsNothingOfABodyThatStops(t *testing.T) {
 		return false
 	}, settle, 25*time.Millisecond, "the transfer never ended as failed")
 
-	require.Empty(t, deviceListing(t, running, id, echoStorage).Items, "a file whose body stopped is listed")
+	require.Empty(t, deviceListing(t, running, id).Items, "a file whose body stopped is listed")
 }
 
 // echoMachine starts a core with the echo connector and one echo machine on
@@ -107,10 +108,18 @@ func echoMachine(t *testing.T, capacity int64) (*process, string) {
 	running := start(t, t.TempDir(), lines("core:", "  log:", "    level: error",
 		"  connectors:", "    "+echoInstance+":", "      type: echo"))
 
+	return running, attachEchoMachine(t, running, capacity, nil)
+}
+
+// attachEchoMachine runs one echo machine against running, trusting trust on
+// an API served over TLS, and waits until it has reported its storage.
+func attachEchoMachine(t *testing.T, running *process, capacity int64, trust *tls.Config) string {
+	t.Helper()
+
 	machine, err := echodevice.New(echodevice.Config{
-		BaseURL: "http://" + running.addr, Connector: echoInstance,
+		BaseURL: running.url(""), Connector: echoInstance,
 		Vendor: "Echo", Model: "echo-1", Serial: "ECHO-FILES-01", Firmware: "1.0.0",
-		Report: 50 * time.Millisecond, Capacity: capacity,
+		Report: 50 * time.Millisecond, Capacity: capacity, TLS: trust,
 	})
 	require.NoError(t, err)
 
@@ -140,7 +149,7 @@ func echoMachine(t *testing.T, capacity int64) (*process, string) {
 	require.True(t, slices.Contains(printers(t, running)[0].Capabilities,
 		string(connectorapi.VerbFileUploadSequential)), "the echo machine does not read a file once")
 
-	return running, id
+	return id
 }
 
 func deviceStorages(t *testing.T, running *process, id string) httpapi.DeviceStorages {
@@ -155,10 +164,11 @@ func deviceStorages(t *testing.T, running *process, id string) httpapi.DeviceSto
 	return storages
 }
 
-func deviceListing(t *testing.T, running *process, id, path string) httpapi.DeviceListing {
+// deviceListing reads the echo machine's storage.
+func deviceListing(t *testing.T, running *process, id string) httpapi.DeviceListing {
 	t.Helper()
 
-	read := running.get(t, "/api/v1/devices/"+id+"/files?path="+path)
+	read := running.get(t, "/api/v1/devices/"+id+"/files?path="+echoStorage)
 	require.Equal(t, http.StatusOK, read.status, read.body)
 
 	var listing httpapi.DeviceListing
@@ -183,13 +193,13 @@ func tryUploadToDevice(t *testing.T, running *process, id, path string, body io.
 	t.Helper()
 
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodPut,
-		"http://"+running.addr+"/api/v1/devices/"+id+"/files/content?path="+path, body)
+		running.url("/api/v1/devices/"+id+"/files/content?path="+path), body)
 	require.NoError(t, err)
 
 	request.ContentLength = size
 	request.Header.Set("Content-Type", "application/octet-stream")
 
-	response, err := http.DefaultClient.Do(request)
+	response, err := running.do(request)
 	if err != nil {
 		return nil
 	}
