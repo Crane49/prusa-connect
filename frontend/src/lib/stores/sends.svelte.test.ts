@@ -2838,6 +2838,28 @@ describe('Sends straight to a printer', () => {
     expect(await done).toBe('cancelled');
   });
 
+  // Another client may send a file of the same name straight to the printer
+  // while this one waits. Its transfer is of another length, so Cancel here
+  // leaves it running.
+  it('never stops another client’s transfer of the same name and another length', async () => {
+    const s = straight();
+    const done = drop(s);
+    await tick();
+    s.f.rows.unshift({
+      ...listed('usb/cube.bgcode'),
+      transferId: 't-other',
+      bytesTotal: 9,
+      mine: false,
+    });
+
+    s.sends.cancel(s.sends.rows[0]!.id);
+    await tick();
+    expect(s.stopped).toEqual([]);
+    expect(s.bodies[0]?.signal?.aborted).toBe(true);
+
+    expect(await done).toBe('cancelled');
+  });
+
   it('a file waiting for its turn is not read about nor sent, and the next one goes once the first has landed', async () => {
     const s = straight();
     const first = drop(s, 'a.bgcode');

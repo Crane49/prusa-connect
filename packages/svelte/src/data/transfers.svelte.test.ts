@@ -1518,6 +1518,57 @@ describe('Transfers.upload', () => {
     await ended;
   });
 
+  // Another client may send a file of the same name straight to the
+  // printer while this upload waits. Its transfer is of another length, so
+  // this upload does not take it for its own.
+  it('never stops another client’s transfer of the same name and another length', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    await store.apply(
+      hubEvent(
+        'com.prusa.connect.device.transfer.started',
+        {
+          transfer_id: 't-other',
+          destination: 'usb/cube.bgcode',
+          bytes_total: 9,
+        },
+        'device:printer-1',
+      ),
+    );
+
+    store.cancelUpload('usb/cube.bgcode');
+    await drain();
+
+    expect(f.calls.stopped).toEqual([]);
+    expect(f.sent[0]?.signal?.aborted).toBe(true);
+    await ended;
+  });
+
+  it('reads a stop of another client’s transfer of the same name as not its own', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    await store.apply(
+      hubEvent(
+        'com.prusa.connect.device.transfer.started',
+        {
+          transfer_id: 't-other',
+          destination: 'usb/cube.bgcode',
+          bytes_total: 9,
+        },
+        'device:printer-1',
+      ),
+    );
+
+    await store.stop('t-other');
+    f.sent[0]?.refuse(lost());
+
+    expect((await ended).kind).toBe('failed');
+  });
+
   it('prints the file by its path once it has landed', async () => {
     const f = straight();
     const store = createTransfers(f.client, 'printer-1');

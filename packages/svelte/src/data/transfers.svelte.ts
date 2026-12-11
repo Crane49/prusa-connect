@@ -203,6 +203,8 @@ const uploadEnd = (ended: UploadEnd | undefined): PrintEnd | undefined => {
 interface Stream {
   readonly abort: AbortController;
   readonly keepBoth: boolean;
+  // The body's length, which the server reports as the transfer's total.
+  readonly size: number;
   // True once the body goes, so the server may have opened its transfer.
   sending: boolean;
   stopped: boolean;
@@ -679,6 +681,7 @@ export class Transfers {
     const stream: Stream = {
       abort: new AbortController(),
       keepBoth,
+      size: body.size,
       sending: false,
       stopped: false,
       transferId: undefined,
@@ -878,10 +881,11 @@ export class Transfers {
     this.#error = undefined;
     // An upload from this browser that the stop ends is cancelled, not failed.
     const row = this.transfer(transferId);
+    const asked = row?.storage === '' ? this.#streams.get(row.path) : undefined;
     const stream =
       [...this.#streams.values()].find(
         (one) => one.transferId === transferId,
-      ) ?? (row?.storage === '' ? this.#streams.get(row.path) : undefined);
+      ) ?? (asked?.size === row?.bytesTotal ? asked : undefined);
     if (stream !== undefined) stream.stopped = true;
     try {
       await stopTransfer(this.#client, this.#deviceId, transferId);
@@ -1041,15 +1045,21 @@ export class Transfers {
   }
 
   // Names the upload a running transfer with no storage and no source
-  // belongs to: one whose body goes, landing where it asked or, after "Keep
-  // both", at the server's numbered name for it. Any other transfer may be
-  // another client's, and a stop must not end it.
+  // belongs to. The upload's body is still on its way, and its length is the
+  // transfer's. It lands where it asked or, after "Keep both", at the
+  // server's numbered name for it. Any other transfer may be another
+  // client's, and a stop must not end it. The length tells this page's file
+  // from another client's file of the same name, unless both lengths match
+  // too.
   #claim(row: TransferRow): void {
     if (row.storage !== '' || row.source !== '') return;
     const streams = [...this.#streams.entries()];
     if (streams.some(([, one]) => one.transferId === row.transferId)) return;
     const open = streams.filter(
-      ([, one]) => one.sending && one.transferId === undefined,
+      ([, one]) =>
+        one.sending &&
+        one.transferId === undefined &&
+        one.size === row.bytesTotal,
     );
     const found =
       open.find(([asked]) => asked === row.path) ??

@@ -1144,18 +1144,23 @@ export class Sends {
 
   // The newest running transfer that moves this job's file to its printer.
   #transferOf(job: Job): RunningTransferRow | undefined {
+    // A file sent straight names no storage and no source, so another
+    // client's file of the same name would match too. Its length tells the
+    // two apart, unless that is the same as well.
+    const rows =
+      job.streamed === true
+        ? this.#running.rows.filter((row) => row.bytesTotal === job.total)
+        : this.#running.rows;
     // A file that keeps both moves under a free name, so it is found by the
     // stored file it moves and by the folder and name it lands as.
     if (job.keptBoth === true) {
       return runningTransferOf(
-        this.#running.rows.filter((row) =>
-          freeNameOf(job.destination, row.path),
-        ),
+        rows.filter((row) => freeNameOf(job.destination, row.path)),
         { deviceId: job.deviceId, storage: job.storage, source: job.source },
       );
     }
 
-    return runningTransferOf(this.#running.rows, {
+    return runningTransferOf(rows, {
       deviceId: job.deviceId,
       storage: job.storage,
       source: job.source,
