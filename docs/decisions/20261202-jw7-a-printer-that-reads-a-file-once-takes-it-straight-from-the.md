@@ -106,13 +106,15 @@ reason holds for a driver.
     is still sending read the answer.
 14. The transfer is recorded as every transfer is, with no storage and no
     source. A printer runs one transfer at a time, and the stop route ends this
-    one too.
+    one too. A stop at once ends a read of the body that waits for the client,
+    and over HTTP/1.1 the connection then closes after the answer.
 15. The transfer runs while the request runs. A client that goes away before the
     last byte ends it as failed. A client that goes away after the last byte
     does not end it. No reader the driver holds reads the body once the transfer
-    returned. The answer waits for the printer, however long it takes before the
-    first byte, between two reads and after the last byte, over HTTP/1.1 and
-    HTTP/2.
+    returned, and none still waits for the client then. An abort of a read
+    has returned by then too. The answer waits for the printer, however long
+    it takes before the first byte, between two reads and after the last byte,
+    over HTTP/1.1 and HTTP/2.
 16. Only HTTP has the route. A module, MQTT and a joined server send stored
     files.
 
@@ -176,13 +178,25 @@ page leaves before the last byte, so a file on its way may never land.
 | 13 | `TestOnlyARefusalOfTheFileItselfDrainsAFileSentStraight` in `httpapi` | exists |
 | 13 | `TestReplaceLandsTheBodyWhereThePrintersFileWas` in `internal/app` | exists |
 | 13 | `TestADeviceUploadWithReplaceAndKeepBothIsRefused` in `httpapi` | exists |
+| 13 | `TestARefusalBeforeTheOpenNeverAbortsTheBody` in `internal/app` | exists |
 | 14 | `TestTheStopRouteEndsAnUploadToAPrinter` in `internal/app` | exists |
 | 14 | `TestADriverThatPanicsOnABodyFreesThePrinter` in `internal/app` | exists |
+| 14 | `TestAStopEndsAReadTheClientLeftWaiting` in `internal/app` | exists |
+| 14 | `TestAStopBeforeTheOpenReadsNothingMore` in `internal/app` | exists |
+| 14 | `TestAnAbortEndsAReadThatWaitsForTheClientOverBothProtocols` in `httpapi` | exists |
+| 14 | `TestAnAbortClosesAnHTTP1ConnectionAndNoOther` in `httpapi` | exists |
+| 14 | `TestAnAbortBetweenTwoReadsClosesAnHTTP1Connection` in `httpapi` | exists |
 | 15 | `TestAClientLeavingMidBodyFailsTheTransfer` in `internal/app` | exists |
 | 15 | `TestAShortBodyFailsTheTransfer` in `internal/app` | exists |
 | 15 | `TestATransferWhoseLastByteArrivedOutlivesItsClient` in `internal/app` | exists |
 | 15 | `TestABodyIsClosedOnceItsTransferReturns` in `internal/app` | exists |
 | 15 | `TestAFailedDeviceUploadLiftsTheWriteDeadline` in `httpapi` | exists |
+| 15 | `TestADriverThatLeavesItsReaderBehindDoesNotHoldTheRequest` in `internal/app` | exists |
+| 15 | `TestADeviceThatDropsItsFetchEndsTheRead` in `internal/app` | exists |
+| 15 | `TestATransferWaitsForTheAbortItStarted` in `internal/app` | exists |
+| 15 | `TestABodyReadWholeIsNeverAborted` in `internal/app` | exists |
+| 15 | `TestAnAbortedBodyIsNeverArmedAgainAndAReadBodyIsNotAborted` in `httpapi` | exists |
+| 15 | `TestAnAbortAfterTheLastByteKeepsTheConnection` in `httpapi` | exists |
 | 15 | `TestASlowPrinterIsAnsweredOverBothProtocols` in `httpapi` | exists |
 | 16 | none. `SendBody` has one caller, the HTTP route | none |
 | 17, 18 | the upload tests in `frontend/src/lib/stores/sends.svelte.test.ts` | exists |

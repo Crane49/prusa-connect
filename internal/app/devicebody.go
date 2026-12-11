@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/authz"
@@ -35,6 +36,12 @@ var errBodyClosed = errors.New("the request that carried the file has ended")
 // the body's next read, so the transfer ends while the body still moves. Once
 // the last byte arrived the caller's context no longer ends it: the work runs
 // under relayDeadline, as a relay does.
+//
+// A client that stops sending and keeps its connection open leaves a read
+// waiting. When the body is an httpapi.ReadAborter, that read is aborted at
+// once, so the printer is not held for the upload window. A stop aborts it,
+// and so do the end of the transfer and the end of the context the driver
+// opened the body with.
 func (d *devices) SendBody(
 	ctx context.Context, principal string, id string, upload httpapi.DeviceFileBody, body io.Reader,
 ) (transfer httpapi.DeviceTransfer, err error) {
@@ -78,6 +85,8 @@ func (d *devices) SendBody(
 
 	// A driver that returns before it read the whole file did not land it.
 	send := func(sending context.Context, up connectorapi.Upload) error {
+		defer content.abortWhen(sending)()
+
 		if sendErr := entry.session.SendSequential(sending, up); sendErr != nil {
 			return sendErr
 		}
@@ -97,34 +106,57 @@ func (d *devices) SendBody(
 type bodyContent struct {
 	path string
 	size int64
+	// aborter ends a read that waits for the client. It is nil for a body that
+	// cannot be aborted, whose read then waits for the client or for the
+	// server's own read timeout.
+	aborter httpapi.ReadAborter
 
 	mu     sync.Mutex
 	body   io.Reader
-	opened bool
 	closed bool
 	read   int64
 	// head is what refuseNotPrint read and the driver has not, given back
 	// first so the printer gets every byte the request carried.
 	head []byte
+	// release unhooks the abort on the context the driver opened the body
+	// with.
+	release func()
+
+	// opened is set once the driver opened the body. Before that the only
+	// read is of the head, on the request's own goroutine, and a refusal
+	// drains what the client still sends.
+	opened atomic.Bool
+	// ending is set once the transfer stopped or ended, so a read that has not
+	// started yet fails rather than waits.
+	ending atomic.Bool
+	// whole is set once every byte the request stated was read. No read of
+	// the body is left to end then, so nothing is aborted.
+	whole atomic.Bool
 }
 
 func newBodyContent(path string, body io.Reader, size int64) *bodyContent {
-	return &bodyContent{path: path, body: body, size: size}
+	content := &bodyContent{path: path, body: body, size: size}
+	content.aborter, _ = body.(httpapi.ReadAborter)
+	content.whole.Store(size == 0)
+
+	return content
 }
 
 // Size is the length the request stated.
 func (c *bodyContent) Size() int64 { return c.size }
 
-// Open returns the body from its start, once.
-func (c *bodyContent) Open(_ context.Context, offset int64) (io.ReadCloser, error) {
+// Open returns the body from its start, once. A read that waits for the client
+// ends when ctx ends.
+func (c *bodyContent) Open(ctx context.Context, offset int64) (io.ReadCloser, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.opened || c.closed || offset != 0 {
+	if c.opened.Load() || c.closed || offset != 0 {
 		return nil, fmt.Errorf("open the request body at offset %d: %w", offset, connectorapi.ErrContentSequential)
 	}
 
-	c.opened = true
+	c.opened.Store(true)
+	c.release = c.abortWhen(ctx)
 
 	return io.NopCloser(bodyReader{content: c}), nil
 }
@@ -150,13 +182,59 @@ func (c *bodyContent) refuseNotPrint() error {
 	return nil
 }
 
-// close ends every later read. It waits for a read in progress, so no read of
-// the body runs once the transfer has returned.
+// close ends every later read. It aborts a read that waits for the client and
+// then waits for a read in progress, so no read of the body runs once the
+// transfer has returned.
 func (c *bodyContent) close() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.abortRead()
 
+	c.mu.Lock()
+	release := c.release
+	c.release = nil
 	c.closed = true
+	c.mu.Unlock()
+
+	if release != nil {
+		release()
+	}
+}
+
+// abortRead ends a read of the body that waits for the client, and fails every
+// read that has not started. It takes no lock, because a read holds the lock
+// while it waits.
+//
+// A body read whole is left alone, because no read of it is left to end. A
+// body the driver has not opened is left alone too. Its only read is of the
+// head, on the request's own goroutine. A refusal then drains what the client
+// still sends, and over HTTP/2 an abort would end that drain.
+func (c *bodyContent) abortRead() {
+	if c.whole.Load() {
+		return
+	}
+
+	c.ending.Store(true)
+
+	if c.opened.Load() && c.aborter != nil {
+		c.aborter.AbortRead()
+	}
+}
+
+// abortWhen aborts the body's reads once ctx ends. The func it returns unhooks
+// the abort and waits for one already running, because the connection's
+// deadlines are no longer the handler's once it returns.
+func (c *bodyContent) abortWhen(ctx context.Context) func() {
+	running := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(running)
+
+		c.abortRead()
+	})
+
+	return func() {
+		if !stop() {
+			<-running
+		}
+	}
 }
 
 func (c *bodyContent) readBody(p []byte) (int, error) {
@@ -179,12 +257,22 @@ func (c *bodyContent) readBody(p []byte) (int, error) {
 		return 0, io.EOF
 	}
 
+	// An abort that came before the driver opened the body found no read to
+	// end. This read would wait for the client, so it fails instead.
+	if c.ending.Load() {
+		return 0, c.ended(httpapi.ErrReadAborted)
+	}
+
 	if int64(len(p)) > left {
 		p = p[:left]
 	}
 
 	n, err := c.body.Read(p)
 	c.read += int64(n)
+
+	if c.read == c.size {
+		c.whole.Store(true)
+	}
 
 	switch {
 	case err == nil:
@@ -197,12 +285,10 @@ func (c *bodyContent) readBody(p []byte) (int, error) {
 }
 
 // unread fails a transfer whose driver returned before it read the whole
-// body.
+// body. It takes the lock only for a body read whole, because a read the
+// driver left behind may still hold it while it waits for the client.
 func (c *bodyContent) unread() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.read == c.size && len(c.head) == 0 {
+	if c.whole.Load() && c.headServed() {
 		return nil
 	}
 
@@ -213,6 +299,14 @@ func (c *bodyContent) unread() error {
 			fault.StringParam("event", "not_read"),
 			fault.StringParam("reason", "the printer's driver ended before the whole file was read"),
 		)
+}
+
+// headServed reports whether the driver read the head refuseNotPrint kept.
+func (c *bodyContent) headServed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return len(c.head) == 0
 }
 
 // ended is the failure of a body that stopped before its stated length.

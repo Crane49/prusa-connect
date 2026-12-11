@@ -299,8 +299,9 @@ func (p *upload) stream(w http.ResponseWriter, r *http.Request, idle time.Durati
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	// Send ending the upload ends a read in progress. The goroutine returns
-	// when either context ends.
+	// Send ending the upload cancels ctx, and a content opened with it ends a
+	// read in progress, a request body still on its way included. The
+	// goroutine returns when either context ends.
 	go func() {
 		select {
 		case <-p.stop:

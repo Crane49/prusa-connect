@@ -51,6 +51,23 @@ type stickSession struct {
 	commands []connectorapi.Command
 	// hold, when set, keeps a send open until it is closed.
 	hold chan struct{}
+	// deaf makes a held send wait for hold alone, as a driver that does not
+	// watch its context until it opens the content.
+	deaf bool
+	// left, when set, makes a send open the content, leave a reader on it and
+	// return leftWith once the read waits. The reader closes left when its
+	// read ends.
+	left     chan struct{}
+	leftWith error
+	// dropFetch makes a send open the content under a context of its own and
+	// end that context while a read waits, as a device that drops its fetch.
+	dropFetch bool
+	// reading is closed once a read of the content waits for the client. A
+	// send with left or dropFetch goes on only then.
+	reading <-chan struct{}
+	// detached makes a send open the content under a context a stop does not
+	// end, as a driver whose device fetches the file on a request of its own.
+	detached bool
 	// mute makes every question about a path go unanswered.
 	mute bool
 	// refuse, when set, is the machine reason every command is refused with.
@@ -132,7 +149,14 @@ func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 	hold := s.hold
 	s.mu.Unlock()
 
-	if hold != nil {
+	s.mu.Lock()
+	deaf := s.deaf
+	s.mu.Unlock()
+
+	switch {
+	case hold != nil && deaf:
+		<-hold
+	case hold != nil:
 		select {
 		case <-hold:
 		case <-ctx.Done():
@@ -142,7 +166,12 @@ func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 
 	s.mu.Lock()
 	room, reopen, landed, readOnly, panics := s.room, s.reopen, s.landed, s.readOnly, s.panics
+	left, leftWith, dropFetch, detached, reading := s.left, s.leftWith, s.dropFetch, s.detached, s.reading
 	s.mu.Unlock()
+
+	if dropFetch {
+		return dropTheFetch(ctx, up.Content, reading)
+	}
 
 	if room > 0 && up.Content.Size() > room {
 		return connectorapi.TransferRefused.New("the printer would not take the file").
@@ -150,13 +179,30 @@ func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 			Wrap(connectorapi.ErrTransferRefused)
 	}
 
-	reader, err := up.Content.Open(ctx, 0)
+	opening := ctx
+	if detached {
+		opening = context.WithoutCancel(ctx)
+	}
+
+	reader, err := up.Content.Open(opening, 0)
 	if err != nil {
 		return err
 	}
 
 	if panics {
 		panic("the driver broke")
+	}
+
+	if left != nil {
+		go func() {
+			defer close(left)
+
+			_, _ = io.Copy(io.Discard, reader)
+		}()
+
+		<-reading
+
+		return leftWith
 	}
 
 	source := io.Reader(reader)
@@ -276,6 +322,44 @@ func (s *stickSession) sends() []string {
 	defer s.mu.Unlock()
 
 	return append([]string(nil), s.sent...)
+}
+
+// dropTheFetch opens content under a context of its own, starts reading it,
+// and ends that context once the read waits. It returns what the read
+// returned.
+func dropTheFetch(ctx context.Context, content connectorapi.Content, reading <-chan struct{}) error {
+	fetch, drop := context.WithCancel(ctx)
+
+	reader, err := content.Open(fetch, 0)
+	if err != nil {
+		drop()
+
+		return err
+	}
+
+	read := make(chan error, 1)
+
+	go func() {
+		_, readErr := io.ReadAll(reader)
+		read <- readErr
+	}()
+
+	<-reading
+	drop()
+
+	err = <-read
+	_ = reader.Close()
+
+	return fmt.Errorf("the device dropped its fetch: %w", err)
+}
+
+// keptReader is the reader of the last send once it read the file, nil
+// before.
+func (s *stickSession) keptReader() io.Reader {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.kept
 }
 
 func (s *stickSession) given() []connectorapi.Command {

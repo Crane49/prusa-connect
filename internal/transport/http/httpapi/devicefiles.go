@@ -408,7 +408,9 @@ func registerUploadDeviceFile(api huma.API, fleet DeviceFleet) {
 			"the body is read than those first 4 KiB. After any of them, the rest of the body is read for " +
 			"at most 10 seconds, and the connection is closed after the answer. " +
 			"It returns when the printer reports the file arrived. A client that goes away before the " +
-			"last byte ends the transfer. The transfer is listed with an empty storage and source. It " +
+			"last byte ends the transfer. The stop route ends it at once, also while the server waits " +
+			"for the client's next bytes, and over HTTP/1.1 the connection is then closed after the answer. " +
+			"The transfer is listed with an empty storage and source. It " +
 			"takes operate on the printer, and write_storage on the storage kind, which a new file also " +
 			"needs on its way through a storage.",
 		Tags:        []string{"devices"},

@@ -394,7 +394,8 @@ func TestAnEarlyRefusalOfAFileSentStraightIsAnsweredOverBothProtocols(t *testing
 
 // Only a refusal of the file itself drains the rest of a file sent straight
 // and closes the connection. A refusal about the caller or the printer, and a
-// transfer that failed, answer at once and keep the connection open.
+// transfer that failed with no read of its body aborted, answer at once and
+// keep the connection open.
 func TestOnlyARefusalOfTheFileItselfDrainsAFileSentStraight(t *testing.T) {
 	t.Parallel()
 
