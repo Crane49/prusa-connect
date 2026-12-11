@@ -144,12 +144,12 @@ func TestAFailedReadLeavesNothingListed(t *testing.T) {
 
 	rig := newFileRig(t, 1<<20)
 	broken := errors.New("the disk went away")
-	content := &failingContent{data: bytes.Repeat([]byte("x"), 100_000), after: 40_000, err: broken}
+	content := connectorapitest.NewFailingSequentialContent(bytes.Repeat([]byte("x"), 100_000), 40_000, broken)
 
 	err := rig.transfers.Send(t.Context(), connectorapi.Upload{Path: "memory/part.gcode", Content: content})
 	require.ErrorIs(t, err, connectorapi.ErrTransferFailed)
 	require.ErrorIs(t, err, broken, "the read that failed is not in the chain")
-	require.Equal(t, int64(1), content.opens.Load())
+	require.Equal(t, int64(1), content.Opens())
 	require.Eventually(t, func() bool { return rig.device.incomplete.Load() == 1 }, testWait, testTick,
 		"the device did not see the stream end early")
 
@@ -869,26 +869,6 @@ func (f *fileDevice) post(ctx context.Context, client *http.Client, route string
 
 	return nil
 }
-
-// failingContent gives its first bytes and then fails.
-type failingContent struct {
-	data  []byte
-	after int
-	err   error
-	opens atomic.Int64
-}
-
-func (c *failingContent) Size() int64 { return int64(len(c.data)) }
-
-func (c *failingContent) Open(_ context.Context, _ int64) (io.ReadCloser, error) {
-	c.opens.Add(1)
-
-	return io.NopCloser(io.MultiReader(bytes.NewReader(c.data[:c.after]), errorReader{c.err})), nil
-}
-
-type errorReader struct{ err error }
-
-func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
 
 // stallingContent gives its first bytes and then waits until the context of
 // the open ends.

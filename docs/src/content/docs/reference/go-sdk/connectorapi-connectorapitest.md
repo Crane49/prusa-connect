@@ -241,6 +241,16 @@ type SequentialContent struct {
 
 SequentialContent is a connectorapi.Content that opens once, at offset 0, as a host may give it to a driver that declares connectorapi.VerbFileUploadSequential. A test sends it to such a driver and reads Opens: one open for a file the driver took, none for a file it refused.
 
+#### `NewFailingSequentialContent` {#connectorapi-connectorapitest-newfailingsequentialcontent}
+
+```go
+func NewFailingSequentialContent(data []byte, after int, err error) *SequentialContent
+```
+
+NewFailingSequentialContent returns a content holding data that opens as NewSequentialContent's does. Its reader gives the first bytes of data, as many as after says, and then returns err. Size still reports the whole of data, so the driver sees a read that fails before the end of the file. A host's read fails the same way when the client sending the file goes away. A test sends it to a driver that declares connectorapi.VerbFileUploadSequential and checks that the device keeps no part of the file. A nil err fails with io.ErrUnexpectedEOF.
+
+It panics unless after is at least 0 and less than the length of data. A driver that reads a file to its size never reads past the last byte, so a read that fails only there would test nothing.
+
 #### `NewSequentialContent` {#connectorapi-connectorapitest-newsequentialcontent}
 
 ```go

@@ -154,7 +154,7 @@ page leaves before the last byte, so a file on its way may never land.
 |---|---|---|
 | 1, 4 | `TestASequentialDriverGetsTheBodyOnce` in `internal/app` | exists |
 | 2 | `TestARefusalBeforeTheOpenReadsNoMoreThanTheHead` in `internal/app` | exists |
-| 3 | none in the core, and `connectorapitest.SequentialContent` cannot fail part way | none |
+| 3 | `TestAFailedReadLeavesNothingListed` in `adapters/connector/echo`, on `connectorapitest.NewFailingSequentialContent` | exists |
 | 4 | `TestASecondOpenFailsTheTransfer` in `internal/app` | exists |
 | 4, 15 | `TestABodyOpensOnceFromItsStartAndNotAfterItsTransfer` in `internal/app` | exists |
 | 5 | `TestADriverThatReadsPartOfTheFileFailsTheTransfer` in `internal/app` | exists |
