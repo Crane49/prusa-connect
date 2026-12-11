@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"sync"
 	"time"
 )
 
@@ -34,6 +35,30 @@ const http2Major = 2
 // ErrNoConnectionControl reports a handler that cannot reach the connection's
 // deadlines, which is a server this package did not build.
 var ErrNoConnectionControl = errors.New("httpapi: the handler cannot reach the connection")
+
+// ErrReadAborted reports a read of an upload's body that ReadAborter.AbortRead
+// ended.
+var ErrReadAborted = errors.New("httpapi: the read of the request body was aborted")
+
+// ReadAborter ends the reads of a request body that waits for its client.
+//
+// The body an upload route hands on implements it, behind io.Reader. AbortRead
+// ends a read in progress and every later one with ErrReadAborted. Once a read
+// has returned the end of the body or an error it does nothing, so a client
+// that sent every byte keeps its connection. It may be called from any
+// goroutine, but only until the handler returns: the connection's deadlines
+// are no longer this handler's after that.
+type ReadAborter interface {
+	AbortRead()
+}
+
+var _ ReadAborter = (*progressReader)(nil)
+
+// abortedAt is the read deadline that ends a read at once. Over HTTP/2 a
+// deadline already past closes the body there and then, where the present
+// arms a timer that fires later. net/http uses the same instant for the same
+// purpose.
+var abortedAt = time.Unix(1, 0)
 
 // uploadBody is the request body, bounded, with the read deadline moved as the
 // bytes arrive and the write deadline lifted.
@@ -89,7 +114,8 @@ func uploadBody(ctx context.Context) (io.Reader, error) {
 	}, nil
 }
 
-// progressReader moves the read deadline forward on every chunk that arrives.
+// progressReader moves the read deadline forward on every chunk that arrives,
+// and ends its reads when AbortRead is called.
 type progressReader struct {
 	inner   io.Reader
 	control *http.ResponseController
@@ -97,18 +123,38 @@ type progressReader struct {
 	// timer is set over HTTP/2, where the read deadline is a timer on the
 	// stream that runs on once a read has returned.
 	timer bool
+
+	// mu orders an abort against the deadline a read arms. Over HTTP/1.1 the
+	// deadline belongs to the connection and the next read would move it ahead
+	// again, so an abort that lands between two reads would be undone. It is
+	// never held while the body is read.
+	mu      sync.Mutex
+	aborted bool
+	// done is set once a read returned the end of the body or an error.
+	// net/http then reads the connection on its own, and a deadline in the
+	// past would cut that read and the connection's later requests with it.
+	done bool
 }
 
 func (r *progressReader) Read(out []byte) (int, error) {
-	// Armed before the read and not after it, so the window bounds waiting for
-	// the next chunk and not the gap between two that already arrived.
-	err := r.control.SetReadDeadline(time.Now().Add(r.window))
-	if err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return 0, fmt.Errorf("arm the read deadline: %w", err)
+	if err := r.arm(); err != nil {
+		return 0, err
 	}
 
 	read, err := r.inner.Read(out)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if err != nil {
+		r.done = true
+	}
+
 	if err != nil && !errors.Is(err, io.EOF) {
+		if r.aborted {
+			err = errors.Join(ErrReadAborted, err)
+		}
+
 		return read, fmt.Errorf("read the request body: %w", err)
 	}
 
@@ -116,8 +162,9 @@ func (r *progressReader) Read(out []byte) (int, error) {
 	// take longer than a window before its next read, and flow control holds
 	// the client meanwhile, so the timer would close the body of a client that
 	// is still sending. Over HTTP/1.1 the deadline stays: it is what bounds the
-	// read of an unread rest after an early refusal.
-	if r.timer {
+	// read of an unread rest after an early refusal. An aborted body keeps the
+	// deadline that ended it.
+	if r.timer && !r.aborted {
 		lift := r.control.SetReadDeadline(time.Time{})
 		if lift != nil && !errors.Is(lift, http.ErrNotSupported) {
 			return read, fmt.Errorf("lift the read deadline: %w", lift)
@@ -125,6 +172,70 @@ func (r *progressReader) Read(out []byte) (int, error) {
 	}
 
 	return read, err //nolint:wrapcheck // io.EOF reaches the caller as itself.
+}
+
+// arm moves the read deadline one window ahead before a read, so the window
+// bounds waiting for the next chunk and not the gap between two that already
+// arrived. A body whose reads were aborted is not read again.
+func (r *progressReader) arm() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.aborted {
+		return ErrReadAborted
+	}
+
+	err := r.control.SetReadDeadline(time.Now().Add(r.window))
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return fmt.Errorf("arm the read deadline: %w", err)
+	}
+
+	return nil
+}
+
+// AbortRead ends a read that waits for the client, and every later read. On a
+// connection whose deadline cannot be moved a read in progress still waits for
+// the client, and the later reads fail.
+func (r *progressReader) AbortRead() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.aborted || r.done {
+		return
+	}
+
+	r.aborted = true
+
+	_ = r.control.SetReadDeadline(abortedAt)
+}
+
+// wasAborted reports whether AbortRead ended the reads.
+func (r *progressReader) wasAborted() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.aborted
+}
+
+// closeAfterAbort closes an HTTP/1.1 connection after the answer when the
+// reads of the upload's body were aborted. An abort can land as the body ends,
+// after net/http began its own read of the connection and before the reader
+// saw the end. It then cuts that read, and net/http ends the connection's
+// context, which a later request on the connection would start with. Over
+// HTTP/2 only the stream's body was closed, and closing the connection would
+// end every other stream on it.
+func closeAfterAbort(ctx context.Context, body io.Reader) {
+	reader, ok := body.(*progressReader)
+	if !ok || !reader.wasAborted() {
+		return
+	}
+
+	request, writer := requestFrom(ctx), writerFrom(ctx)
+	if request == nil || writer == nil || request.ProtoMajor >= http2Major {
+		return
+	}
+
+	writer.Header().Set("Connection", "close")
 }
 
 // discardRefusedBody reads what a refused upload left of its body, for at

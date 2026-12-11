@@ -121,7 +121,9 @@ type DeviceFleet interface {
 	// needs on its way through a storage, although no storage is read or
 	// written. A refusal before the driver opens body reads no more of it than
 	// the head of a file under a print name. It returns when the printer
-	// reports the file arrived.
+	// reports the file arrived. body implements ReadAborter when the server
+	// can reach the connection, and the fleet may abort its reads until
+	// SendBody returns.
 	SendBody(
 		ctx context.Context,
 		principal string,

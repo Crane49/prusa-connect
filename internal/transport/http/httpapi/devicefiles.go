@@ -443,6 +443,8 @@ func registerUploadDeviceFile(api huma.API, fleet DeviceFleet) {
 		transfer, err := fleet.SendBody(ctx, principalFrom(ctx), in.DeviceID, DeviceFileBody{
 			Path: in.Path, Size: request.ContentLength, Replace: in.Replace, KeepBoth: in.KeepBoth,
 		}, body)
+		closeAfterAbort(ctx, body)
+
 		if err != nil {
 			if refusedBeforeSending(err) {
 				discardRefusedBody(ctx, drainWindow)
