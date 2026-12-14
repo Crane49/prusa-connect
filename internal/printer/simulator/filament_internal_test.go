@@ -244,7 +244,7 @@ func TestM701HeatsThenLoadsTheNamedFilament(t *testing.T) {
 }
 
 // The firmware loads an MMU slot only when P names it, and starts no load
-// while a print is on the bed.
+// while a print runs.
 func TestM701StartsOnlyWhereTheFirmwareLoads(t *testing.T) {
 	t.Parallel()
 
@@ -274,7 +274,42 @@ func TestM701StartsOnlyWhereTheFirmwareLoads(t *testing.T) {
 	}
 }
 
-// On an MMU, M702 unloads the slot T names, else slot 0. Another head's load
+// A paused print keeps the firmware's Printing FSM open, so an M701 sent then
+// runs and the printer reports PRINTING until the load ends, and PAUSED again
+// after (get_state in src/state/printer_state.cpp). The print does not move on
+// meanwhile.
+func TestM701LoadsOnAPausedPrinterAndKeepsThePrint(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		p := newTreePrinter(t, "COREONE", false)
+		p.cfg.FilamentDuration = 2 * time.Second
+		p.state = statePaused
+		p.job = job{id: 1, path: "/usb/a.bgcode", frames: 10, printed: 3}
+
+		if !p.beginFilament(7, []byte(`M701 S"PETG" W2`)) {
+			t.Fatal("M701 started nothing on a paused printer")
+		}
+
+		if p.advance(); p.State() != statePrinting || p.job.printed != 3 {
+			t.Errorf("while loading the printer is %s at frame %d, want PRINTING at 3", p.State(), p.job.printed)
+		}
+
+		time.Sleep(2 * time.Second)
+
+		if done := p.takeFilamentDone(); len(done) != 1 || done[0] != 7 {
+			t.Errorf("the frames owed a FINISHED are %v, want [7]", done)
+		}
+
+		if spool, _ := p.Spool("0"); spool.Material != "PETG" || p.State() != statePaused || p.job.printed != 3 {
+			t.Errorf("after the load the tool holds %+v and the printer is %s at frame %d",
+				spool, p.State(), p.job.printed)
+		}
+	})
+}
+
+// On an MMU, M702 unloads the slot T names, else the slot in the nozzle,
+// which is slot 0 before any load. Another head's load
 // still names its G frame in telemetry.
 func TestM702UnloadsTheSlotTNames(t *testing.T) {
 	t.Parallel()
@@ -292,6 +327,59 @@ func TestM702UnloadsTheSlotTNames(t *testing.T) {
 		if id != uint32(5) {
 			t.Errorf("while %s runs command_id is %v, want 5", line, id)
 		}
+	}
+}
+
+// On an MMU, M702 with no T unloads the slot the last load reached, whose
+// filament is in the nozzle, and an idle printer reports that slot active.
+func TestM702UnloadsTheSlotTheLastLoadReached(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		p := newTreePrinter(t, "MK4S", true)
+		p.cfg.FilamentDuration = time.Second
+
+		if !p.beginFilament(1, []byte(`M701 P3 S"PETG" W2`)) {
+			t.Fatal("M701 P3 started nothing")
+		}
+
+		time.Sleep(2 * time.Second)
+		p.takeFilamentDone()
+
+		p.mu.Lock()
+		active := treeTool(t, p.telemetryFields()["tools"], "0.3")["active"]
+		p.mu.Unlock()
+
+		if active != true {
+			t.Errorf("after a load of slot 3 the idle printer reports it active=%v", active)
+		}
+
+		if !p.beginFilament(2, []byte("M702 W2")) || p.filamentOp.tool != "0.3" {
+			t.Errorf("M702 started %+v, want an unload of slot 0.3", p.filamentOp)
+		}
+	})
+}
+
+// A spool with no tag that goes on the holder replaces the tagged one, so a
+// later load with no name finds no tag to read.
+func TestAnUntaggedSpoolTakesTheTaggedOnesPlace(t *testing.T) {
+	t.Parallel()
+
+	p := newTreePrinter(t, "COREONE", false)
+	if err := p.LoadSpool("0", Spool{Material: "PLA", Tag: demoTag()}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.LoadSpool("0", Spool{Material: "ASA"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.UnloadSpool("0"); err != nil {
+		t.Fatal(err)
+	}
+
+	if held := p.filamentOf("0").held; held != nil {
+		t.Errorf("the holder still holds %+v after an untagged spool replaced it", held)
 	}
 }
 

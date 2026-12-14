@@ -603,6 +603,11 @@ type PrinterResult struct {
 	// stream or from the stored past under this one value.
 	CommandID string `json:"command_id,omitempty" doc:"This invocation's id, minted by the server. The lifecycle events of the command carry it, so it is what a caller reads its record back under."`
 
+	// Pending says the printer took the command and is still carrying it out,
+	// as a filament load does for minutes. The answer comes before the end so
+	// that no request has to outlive its budget.
+	Pending bool `json:"pending,omitempty" doc:"True when the printer took the command and is still carrying it out, such as a filament load that waits for a person at the printer. ok is true, and how the command ended is in its record, read under command_id, once its status is set."`
+
 	// Duplicate says this response is the first invocation's id rather than a
 	// second dispatch. The command was not sent to the printer again.
 	Duplicate bool `json:"duplicate,omitempty" doc:"True when a command under this idempotency key was already running for this printer. The printer was not sent the command a second time, and command_id names the invocation that is running."`

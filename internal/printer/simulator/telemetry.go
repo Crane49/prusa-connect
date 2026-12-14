@@ -80,7 +80,7 @@ func isBusyLine(line string) bool {
 func (p *Printer) endBusyLocked() {
 	p.finishFilamentLocked()
 
-	if p.state != stateBusy || time.Now().Before(p.busyUntil) {
+	if (p.state != stateBusy && p.busyResume != statePaused) || time.Now().Before(p.busyUntil) {
 		return
 	}
 
@@ -177,7 +177,7 @@ func (p *Printer) advance() (finished bool) {
 
 	p.endBusyLocked()
 
-	if p.state == statePrinting {
+	if p.state == statePrinting && p.filamentOp == nil {
 		before := p.progress()
 		p.job.printed++
 		p.feed(before, p.progress())

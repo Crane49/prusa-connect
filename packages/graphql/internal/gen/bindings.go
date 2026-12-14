@@ -360,6 +360,7 @@ var objects = []objectBinding{
 			"command_id": absentNotOnWire,
 			"duplicate":  "the wire carries no idempotency key, so no command is ever a repeat of one",
 			"fault_code": "a refusal leaves through the GraphQL errors list and carries the code there",
+			"pending":    absentNotOnWire,
 		},
 	},
 }

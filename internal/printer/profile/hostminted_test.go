@@ -22,3 +22,17 @@ func TestTheHostMintsNoSequentialUpload(t *testing.T) {
 		t.Fatal("no model was checked")
 	}
 }
+
+// A load names the slot only on a model that drives an MMU; a tool changer
+// names the head instead.
+func TestOnlyAnMMUModelsLoadNamesASlot(t *testing.T) {
+	t.Parallel()
+
+	slot := connectorapi.ArgumentKey("core.command.load_filament", "slot")
+
+	for model, want := range map[string]bool{"MK4S": true, "CoreOne": true, "XL": false, "MINI": false} {
+		if got := profile.HostMinted(model).Has(slot); got != want {
+			t.Errorf("%s: the load names a slot = %v, want %v", model, got, want)
+		}
+	}
+}

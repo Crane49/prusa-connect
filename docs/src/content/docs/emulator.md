@@ -115,8 +115,10 @@ configuration, or choose that in the first run.
 | `-idle` | telemetry cadence while idle. Default 250 ms |
 | `-printing` | telemetry cadence while printing. Default 1 s |
 | `-print-time` | how long a print takes before it finishes. Default 5 minutes. `0` prints until it is stopped |
+| `-filament-time` | how long a filament load or unload takes. Default 2 seconds. Only with `-tagged` or `-mmu` |
 | `-duration` | stop after this long. `0` runs until interrupted |
 | `-tagged` | load a spool with an OpenPrintTag in tool 0 of each printer. Needs `-model COREONE`. See [filament and spools](#filament-and-spools) |
+| `-mmu` | fit an MMU3, so a load names its slot. Needs a model with an MMU variant, and not `-tagged`. See [filament and spools](#filament-and-spools) |
 | `-v` | log every session and every refusal |
 
 Ctrl+C stops the fleet. There are no PID files and no log files to clean up:
@@ -160,14 +162,31 @@ print and turns `null` on an unload.
 A load or unload reaches the printer as G-code, because the firmware has no
 command for it: `M701` and `M702`. The printer heats the nozzle for the first
 half of the load and moves the filament for the second half. It reports `BUSY`
-for the whole time and sends `FINISHED` and a fresh `INFO` at the end. While a
+for the whole time and sends `FINISHED` and a fresh `INFO` at the end. On a
+paused print it reports `PRINTING` instead, as the firmware does, and `PAUSED`
+again at the end. While a
 load or unload runs it refuses every other command, as the firmware does. On an
 MMU, `M701` loads only the slot that `P` names. Without `P` it does nothing.
+`M702` unloads the slot `T` names, or with no `T` the slot the last load
+reached, which an idle printer reports active.
+
+`-mmu` reports the tools in the tree shape of firmware 8. It cannot go with
+`-tagged`, because a printer with an MMU reads no tag. `-filament-time` sets
+how long a load takes only with `-tagged` or `-mmu`. A printer in the older
+tool shape finishes a load at once.
+
+A tagged spool stays on the tool's holder after an unload, where the reader
+still sees its tag, until a spool with no tag is loaded in its place. An
+`M701` that names no filament loads that spool with its tag, as the firmware
+does when the person says yes to the tag on its screen. An `M701` that names
+a filament loads that type with no tag. With no tag on the holder, or a name
+the firmware does not know, the printer loads PLA, as if the person picked it.
 
 Not simulated:
 
-- a tag the printer sees before the load, which the firmware offers on its
-  screen
+- a person who refuses the tag on the screen
+- the grams used while a tagged spool was loaded, which a load of the same
+  spool starts again from the tag's own figure
 - loads and unloads during a print
 - the nozzle held warm after a load
 - a restart that resets the odometer

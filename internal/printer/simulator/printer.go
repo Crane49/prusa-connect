@@ -236,6 +236,10 @@ type Printer struct {
 	filament     map[string]*toolFilament
 	filamentOp   *filamentOp
 	filamentDone []uint32
+	// loadedSlot is the MMU slot whose filament is in the nozzle: the slot
+	// the last load reached. An idle printer reports it active, and an
+	// unload with no T empties it.
+	loadedSlot int
 	// filamentToLoad is the name the last M701 carried, and filamentAsked is
 	// whether one arrived at all. See FilamentToLoad.
 	filamentToLoad string

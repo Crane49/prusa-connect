@@ -15,6 +15,7 @@
 //	printersim -url http://localhost:8080 -model MK4 -count 400
 //	printersim -count 4 -cameras=false
 //	printersim -model COREONE -tagged
+//	printersim -model MK4S -mmu
 package main
 
 import (
@@ -50,10 +51,12 @@ type options struct {
 	idle     time.Duration
 	printing time.Duration
 	printFor time.Duration
+	loadFor  time.Duration
 	duration time.Duration
 	verbose  bool
 	list     bool
 	tagged   bool
+	mmu      bool
 }
 
 func main() {
@@ -79,6 +82,14 @@ func run() error {
 
 	if opts.count < 1 {
 		return errors.New("-count must be at least 1")
+	}
+
+	if opts.mmu && !simulator.CanTakeMMU(opts.model) {
+		return fmt.Errorf("-mmu needs a model whose firmware drives an MMU, and %s has none", opts.model)
+	}
+
+	if opts.mmu && opts.tagged {
+		return errors.New("-tagged and -mmu do not go together: a printer reads a spool's tag only with no MMU")
 	}
 
 	level := slog.LevelInfo
@@ -133,12 +144,16 @@ func parse() options {
 	flag.DurationVar(&opts.printing, "printing", time.Second, "telemetry cadence while printing")
 	flag.DurationVar(&opts.printFor, "print-time", defaultPrintTime,
 		"how long a print takes before it finishes, zero to print until stopped")
+	flag.DurationVar(&opts.loadFor, "filament-time", 0,
+		"how long a filament load or unload takes with -tagged or -mmu, zero for the simulator's default of 2s")
 	flag.DurationVar(&opts.duration, "duration", 0, "stop after this long, zero to run until interrupted")
 	flag.BoolVar(&opts.verbose, "v", false, "log every session and refusal")
 	flag.BoolVar(&opts.list, "models", false, "list the models the capability profiles cover and exit")
 	flag.BoolVar(&opts.tagged, "tagged", false,
 		"report tools in the tree shape of firmware 8 and load a spool with an OpenPrintTag in tool 0, "+
 			"as a printer with an NFC reader does. Needs -model COREONE")
+	flag.BoolVar(&opts.mmu, "mmu", false,
+		"fit an MMU3 and report tools in the tree shape of firmware 8, so a load names the slot it loads")
 	flag.Parse()
 
 	return opts
@@ -218,15 +233,17 @@ func build(opts options, log *slog.Logger) ([]*simulator.Printer, error) {
 
 	for i := range opts.count {
 		printer, err := simulator.New(simulator.Config{
-			Model:          opts.model,
-			Serial:         fmt.Sprintf("%s-%04d", opts.serial, i),
-			Firmware:       opts.firmware,
-			BaseURL:        opts.url,
-			IdlePeriod:     opts.idle,
-			PrintingPeriod: opts.printing,
-			JobFrames:      jobFrames(opts.printFor, opts.printing),
-			Logger:         log,
-			ToolTree:       opts.tagged,
+			Model:            opts.model,
+			Serial:           fmt.Sprintf("%s-%04d", opts.serial, i),
+			Firmware:         opts.firmware,
+			BaseURL:          opts.url,
+			IdlePeriod:       opts.idle,
+			PrintingPeriod:   opts.printing,
+			JobFrames:        jobFrames(opts.printFor, opts.printing),
+			FilamentDuration: opts.loadFor,
+			Logger:           log,
+			ToolTree:         opts.tagged || opts.mmu,
+			MMU:              opts.mmu,
 		})
 		if err != nil {
 			return nil, err

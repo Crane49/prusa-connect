@@ -7127,6 +7127,8 @@ export interface components {
             machine_reason?: string;
             /** @description Whether the printer accepted the command. */
             ok: boolean;
+            /** @description True when the printer took the command and is still carrying it out, such as a filament load that waits for a person at the printer. ok is true, and how the command ended is in its record, read under command_id, once its status is set. */
+            pending?: boolean;
             /** @description Parameters the printer replaced, and with what. */
             substituted?: {
                 [key: string]: string;

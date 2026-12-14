@@ -107,6 +107,9 @@ type toolFilament struct {
 	spool     Spool
 	odometerE float64
 	tagBaseE  float64
+	// held is the tagged spool on the tool's holder, whose tag the reader
+	// sees. An unload leaves it there, so the next load can read it again.
+	held *Spool
 }
 
 // consumed is the grams the tag's spool has lost, as the firmware reports it:
@@ -215,9 +218,16 @@ func (p *Printer) putSpool(id string, spool Spool) error {
 		return ErrNoTagReader
 	}
 
-	if spool.Tag != nil {
+	// An unload leaves the spool on the holder. Another spool replaces it,
+	// and only a tagged one gives the reader a tag to see.
+	switch {
+	case spool.Tag != nil:
 		tag := *spool.Tag
 		spool.Tag = &tag
+		held := spool
+		f.held = &held
+	case spool.Material != "":
+		f.held = nil
 	}
 
 	f.spool = spool
@@ -376,18 +386,22 @@ func (p *Printer) feed(from, to int) {
 
 // startFilament begins the load or unload one G-code line asks for, and
 // reports whether it did. Nothing starts on a printer that does not speak the
-// tree shape, while a print is on the bed, on a dialog, or for a tool the line
+// tree shape, while a print runs, on a dialog, or for a tool the line
 // does not name the way the firmware needs: an MMU loads only the slot P
 // names, and M701 with no P does nothing. The caller holds the lock.
 //
-// S"<name>" names the filament. A name the firmware does not know, or none,
-// makes it ask on its screen; the simulated person picks PLA.
+// S"<name>" names the filament, and the printer loads that type whatever spool
+// sits on the holder. With no name it reads the tag of the spool on the holder
+// and asks whether to load it, and the simulated person says yes
+// (src/marlin_stubs/pause/M70X_preheat.cpp). With no tag, or a name the
+// firmware does not know, it asks for the type on its screen, and the
+// simulated person picks PLA.
 func (p *Printer) startFilament(id uint32, line string) bool {
 	word, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
 	word = strings.ToUpper(word)
 
 	if (word != gcodeLoadFilament && word != gcodeUnloadFilament) || !p.cfg.ToolTree || p.dialog != nil ||
-		p.filamentOp != nil || (p.state != stateIdle && p.state != stateReady &&
+		p.filamentOp != nil || (p.state != stateIdle && p.state != stateReady && p.state != statePaused &&
 		p.state != stateFinished && p.state != stateStopped) {
 		return false
 	}
@@ -408,11 +422,16 @@ func (p *Printer) startFilament(id uint32, line string) bool {
 
 	if word == gcodeLoadFilament {
 		material = filamentNamed(rest)
-		if _, known := presets[material]; !known {
-			material = "PLA"
-		}
-
 		op.load = &Spool{Material: material}
+
+		switch _, known := presets[material]; {
+		case material == "" && f.held != nil && p.readsTags():
+			op.load = f.held
+			material = f.held.Material
+		case !known:
+			material = "PLA"
+			op.load.Material = material
+		}
 	}
 
 	op.target = float64(presets[material].nozzle)
@@ -423,12 +442,19 @@ func (p *Printer) startFilament(id uint32, line string) bool {
 	p.busyUntil = op.end
 	p.state = stateBusy
 
+	// A paused print keeps the Printing FSM open, so the firmware reports a
+	// load then as PRINTING (get_state in src/state/printer_state.cpp).
+	if p.busyResume == statePaused {
+		p.state = statePrinting
+	}
+
 	return true
 }
 
 // filamentTarget is the tool an M701 or M702 names. On a head with a feeder
-// the slot is P for a load, which the firmware requires, and T or the first
-// slot for an unload. Otherwise the head is T, or the first.
+// the slot is P for a load, which the firmware requires, and T or the slot in
+// the nozzle for an unload. Otherwise the head is T, or the first. The caller
+// holds the lock.
 func (p *Printer) filamentTarget(load bool, parameters string) (string, bool) {
 	slot, hasSlot := numberParameter(parameters, 'P')
 	head, hasHead := numberParameter(parameters, 'T')
@@ -439,7 +465,7 @@ func (p *Printer) filamentTarget(load bool, parameters string) (string, bool) {
 		case load && !hasSlot:
 			return "", false
 		case !load:
-			slot = 0
+			slot = p.loadedSlot
 			if hasHead {
 				slot = head
 			}
@@ -483,6 +509,11 @@ func (p *Printer) finishFilamentLocked() {
 	}
 
 	_ = p.putSpool(op.tool, spool)
+
+	if _, slot, isSlot := strings.Cut(op.tool, "."); isSlot && op.load != nil {
+		p.loadedSlot, _ = strconv.Atoi(slot)
+	}
+
 	p.filamentOp = nil
 	p.filamentDone = append(p.filamentDone, op.id)
 }

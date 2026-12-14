@@ -102,8 +102,9 @@ func (p *Printer) treeInfo(into map[string]any) {
 
 // treeTelemetry is the tools object of one telemetry frame. The first head is
 // picked. Each head with a feeder has the slot the print has reached loaded
-// into it, so a head that is not picked still has an active slot, as the
-// architecture marks it. The caller holds the lock.
+// into it, or out of a print the slot the last load reached, so a head that
+// is not picked still has an active slot, as the architecture marks it. The
+// caller holds the lock.
 func (p *Printer) treeTelemetry(printing bool) map[string]any {
 	heads := p.treeHeads()
 	tools := map[string]any{}
@@ -151,7 +152,7 @@ func (p *Printer) treeTelemetry(printing bool) map[string]any {
 
 		entry["feeder"] = unit
 
-		loaded := 0
+		loaded := min(p.loadedSlot, len(head.slots)-1)
 		if printing {
 			loaded = min(p.progress()*len(head.slots)/fullProgress, len(head.slots)-1)
 		}

@@ -9126,6 +9126,10 @@
             "description": "Whether the printer accepted the command.",
             "type": "boolean"
           },
+          "pending": {
+            "description": "True when the printer took the command and is still carrying it out, such as a filament load that waits for a person at the printer. ok is true, and how the command ended is in its record, read under command_id, once its status is set.",
+            "type": "boolean"
+          },
           "substituted": {
             "additionalProperties": {
               "type": "string"
