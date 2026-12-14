@@ -1109,14 +1109,22 @@ describe('PrinterFilesPanel', () => {
       .toBeVisible();
   });
 
-  it('shows Modified beside the upload pane at the widest the page allows', async () => {
+  // Beside the upload pane, the list had room for Modified only on the widest
+  // page. Over it, the list keeps the whole width of a desktop tab.
+  it('puts the upload over the listing, which keeps room for Modified', async () => {
     const { container } = await render(PrinterFilesPanel, {
       props: props({ onUpload: () => undefined }),
     });
-    container.style.width = '80rem';
+    container.style.width = '56rem';
+
     await expect
       .element(page.getByRole('columnheader', { name: 'Modified' }))
       .toBeVisible();
+    const upload = page.getByText('Upload to usb').element();
+    const table = container.querySelector('table');
+    expect(upload.getBoundingClientRect().bottom).toBeLessThan(
+      table?.getBoundingClientRect().top ?? 0,
+    );
   });
 
   it('offers the sort in a pane too narrow for the Modified column', async () => {
@@ -1133,8 +1141,8 @@ describe('PrinterFilesPanel', () => {
     );
   });
 
-  // The upload pane sits beside the list at this width. The select reads its
-  // width from the box around the list, the header from the table inside it.
+  // The select reads its width from the box around the list, the header from
+  // the table inside it.
   it('offers no sort select where the Modified column shows', async () => {
     const { container } = await render(PrinterFilesPanel, {
       props: props({ onUpload: () => undefined }),

@@ -58,8 +58,8 @@
       <h2 class="text-sm font-medium">
         {t('printerDetailFiles.upload.heading', { name: driveName })}
       </h2>
-      <!-- Its natural height rather than the listing's. -->
-      <FileDropzone accept={UPLOAD_ACCEPT} page {onFiles} />
+      <!-- One line over the listing; the input's label names the formats. -->
+      <FileDropzone accept={UPLOAD_ACCEPT} compact page {onFiles} />
       {#if keep}
         <SaveToStorage {...keep} />
       {/if}

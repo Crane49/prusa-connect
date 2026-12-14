@@ -37,9 +37,6 @@
     isModel,
     isPrintable,
     nameOf,
-    SPLIT_LEADING,
-    SPLIT_ROW,
-    SPLIT_TRAILING,
   } from './presentation';
   import PrinterFileActions from './printer-file-actions.svelte';
   import PrinterFileListing from './printer-file-listing.svelte';
@@ -57,7 +54,6 @@
     RefusalLinesProps,
   } from './types';
 
-  /** The split, at the one tier where both columns fit side by side. */
   const START_PRINT = 'core.command.start_print';
   const CREATE_FOLDER = 'core.command.create_folder';
   const DELETE_FILE = 'core.command.delete_file';
@@ -235,7 +231,7 @@
     atRoot || dropzone !== undefined ? undefined : uploadBlock,
   );
 
-  // The rule divides two columns or it divides nothing.
+  // The rule divides the upload from the listing or it divides nothing.
   const ingesting = $derived(
     dropzone !== undefined ||
       blocked !== undefined ||
@@ -613,7 +609,7 @@
 
 {#snippet uploadPane()}
   <PrinterFilesIngest
-    class={SPLIT_LEADING}
+    class="border-b border-border pb-6"
     {dropzone}
     {driveName}
     {queue}
@@ -630,14 +626,16 @@
 
 <div class="@container/printer-files flex flex-col gap-4">
   <Card>
-    <CardContent class={SPLIT_ROW}>
+    <!-- The upload sits over the listing, so the listing keeps the card's
+         whole width for its columns. -->
+    <CardContent class="flex flex-col">
       {#if ingesting}
         {@render uploadPane()}
       {/if}
       <div
         class={[
           '@container/printer-file-listing flex min-w-0 flex-1 flex-col gap-section-inline',
-          ingesting && SPLIT_TRAILING,
+          ingesting && 'pt-6',
         ]}
       >
         <PrinterFilesToolbar
