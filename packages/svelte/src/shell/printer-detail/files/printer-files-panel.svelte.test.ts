@@ -1145,6 +1145,18 @@ describe('PrinterFilesPanel', () => {
     );
   });
 
+  // The compact zone names its formats only in the file input's label, which
+  // no sighted reader sees.
+  it('names the formats the drive takes in a line over the upload zone', async () => {
+    await render(PrinterFilesPanel, {
+      props: props({ onUpload: () => undefined }),
+    });
+
+    await expect
+      .element(page.getByText('Accepted: .gcode, .bgcode, .bbf'))
+      .toBeVisible();
+  });
+
   it('offers the sort in a pane too narrow for the Modified column', async () => {
     const { container } = await render(PrinterFilesPanel, {
       props: props({ onUpload: () => undefined }),
