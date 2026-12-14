@@ -86,7 +86,7 @@ A storage root on the local disk, the built-in every deployment has.
 - **contract** 1.0.0
 - **stability** stable
 
-It is what makes the resource plane observable without an operator installing anything first. The root is created when it does not exist, with permissions that make it the operator's and nobody else's. It fails rather than degrades: a root that cannot be used is a resource the deployment does not have.
+It is what makes the resource plane observable without an operator installing anything first. The root is created when it does not exist, with permissions that make it the operator's and nobody else's. A temporary upload file that an earlier run of the server left behind is removed when the server builds the store, so one directory belongs to one running server: a second server process on it would remove the first one's uploads in progress. It fails rather than degrades: a root that cannot be used is a resource the deployment does not have.
 
 #### Configuration
 
@@ -104,7 +104,7 @@ Keeps objects in a directory on the server's own disk, addressed as local.
 - **contract** 1.0.0
 - **stability** stable
 
-Every caller-supplied name is resolved through a directory handle on the store, so a symlink or a Windows junction planted inside it is refused rather than followed. A hardlink and a bind mount are not steps in path resolution and are outside what any confinement can see. Uploads are written to a sibling temporary file and renamed on success, so a transfer that fails partway leaves the existing object alone. The SHA-256 of each object is kept in a reserved directory at the store root, so a later Stat reports the digest the write computed. The label defaults to Local disk.
+Every caller-supplied name is resolved through a directory handle on the store, so a symlink or a Windows junction planted inside it is refused rather than followed. A hardlink and a bind mount are not steps in path resolution and are outside what any confinement can see. Uploads are written to a sibling temporary file and renamed on success, so a transfer that fails partway leaves the existing object alone. A temporary file that an earlier run of the server left behind is removed when the server builds the store. One directory belongs to one running server, because a second server process on it would remove the first one's uploads in progress. The SHA-256 of each object is kept in a reserved directory at the store root, so a later Stat reports the digest the write computed. The label defaults to Local disk.
 
 #### Configuration
 
@@ -123,7 +123,7 @@ Keeps objects in a directory on the server's own disk that the system is free to
 - **contract** 1.0.0
 - **stability** stable
 
-Staging storage: a file lands here on its way to a printer and nothing outside this server should expect it to survive. Every caller-supplied name is resolved through a directory handle on the store, so a symlink or a Windows junction planted inside it is refused rather than followed. A hardlink and a bind mount are not steps in path resolution and are outside what any confinement can see. Uploads are written to a sibling temporary file and renamed on success, so a transfer that fails partway leaves the existing object alone. The SHA-256 of each object is kept in a reserved directory at the store root, so a later Stat reports the digest the write computed. The label defaults to Temporary.
+Staging storage: a file lands here on its way to a printer and nothing outside this server should expect it to survive. Every caller-supplied name is resolved through a directory handle on the store, so a symlink or a Windows junction planted inside it is refused rather than followed. A hardlink and a bind mount are not steps in path resolution and are outside what any confinement can see. Uploads are written to a sibling temporary file and renamed on success, so a transfer that fails partway leaves the existing object alone. A temporary file that an earlier run of the server left behind is removed when the server builds the store. One directory belongs to one running server, because a second server process on it would remove the first one's uploads in progress. The SHA-256 of each object is kept in a reserved directory at the store root, so a later Stat reports the digest the write computed. The label defaults to Temporary.
 
 #### Configuration
 
