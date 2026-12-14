@@ -1127,8 +1127,8 @@ describe('PrinterFilesPanel', () => {
       .toBeVisible();
   });
 
-  // Beside the upload pane, the list had room for Modified only on the widest
-  // page. Over it, the list keeps the whole width of a desktop tab.
+  // The upload sits over the listing, so the listing keeps the whole width of
+  // a desktop tab.
   it('puts the upload over the listing, which keeps room for Modified', async () => {
     const { container } = await render(PrinterFilesPanel, {
       props: props({ onUpload: () => undefined }),
