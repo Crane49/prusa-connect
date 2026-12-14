@@ -136,9 +136,16 @@ A new extension adds its build to the Dockerfile, and to
 
 ## Releasing to the marketplace
 
-A person starts each release. In GitHub, open Actions, then **Release an
-extension**, then **Run workflow**. The workflow
-`.github/workflows/extension-release.yml` takes three inputs:
+Every release of Prusa Connect releases the extensions that changed. The job
+`release-extensions` in `.github/workflows/release.yml` finds each extension
+whose `module.yaml` version has no tag `extensions/<name>/v<version>`. For
+each one it starts `.github/workflows/extension-release.yml` on `main`, on the
+`stable` channel. A version that already has its tag is skipped, so an
+extension with no changes is not released again.
+
+A person can release one extension at any other time. In GitHub, open
+Actions, then **Release an extension**, then **Run workflow**. The workflow
+takes three inputs:
 
 | input | what it sets |
 |---|---|

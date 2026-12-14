@@ -347,6 +347,9 @@ for Windows and macOS. It builds the printer binary when `PRINTER_MODEL` is set.
 then creates the GitHub release, marked as a prerelease when the tag carries a
 hyphen.
 Its npm job runs only when the repository variable `PUBLISH_NPM` is `true`.
+Its job `release-extensions` then starts
+`.github/workflows/extension-release.yml` for every extension whose version
+has no tag. `extensions/README.md` says how, in "Releasing to the marketplace".
 Every build target copies `VERSION` into the embedded file through
 `sync-version`.
 
