@@ -7,12 +7,61 @@ import {
   isOwnAddress,
   settledAddress,
 } from '../../domain/printer-address';
+import type { SetupConfiguration } from '../../data';
 import { t } from '../../i18n';
 import type { Encryption } from './setup-draft.svelte';
 
 /** Whether printers need a listener apart from the web app's. */
 export const needsListener = (encryption: Encryption): boolean =>
   encryption.web || encryption.printers;
+
+const WEB_CERTIFICATE = 'core.api.tls.certificate';
+const WEB_KEY = 'core.api.tls.key';
+
+/**
+ * The web app's certificate and key paths as the operator's file sets them,
+ * or undefined when it sets neither. A path the file leaves out is empty. An
+ * empty certificate path means the file turns web encryption off.
+ */
+export const webTlsFromFile = (
+  contract: SetupConfiguration | undefined,
+): { certificate: string; key: string } | undefined => {
+  const locked = new Map(
+    (contract?.keys ?? [])
+      .filter((key) => key.locked)
+      .map((key) => [key.path, key.value]),
+  );
+  if (!locked.has(WEB_CERTIFICATE) && !locked.has(WEB_KEY)) return undefined;
+  const pathOf = (path: string): string => {
+    const value = locked.get(path);
+
+    return typeof value === 'string' ? value : '';
+  };
+
+  return { certificate: pathOf(WEB_CERTIFICATE), key: pathOf(WEB_KEY) };
+};
+
+/**
+ * The step's answers as they take effect: the draft, with the web app's part
+ * taken from the operator's file whenever the file sets its certificate or
+ * key. The draft is never written, so it still holds the person's own choice
+ * for the case where the file stops setting them.
+ */
+export const effectiveEncryption = (
+  encryption: Encryption,
+  contract: SetupConfiguration | undefined,
+): Encryption => {
+  const file = webTlsFromFile(contract);
+  if (file === undefined) return encryption;
+
+  return {
+    ...encryption,
+    web: file.certificate.trim() !== '',
+    webSource: 'own',
+    webCertificate: file.certificate,
+    webKey: file.key,
+  };
+};
 
 const PORT = /^([^\s:]*|\[[0-9a-f:]+\]):\d{1,5}$/i;
 
@@ -76,6 +125,7 @@ const hostError = (field: string): string => {
 export const encryptionErrors = (
   encryption: Encryption,
   printersHere: boolean,
+  fileTls = false,
 ): EncryptionErrors => {
   const missingOwn = (certificate: string, key: string): boolean =>
     certificate.trim() === '' || key.trim() === '';
@@ -98,12 +148,16 @@ export const encryptionErrors = (
   };
 
   return {
-    web: pairError(
-      encryption.web,
-      encryption.webSource,
-      encryption.webCertificate,
-      encryption.webKey,
-    ),
+    // The person cannot change a path the file sets; the server refuses a
+    // file that sets half of the pair.
+    web: fileTls
+      ? ''
+      : pairError(
+          encryption.web,
+          encryption.webSource,
+          encryption.webCertificate,
+          encryption.webKey,
+        ),
     printers: pairError(
       encryption.printers,
       encryption.printersSource,
@@ -137,6 +191,8 @@ export interface EncryptionDecision {
  * names no port, an address equal to it is left unwritten so it keeps
  * following the server, except in a container (`contained`), where the
  * automatic address follows nothing because the server cannot see the host's.
+ * With `fileTls` the operator's file sets the web certificate, so no answer
+ * for it is written.
  */
 export const encryptionDecision = (
   encryption: Encryption,
@@ -144,10 +200,11 @@ export const encryptionDecision = (
   webPort: string | undefined,
   automatic: string,
   contained = false,
+  fileTls = false,
 ): EncryptionDecision => {
   const answers: Record<string, string> = {};
 
-  if (encryption.web) {
+  if (encryption.web && !fileTls) {
     const [certificate, key] =
       encryption.webSource === 'generate' && encryption.made !== undefined
         ? encryption.made.web

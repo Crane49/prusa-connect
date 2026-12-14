@@ -11,6 +11,7 @@
     CardContent,
     FaultAlert,
   } from '../../primitives';
+  import { effectiveEncryption } from './encryption';
   import { labelOf } from './labels';
   import {
     type Change,
@@ -65,6 +66,14 @@
   // A file that declares the connectors decides this, not the draft.
   const printersEncrypted = $derived(
     contract.printers ? draft.encryption.printers : contract.printers_tls,
+  );
+  const webOn = $derived(effectiveEncryption(draft.encryption, contract).web);
+  // The browser must trust the root certificate the server makes before it
+  // can open an HTTPS address, and the server cannot show that one in advance.
+  const needsTrust = $derived(
+    moves?.startsWith('https:') === true &&
+      webOn &&
+      effectiveEncryption(draft.encryption, contract).webSource === 'generate',
   );
   const fault = $derived(
     error === undefined ? undefined : describeFault(error),
@@ -172,7 +181,7 @@
       label: t('setupWizard.summary.encryption'),
       value:
         [
-          draft.encryption.web ? t('setupWizard.summary.encryptWeb') : '',
+          webOn ? t('setupWizard.summary.encryptWeb') : '',
           printersEncrypted ? t('setupWizard.summary.encryptPrinters') : '',
         ]
           .filter((part) => part !== '')
@@ -299,6 +308,11 @@
     <Alert variant="warning" data-part="web-off">
       <AlertTitle>{t('setupWizard.summary.webOffTitle')}</AlertTitle>
       <AlertDescription>{t('setupWizard.summary.webOff')}</AlertDescription>
+    </Alert>
+  {/if}
+  {#if needsTrust}
+    <Alert variant="warning" data-part="trust-root">
+      <AlertDescription>{t('setupWizard.summary.trustRoot')}</AlertDescription>
     </Alert>
   {/if}
   {#if moves !== undefined}

@@ -30,13 +30,19 @@
   } from '../../primitives';
   import { oidcAnswers, stepIsComplete } from './checks';
   import { networkAddress, printerTarget } from '../../domain/printer-address';
-  import { encryptionDecision } from './encryption';
+  import {
+    effectiveEncryption,
+    encryptionDecision,
+    webTlsFromFile,
+  } from './encryption';
   import { sectionLead, sectionShort, sectionTitle } from './labels';
   import {
     configurationOf,
     IDENTITY_KEYS,
     keysOf,
     movedOrigin,
+    openDelay,
+    followTarget,
     OIDC_CALLBACK,
     reachedOf,
     sectionOfStep,
@@ -44,6 +50,7 @@
     shownOf,
     type StepId,
     stepsOf,
+    waitTitleKey,
   } from './model';
   import { SetupDraft } from './setup-draft.svelte';
   import StepAdmission from './step-admission.svelte';
@@ -140,11 +147,12 @@
   );
   const encrypted = $derived(
     encryptionDecision(
-      draft.encryption,
+      effectiveEncryption(draft.encryption, contract),
       printersApi,
       webPort,
       automatic,
       contract?.contained ?? false,
+      webTlsFromFile(contract) !== undefined,
     ),
   );
   // The address the add-printer page gives printers, from the encryption
@@ -240,12 +248,7 @@
     }),
   });
 
-  const waitTitle = $derived.by(() => {
-    if (flow.phase === 'ready') return t('setupWizard.done.title');
-    if (flow.phase === 'timeout') return t('setupWizard.timeout.title');
-
-    return t('setupWizard.wait.title');
-  });
+  const waitHeading = $derived(t(waitTitleKey(flow.phase)));
 
   const title = $derived(
     section === undefined ? (TITLE[step] ?? '') : sectionTitle(section),
@@ -295,13 +298,23 @@
     if (focused.length > 0) heading?.focus();
   });
 
+  // Only a move that turns http into https on the same host and port can be
+  // probed from this page; its policy refuses a request to any other address.
+  const follows = $derived(
+    current === undefined ? undefined : followTarget(current, moves),
+  );
+
   // The server moved to another address, which this page cannot read from.
+  // A move the page followed has answered, so the page opens it at once.
   $effect(() => {
     if (flow.phase !== 'moved' || moves === undefined) return;
     const target = moves;
-    const timer = setTimeout(() => {
-      location.assign(target);
-    }, 4000);
+    const timer = setTimeout(
+      () => {
+        location.assign(target);
+      },
+      openDelay(follows !== undefined),
+    );
 
     return () => {
       clearTimeout(timer);
@@ -415,6 +428,7 @@
             }),
       },
       moves === undefined,
+      follows,
     );
   };
 
@@ -491,7 +505,7 @@
             tabindex="-1"
             class="text-2xl font-semibold outline-none"
           >
-            {waiting ? waitTitle : title}
+            {waiting ? waitHeading : title}
           </h1>
           {#if !waiting}
             <p class="text-muted-foreground">{lead}</p>
@@ -529,6 +543,7 @@
             phase={flow.phase}
             elapsed={flow.elapsed}
             {moves}
+            certificates={flow.certificates}
             busy={finishing}
             failure={flow.failure?.message}
             {webOff}

@@ -5,8 +5,16 @@
 // listener carries.
 import { describe, expect, it } from 'vitest';
 
-import { encryptionDecision, encryptionErrors } from './encryption';
-import { NO_ENCRYPTION } from './setup-draft.svelte';
+import type { SetupConfiguration, SetupKey } from '../../data';
+import {
+  effectiveEncryption,
+  encryptionDecision,
+  encryptionErrors,
+  needsListener,
+  webTlsFromFile,
+} from './encryption';
+import { stepIsComplete } from './checks';
+import { NO_ENCRYPTION, SetupDraft } from './setup-draft.svelte';
 
 // What the add-printer page would choose with nothing stored.
 const AUTOMATIC = 'http://192.168.1.50:8080/';
@@ -223,5 +231,128 @@ describe('the encryption step', () => {
     );
 
     expect(errors.port).not.toBe('');
+  });
+});
+
+const lockedKey = (path: string, value: unknown): SetupKey => ({
+  path,
+  group: 'api',
+  level: 'advanced',
+  kind: 'text',
+  default: null,
+  choices: [],
+  doc: '',
+  secret: false,
+  locked: true,
+  value,
+  reference: `config/#key-${path}`,
+});
+
+const fileContract = (...keys: SetupKey[]): SetupConfiguration => ({
+  config_file: { path: '/srv/config/config.yaml', exists: true },
+  setup_file: { path: '/srv/config/config.d/setup.yaml', exists: false },
+  keys,
+  storage: { root: '/srv/storage', declared: false },
+  hosts: [],
+  printers: true,
+  printers_tls: false,
+});
+
+const CERT = 'core.api.tls.certificate';
+const KEY = 'core.api.tls.key';
+const bothSet = fileContract(
+  lockedKey(CERT, '/etc/web.crt'),
+  lockedKey(KEY, '/etc/web.key'),
+);
+const certOff = fileContract(lockedKey(CERT, ''), lockedKey(KEY, ''));
+
+describe('web encryption set in the operator file', () => {
+  it('reads both paths, or empty for a key the file leaves out', () => {
+    expect(webTlsFromFile(bothSet)).toEqual({
+      certificate: '/etc/web.crt',
+      key: '/etc/web.key',
+    });
+    expect(
+      webTlsFromFile(fileContract(lockedKey(CERT, '/etc/web.crt'))),
+    ).toEqual({ certificate: '/etc/web.crt', key: '' });
+    expect(webTlsFromFile(certOff)).toEqual({ certificate: '', key: '' });
+    expect(webTlsFromFile(fileContract())).toBeUndefined();
+    expect(webTlsFromFile(undefined)).toBeUndefined();
+  });
+
+  it('replaces a draft that chose to generate certificates', () => {
+    const draft = {
+      ...NO_ENCRYPTION,
+      web: false,
+      webSource: 'generate' as const,
+    };
+    const effective = effectiveEncryption(draft, bothSet);
+
+    expect(effective).toMatchObject({
+      web: true,
+      webSource: 'own',
+      webCertificate: '/etc/web.crt',
+      webKey: '/etc/web.key',
+    });
+    expect(draft.web).toBe(false);
+    expect(needsListener(effective)).toBe(true);
+    expect(encryptionErrors(effective, true, true).web).toBe('');
+  });
+
+  it('turns web encryption off over a draft that had it on', () => {
+    const draft = { ...NO_ENCRYPTION, web: true, made };
+
+    expect(effectiveEncryption(draft, certOff).web).toBe(false);
+  });
+
+  it('shows one path as the file has it and raises no error', () => {
+    const half = fileContract(lockedKey(CERT, '/etc/web.crt'));
+    const effective = effectiveEncryption(NO_ENCRYPTION, half);
+
+    expect(effective).toMatchObject({
+      web: true,
+      webCertificate: '/etc/web.crt',
+      webKey: '',
+    });
+    expect(encryptionErrors(effective, true, true).web).toBe('');
+  });
+
+  it('returns the draft itself when the file sets no web key', () => {
+    expect(effectiveEncryption(NO_ENCRYPTION, fileContract())).toBe(
+      NO_ENCRYPTION,
+    );
+  });
+
+  it('writes no web answer and gives printers a listener of their own', () => {
+    const effective = effectiveEncryption(
+      { ...NO_ENCRYPTION, printerHost: '192.168.1.50' },
+      bothSet,
+    );
+    const decision = encryptionDecision(
+      effective,
+      ':8080',
+      '8080',
+      AUTOMATIC,
+      false,
+      true,
+    );
+
+    expect(decision.answers).not.toHaveProperty(CERT);
+    expect(decision.answers).not.toHaveProperty(KEY);
+    expect(decision.printers).toEqual({ addr: ':8443' });
+    expect(decision.printerAddress).toBe('http://192.168.1.50:8443');
+  });
+
+  it('lets the person on from the step when the file sets the certificate and the draft has no paths', () => {
+    const draft = new SetupDraft(null, null);
+    draft.encrypt({
+      web: true,
+      webSource: 'own',
+      webCertificate: '',
+      webKey: '',
+      printerHost: '192.168.1.50',
+    });
+
+    expect(stepIsComplete('encryption', draft, bothSet)).toBe(true);
   });
 });

@@ -31,9 +31,11 @@
   import CertificateMaker from './certificate-maker.svelte';
   import CertificateSource from './certificate-source.svelte';
   import {
+    effectiveEncryption,
     encryptionErrors,
     needsListener,
     printerHostPort,
+    webTlsFromFile,
   } from './encryption';
   import type {
     CertificateSource as CertificateSourceName,
@@ -59,20 +61,25 @@
     page = new URL(location.href),
   }: StepEncryptionProps = $props();
 
-  const encryption = $derived(draft.encryption);
+  // Web encryption set in the operator's file is fixed: the step shows the
+  // file's paths and the person's own choice for it is not read.
+  const fileTls = $derived(webTlsFromFile(contract) !== undefined);
+  const encryption = $derived(effectiveEncryption(draft.encryption, contract));
   // A file that declares the connectors locks the switch, and it shows what
   // the file decided rather than the draft's default.
   const printersOn = $derived(
     contract.printers ? encryption.printers : contract.printers_tls,
   );
-  const errors = $derived(encryptionErrors(encryption, contract.printers));
+  const errors = $derived(
+    encryptionErrors(encryption, contract.printers, fileTls),
+  );
   const shown = (error: string): string => (showErrors ? error : '');
   const generating = $derived(
     (encryption.web && encryption.webSource === 'generate') ||
       (encryption.printers && encryption.printersSource === 'generate'),
   );
   const own = $derived(
-    (encryption.web && encryption.webSource === 'own') ||
+    (encryption.web && !fileTls && encryption.webSource === 'own') ||
       (encryption.printers && encryption.printersSource === 'own'),
   );
 
@@ -151,11 +158,20 @@
     t('setupWizard.encryption.web.label'),
     t('setupWizard.encryption.web.hint'),
     encryption.web,
-    false,
+    fileTls,
     (next: boolean) => {
       draft.encrypt({ web: next });
     },
   )}
+  {#if fileTls}
+    <p class="text-sm text-muted-foreground" data-part="web-declared">
+      {encryption.web
+        ? t('setupWizard.encryption.web.declaredOn', {
+            file: contract.config_file.path,
+          })
+        : t('setupWizard.encryption.web.declaredOff')}
+    </p>
+  {/if}
   {#if encryption.web}
     <div class="border-s-2 border-primary/40 ps-4" data-part="dependents">
       <CertificateSource
@@ -163,6 +179,7 @@
         source={encryption.webSource}
         certificate={encryption.webCertificate}
         key={encryption.webKey}
+        locked={fileTls}
         error={shown(errors.web)}
         onsource={(source: CertificateSourceName) => {
           draft.encrypt({ webSource: source });
