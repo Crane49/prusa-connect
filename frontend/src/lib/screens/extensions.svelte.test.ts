@@ -104,7 +104,7 @@ const openMenu = async (name: string) => {
 beforeEach(() => {
   localStorage.setItem(
     'listing.settings-extension-modules',
-    JSON.stringify({ view: 'rows' }),
+    JSON.stringify({ picks: true, view: 'rows' }),
   );
 });
 
@@ -2143,6 +2143,7 @@ describe('the Extensions room re-reading memory', () => {
       localStorage.setItem(
         'listing.settings-extension-modules',
         JSON.stringify({
+          picks: true,
           view: 'rows',
           fields: ['module', 'version', 'state', 'memory', 'actions'],
         }),

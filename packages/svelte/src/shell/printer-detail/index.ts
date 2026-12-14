@@ -65,6 +65,7 @@ export {
   PRINTER_DETAIL_TABS,
   type CommandPort,
   type PrinterDetailScreenProps,
+  type PrinterFleetLinks,
   type PrinterDetailTabId,
   type PrinterPeer,
   type TelemetryPoint,

@@ -154,27 +154,7 @@
   />
 </Story>
 
-<Story name="Single Printer Drops The Fleet Machinery" asChild>
-  <PrintersScreen
-    listing={listingOf(1)}
-    printerCount={1}
-    preference="auto"
-    {store}
-    {onAdd}
-  />
-</Story>
-
-<Story name="A Pair Keeps The Roomy Layout" asChild>
-  <PrintersScreen
-    listing={listingOf(2)}
-    printerCount={2}
-    preference="auto"
-    {store}
-    {onAdd}
-  />
-</Story>
-
-<Story name="One Printer Without The Preference" asChild>
+<Story name="One Printer" asChild>
   <PrintersScreen listing={listingOf(1)} printerCount={1} {store} {onAdd} />
 </Story>
 

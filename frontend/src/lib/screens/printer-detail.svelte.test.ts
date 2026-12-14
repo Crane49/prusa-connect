@@ -10,6 +10,7 @@ import { toast } from '@prusa/connect-ui/primitives';
 import { SlotRegistry } from '@prusa/connect-ui/slots';
 
 import {
+  empty,
   frame,
   json,
   problem,
@@ -132,6 +133,63 @@ describe('the printer page', () => {
 
     expect(fetcher.count('POST /api/v1/devices/a/commands')).toBe(3);
     expect(fetcher.count('POST /api/v1/devices/b/commands')).toBe(0);
+  });
+});
+
+describe('retiring the printer on its page', () => {
+  // A read already in flight was started before the delete, so it still lists
+  // the printer. The page drops the row itself before it leaves.
+  it('leaves for the printers address with the printer already out of the fleet', async () => {
+    const stale = [
+      {
+        ...printer('a'),
+        actions: ['observe', 'administer'],
+        link: { counted: false },
+      },
+      printer('b'),
+    ];
+    let retired = false;
+    let release: (() => void) | undefined;
+    const read: { gate?: Promise<void> } = {};
+    const routes: Routes = {
+      'GET /api/v1/devices': async () => {
+        const items = retired ? [printer('b')] : stale;
+        await read.gate;
+
+        return json(200, { items, total: items.length });
+      },
+      'DELETE /api/v1/devices/a': () => {
+        retired = true;
+
+        return empty(204);
+      },
+    };
+    // The page's own client reaches the server through the global fetch.
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const left: { path: string; fleet: string[] }[] = [];
+    const ctx = appContext(routes, {
+      params: { id: 'a', tab: 'info' },
+      go: (path) => {
+        left.push({ path, fleet: ctx.fleet.devices.map(({ id }) => id) });
+      },
+    });
+    await render(PrinterDetail, { props: { ctx } });
+    await vi.waitFor(() => {
+      expect(ctx.fleet.devices.map(({ id }) => id)).toEqual(['a', 'b']);
+    });
+    // A read that began before the delete and has not answered yet.
+    read.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    void ctx.fleet.load();
+
+    await page.getByRole('button', { name: 'Remove this printer' }).click();
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+
+    await vi.waitFor(() => {
+      expect(left).toEqual([{ path: '/printers', fleet: ['b'] }]);
+    });
+    release?.();
   });
 });
 
@@ -912,6 +970,37 @@ describe('a module tab only for the printer the server runs on', () => {
     await page.getByRole('button', { name: /Printer host/ }).click();
 
     expect(go).toHaveBeenCalledWith('/printers/host/display.screen');
+  });
+
+  it('offers the switch between two active printers past a retired one', async () => {
+    const go = vi.fn();
+    const retired = {
+      ...printer('old'),
+      retired: { at: '2026-12-01T00:00:00Z', reason: 'ownership_changed' },
+    };
+
+    await render(WithSlots, {
+      props: {
+        registry: displayRegistry(),
+        screen: PrinterDetail,
+        ctx: appContext(
+          {
+            'GET /api/v1/devices': json(200, {
+              items: [retired, printer('a'), printer('b')],
+              total: 3,
+            }),
+          },
+          { params: { id: 'a' }, go },
+        ),
+      },
+    });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Printer a' }))
+      .toBeInTheDocument();
+    await page.getByRole('button', { name: /Printer b/ }).click();
+
+    expect(go).toHaveBeenCalledWith('/printers/b/status');
   });
 
   // A telemetry value replaces the printer's record about once a second while

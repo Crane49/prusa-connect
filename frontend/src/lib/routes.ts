@@ -142,14 +142,24 @@ export const extensionDetailHref = (namespace: string, tab?: string): string =>
 
 /**
  * The Printers page narrowed to the printers that carry every one of these
- * tags. Each tag is its own `tag` parameter, so a tag needs no escaping of
- * its own beyond the query's.
+ * tags, or to the retired ones. Each tag is its own `tag` parameter, so a tag
+ * needs no escaping of its own beyond the query's.
  */
-export const printersTaggedHref = (tags: readonly string[]): string => {
+export const printersTaggedHref = (
+  tags: readonly string[],
+  retired = false,
+): string => {
   const query = new URLSearchParams(tags.map((tag) => ['tag', tag]));
+  if (retired) query.set('retired', '1');
 
-  return tags.length === 0 ? PATHS.printers : `${PATHS.printers}?${query}`;
+  return tags.length === 0 && !retired
+    ? PATHS.printers
+    : `${PATHS.printers}?${query}`;
 };
+
+/** Whether an address asks for the retired printers. */
+export const retiredOf = (search: string): boolean =>
+  new URLSearchParams(search).get('retired') === '1';
 
 /**
  * The tags an address chooses. Each `tag` parameter is one tag, and a comma
@@ -172,8 +182,16 @@ export const printedHref = (printers: readonly string[]): string =>
 export const jobsOfPrinterHref = (printer: string): string =>
   `${PATHS.jobs}/printer/${encodeURIComponent(printer)}`;
 
-/** The rail. `dashboards` is false on a server that leaves them out. */
-export const routes = (dashboards = true): NavItem[] => [
+/**
+ * The rail. `dashboards` is false on a server that leaves them out.
+ * `printersHref` is the printer a small fleet opens, so the entry goes there
+ * at once instead of through a redirect that would leave the page twice in
+ * the history.
+ */
+export const routes = (
+  dashboards = true,
+  printersHref: string = PATHS.printers,
+): NavItem[] => [
   ...(dashboards
     ? [
         {
@@ -187,7 +205,7 @@ export const routes = (dashboards = true): NavItem[] => [
   {
     id: 'printers',
     label: t('app.nav.printers'),
-    href: PATHS.printers,
+    href: printersHref,
     icon: PrinterGlyphIcon,
   },
   {

@@ -197,6 +197,25 @@
   />
 </Story>
 
+<!-- A home that is one printer's page: two links in place of the trail. -->
+<Story name="Personal" asChild>
+  <PrinterDetailScreen
+    deviceId={printer.id}
+    device={printer}
+    {telemetry}
+    {commands}
+    printerCount={1}
+    tab="status"
+    {onTabChange}
+    panels={{ status: statusPanel }}
+    printersHref="/printers"
+    fleetLinks={{
+      addHref: '/printers/add',
+      retiredHref: '/printers?retired=1',
+    }}
+  />
+</Story>
+
 <!-- Two printers on one instance: the pair switches in place rather than
      through the listing. -->
 <Story name="A Pair" asChild>

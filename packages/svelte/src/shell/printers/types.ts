@@ -1,11 +1,7 @@
 import type { Component, Snippet } from 'svelte';
 
 import type { DeviceIssues, FleetListing } from '../../data';
-import type {
-  HomePreference,
-  PrinterSeverityTier,
-  PrinterState,
-} from '../../domain';
+import type { PrinterSeverityTier, PrinterState } from '../../domain';
 import type { ListingStore, PrinterModel } from '../../primitives';
 import type { CameraFeed } from '../printer-cameras/types';
 
@@ -144,22 +140,29 @@ export interface TagFilter {
   onChange: (next: string[]) => void;
 }
 
+export interface RetiredFilter {
+  /** Whether the list of retired printers is on screen. */
+  shown: boolean;
+  /** Called with the list the reader chose instead. */
+  onChange: (next: boolean) => void;
+}
+
 export interface PrintersScreenProps {
   listing: FleetListingSource;
   /** Address of the preview for a file on the printer's storage. */
   thumbnailFor?:
     ((deviceId: string, path: string) => string | undefined) | undefined;
-  /** How many printers the whole fleet holds; decides the hero shape and the empty fleet. */
+  /** How many printers the whole fleet holds; decides the empty fleet. */
   printerCount: number;
   /** Without it, the screen offers no tag filter. */
   tags?: TagFilter | undefined;
+  /** Without it, the screen keeps the choice itself. */
+  retired?: RetiredFilter | undefined;
   /**
    * Where the frames view reads a still frame. A host that passes none draws
    * the artwork on every tile, which is what a server with no camera shows.
    */
   cameras?: CameraSource;
-  /** `all-printers` by default, so one printer still gets the full listing. */
-  preference?: HomePreference;
   onAdd: () => void;
   /** What a reader may do to each printer from its card. */
   actions?: DeviceActions | undefined;

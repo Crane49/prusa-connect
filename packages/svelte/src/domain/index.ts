@@ -43,8 +43,12 @@ export { sameTag, tagKey } from './tags';
 export {
   type HomePreference,
   type HomeShape,
+  activeOf,
+  HOME_PREFERENCES,
   homeOn,
+  homePrinterOf,
   homeShapeFor,
+  homesOffered,
 } from './home-shape';
 export {
   capabilityFor,

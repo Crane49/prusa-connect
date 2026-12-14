@@ -41,7 +41,7 @@ const outcome = (ok: boolean): PrintOutcome => ({
 });
 
 /** Five rows a page, so twelve prints make a pager worth pressing. */
-const store = remembering({ pageSize: 5 });
+const store = remembering({ picks: true, pageSize: 5 });
 
 /** The file link leading the first row of the table. */
 const firstTableHref = (): string | null =>
@@ -155,7 +155,7 @@ describe('JobsScreen', () => {
       ['rows', 5],
     ] as const) {
       const viewStore = {
-        read: () => JSON.stringify({ view, pageSize: 5 }),
+        read: () => JSON.stringify({ picks: true, view, pageSize: 5 }),
         write: () => undefined,
       };
       const { unmount } = await render(JobsScreen, {

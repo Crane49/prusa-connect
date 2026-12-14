@@ -1,5 +1,6 @@
 <!-- One printer, and everything this product knows about it. -->
 <script lang="ts">
+  import ArchiveIcon from '@lucide/svelte/icons/archive';
   import CalendarClockIcon from '@lucide/svelte/icons/calendar-clock';
   import CameraIcon from '@lucide/svelte/icons/camera';
   import FolderIcon from '@lucide/svelte/icons/folder';
@@ -8,6 +9,7 @@
   import InfoIcon from '@lucide/svelte/icons/info';
   import LayersIcon from '@lucide/svelte/icons/layers';
   import ListIcon from '@lucide/svelte/icons/list';
+  import PlusIcon from '@lucide/svelte/icons/plus';
   import PuzzleIcon from '@lucide/svelte/icons/puzzle';
   import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
   import VideoIcon from '@lucide/svelte/icons/video';
@@ -22,6 +24,7 @@
   import { describeFault, t } from '../../i18n';
   import {
     Badge,
+    Button,
     Card,
     CardContent,
     DetailHeader,
@@ -67,6 +70,7 @@
     loading = false,
     administration,
     printersHref,
+    fleetLinks,
   }: PrinterDetailScreenProps = $props();
 
   // The path always names the printer.
@@ -175,10 +179,31 @@
 </script>
 
 <div class="printer-detail mx-auto flex w-full max-w-7xl flex-col gap-6">
-  <PageTrail
-    trail={[{ label: t('printerDetail.printers'), href: printersHref }]}
-    page={name}
-  />
+  {#if fleetLinks}
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      <Button variant="secondary" size="sm">
+        {#snippet child({ props })}
+          <a {...props} href={fleetLinks.retiredHref}>
+            <ArchiveIcon aria-hidden="true" />
+            {t('printers.retired.only')}
+          </a>
+        {/snippet}
+      </Button>
+      <Button variant="secondary" size="sm">
+        {#snippet child({ props })}
+          <a {...props} href={fleetLinks.addHref}>
+            <PlusIcon aria-hidden="true" />
+            {t('printers.add')}
+          </a>
+        {/snippet}
+      </Button>
+    </div>
+  {:else}
+    <PageTrail
+      trail={[{ label: t('printerDetail.printers'), href: printersHref }]}
+      page={name}
+    />
+  {/if}
 
   {#if pair && device}
     <PrinterSwitcher

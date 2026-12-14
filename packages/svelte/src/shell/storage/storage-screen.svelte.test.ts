@@ -965,7 +965,7 @@ describe('StorageScreen', () => {
       fileOf(`part_${String(at + 10)}.bgcode`),
     );
     const paged = {
-      read: () => JSON.stringify({ pageSize: 5 }),
+      read: () => JSON.stringify({ picks: true, pageSize: 5 }),
       write: () => undefined,
     };
     await render(StorageScreen, {
@@ -1005,7 +1005,7 @@ describe('StorageScreen', () => {
       fileOf(`part_${String(at + 10)}.bgcode`),
     );
     const paged = {
-      read: () => JSON.stringify({ pageSize: 5 }),
+      read: () => JSON.stringify({ picks: true, pageSize: 5 }),
       write: () => undefined,
     };
     await render(StorageScreen, {

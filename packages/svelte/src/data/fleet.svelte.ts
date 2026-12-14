@@ -415,6 +415,11 @@ export class Fleet implements ReadonlyFleet {
   #loaded = $state(false);
   #error = $state<Error | undefined>(undefined);
   #flight: Promise<void> | undefined;
+  // The printers withdrawn while each listing read is out. A listing asked
+  // for before a printer was removed still holds it, and must not bring the
+  // row back. Nothing on screen reads it, so the sets are plain ones.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  readonly #withdrawnDuring = new Set<Set<string>>();
   #listening: Listening | undefined;
   // Nothing renders from the listeners, so they need no reactivity.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -469,6 +474,12 @@ export class Fleet implements ReadonlyFleet {
     }
 
     return this.#byId.get(id);
+  }
+
+  /** Drops a printer's row at once, for a host that just removed the printer. */
+  withdraw(id: string): void {
+    this.#devices = this.#devices.filter((row) => row.id !== id);
+    for (const withdrawn of this.#withdrawnDuring) withdrawn.add(id);
   }
 
   /**
@@ -564,7 +575,7 @@ export class Fleet implements ReadonlyFleet {
     const withdrawn = withdrawnOriginOf(event);
     if (withdrawn !== undefined) {
       if (withdrawn.kind === 'device') {
-        this.#devices = this.#devices.filter((row) => row.id !== withdrawn.id);
+        this.withdraw(withdrawn.id);
       }
 
       return;
@@ -665,6 +676,9 @@ export class Fleet implements ReadonlyFleet {
 
   async #read(): Promise<void> {
     const resets = this.#resets;
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const withdrawn = new Set<string>();
+    this.#withdrawnDuring.add(withdrawn);
     this.#loading = true;
     try {
       const rows: Device[] = [];
@@ -683,12 +697,16 @@ export class Fleet implements ReadonlyFleet {
             : items.length < WHOLE_FLEET_PAGE;
         if (items.length === 0 || complete) break;
       }
-      this.#devices = rows;
+      this.#devices =
+        withdrawn.size === 0
+          ? rows
+          : rows.filter((row) => !withdrawn.has(row.id));
       this.#loaded = true;
       this.#error = undefined;
     } catch (thrown) {
       if (resets === this.#resets) this.#error = asError(thrown);
     } finally {
+      this.#withdrawnDuring.delete(withdrawn);
       if (resets === this.#resets) this.#loading = false;
     }
   }

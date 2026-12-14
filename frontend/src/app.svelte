@@ -46,6 +46,7 @@
   import { isolateModuleTabs } from './lib/isolation';
   import AppWaiting from './lib/app-waiting.svelte';
   import { isEmbedded } from './lib/embed';
+  import { homePrinterIn, homeShapeOf } from './lib/home';
   import { hostOf } from './lib/host';
   import EmbedFrame from './lib/embed-frame.svelte';
   import FirstRun from './lib/first-run.svelte';
@@ -193,12 +194,32 @@
   const preferences = new Preferences();
   // The root draws the dashboard when that is the home page, so the rail
   // marks Dashboards there.
-  const railPath = $derived(
-    router.path === PATHS.home &&
+  // With one or two printers the Printers entry points at the home printer,
+  // so every page of the printers area marks it.
+  const printersEntry = $derived.by(() => {
+    if (
+      homeShapeOf({ fleet: person.fleet, preferences, settings }) !== 'personal'
+    ) {
+      return PATHS.printers;
+    }
+    const id = homePrinterIn({ fleet: person.fleet, preferences });
+
+    return id === undefined ? PATHS.printers : printerHref(id);
+  });
+  const railPath = $derived.by(() => {
+    if (
+      router.path === PATHS.home &&
       homeOn(preferences.home, settings.dashboards) === 'dashboard'
-      ? PATHS.dashboards
-      : router.path,
-  );
+    ) {
+      return PATHS.dashboards;
+    }
+    const inPrinters =
+      router.path === PATHS.printers || router.path.startsWith('/printers/');
+
+    return inPrinters && printersEntry !== PATHS.printers
+      ? printersEntry
+      : router.path;
+  });
   const session = new Session(client);
   // Inside PrusaSlicer the slicer signs the person in, so the page waits for
   // the slicer's page session cookie instead of offering the sign-in form.
@@ -754,7 +775,7 @@
     <AppShell
       productName={settings.title}
       navItems={withModuleNav(
-        routes(settings.dashboards),
+        routes(settings.dashboards, printersEntry),
         moduleNav(person.modules.pages),
       )}
       navGroups={navGroups()}

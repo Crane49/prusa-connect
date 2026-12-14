@@ -19,6 +19,7 @@
     AddPrinterScreen,
     type JoinedPrinter,
     type JoiningPrinter,
+    NearbyPrintersPanel,
     type PendingPrinter,
     printerHref,
   } from '@prusa/connect-ui/shell';
@@ -200,6 +201,16 @@
     return { reason: last.reason, ...described(last.model) };
   });
 
+  // The printers on the network that are not here yet. A printer joins and
+  // leaves that list with no event, so the page reads it again on a tick.
+  const nearby = $derived(ctx.nearby);
+
+  $effect(() => {
+    void nearby.load();
+
+    return nearby.listen();
+  });
+
   onMount(() => {
     void stored.load();
     void registrations.load();
@@ -216,28 +227,32 @@
   });
 </script>
 
-<AddPrinterScreen
-  {connection}
-  admission={ready ? ctx.settings.printerAdmission : undefined}
-  {pending}
-  {joining}
-  {joined}
-  {refused}
-  printersHref="/printers"
-  addressHref={PATHS.settingsServerNetwork}
-  addressSaving={stored.saving}
-  addressError={stored.error}
-  onReplaceAddress={replaceAddress}
-  error={registrations.error}
-  authority={authority.file}
-  docsHref={ctx.settings.documentation}
-  onBegin={() => {
-    since = Date.now();
-  }}
-  onApprove={(code: string) => {
-    void registrations.approve(code);
-  }}
-  onReject={(code: string) => {
-    void registrations.reject(code);
-  }}
-/>
+<div class="flex flex-col gap-6">
+  <AddPrinterScreen
+    {connection}
+    admission={ready ? ctx.settings.printerAdmission : undefined}
+    {pending}
+    {joining}
+    {joined}
+    {refused}
+    printersHref="/printers"
+    addressHref={PATHS.settingsServerNetwork}
+    addressSaving={stored.saving}
+    addressError={stored.error}
+    onReplaceAddress={replaceAddress}
+    error={registrations.error}
+    authority={authority.file}
+    docsHref={ctx.settings.documentation}
+    onBegin={() => {
+      since = Date.now();
+    }}
+    onApprove={(code: string) => {
+      void registrations.approve(code);
+    }}
+    onReject={(code: string) => {
+      void registrations.reject(code);
+    }}
+  />
+
+  <NearbyPrintersPanel source={nearby} />
+</div>

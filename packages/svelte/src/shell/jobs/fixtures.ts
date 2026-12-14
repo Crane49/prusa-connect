@@ -211,6 +211,7 @@ export const readRefused = (): JobsSource => ({
  * of fields without pressing its way there first.
  */
 export const remembering = (held: {
+  picks?: boolean;
   fields?: string[];
   view?: string;
   pageSize?: number;

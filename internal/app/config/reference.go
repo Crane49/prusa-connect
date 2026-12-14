@@ -150,8 +150,8 @@ var Keys = map[string]Key{
 		DependsOn: "core.frontend.enabled",
 	},
 	"core.dashboards.enabled": {
-		Doc: "Serve the dashboards the home page draws. Off, the home page is the printer list, or the " +
-			"printer's page when there is one. `make build` leaves them out.",
+		Doc: "Serve the dashboards the home page draws. Off, the home page is the printer list, or " +
+			"one printer's page under Automatic. `make build` leaves them out.",
 		Default:   "`true`",
 		DependsOn: "core.frontend.enabled",
 		See:       "dashboards/",

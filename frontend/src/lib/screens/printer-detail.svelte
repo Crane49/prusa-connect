@@ -25,6 +25,7 @@
   } from '@prusa/connect-ui/data';
   import { t } from '@prusa/connect-ui/i18n';
   import {
+    activeOf,
     projectCommand,
     STATE_PATH,
     takesFileStraight,
@@ -76,7 +77,8 @@
   import { watchCameras } from '../cameras';
   import { client } from '../client';
   import { browserIsolation } from '../isolation';
-  import { jobsOfPrinterHref } from '../routes';
+  import { homeShapeOf } from '../home';
+  import { jobsOfPrinterHref, PATHS, printersTaggedHref } from '../routes';
   import type { AppContext } from '../screens';
   import { pendingSendsOf, printFirst } from '../stores/sends.svelte';
   import CameraWorkspace from './camera-workspace.svelte';
@@ -208,7 +210,7 @@
     void fleet.load();
   });
 
-  // What `my-printer` means on the home page: the printer last looked at.
+  // The printer a personal home opens: the one last looked at.
   $effect(() => {
     if (deviceId !== '') ctx.preferences.setPrinter(deviceId);
   });
@@ -867,9 +869,12 @@
     picked?.deviceId === deviceId ? picked.verb : undefined,
   );
 
+  // A retired printer is no longer one to switch to, and its own page
+  // offers no switch.
+  const active = $derived(activeOf(fleet.devices));
   const peer = $derived(
-    fleet.devices.length === 2
-      ? fleet.devices.find((one) => one.id !== deviceId)
+    active.length === 2 && active.some((one) => one.id === deviceId)
+      ? active.find((one) => one.id !== deviceId)
       : undefined,
   );
 
@@ -1065,9 +1070,8 @@
   {deviceId}
   {device}
   {telemetry}
-  preference={ctx.preferences.home}
   commands={port}
-  printerCount={fleet.devices.length}
+  printerCount={active.length}
   peer={peer === undefined
     ? undefined
     : {
@@ -1087,7 +1091,13 @@
   fault={fleet.error ?? (listed === undefined ? detail.recordError : undefined)}
   loading={!fleet.loaded || (listed === undefined && !detail.recordLoaded)}
   administration={administrable}
-  printersHref="/printers"
+  printersHref={PATHS.printers}
+  fleetLinks={homeShapeOf(ctx) === 'personal'
+    ? {
+        addHref: PATHS.printersAdd,
+        retiredHref: printersTaggedHref([], true),
+      }
+    : undefined}
   panels={{
     status,
     controls,
@@ -1187,7 +1197,11 @@
     {thumbnailFor}
     administration={administrable}
     onRemoved={() => {
-      ctx.go('/printers');
+      // The row goes at once: a read already in flight was started before
+      // the delete and may still list this printer.
+      fleet.withdraw(deviceId);
+      void fleet.load();
+      ctx.go(PATHS.printers);
     }}
     jobsHref={jobsOfPrinterHref(deviceId)}
     onPickCommand={(verb: string) => {

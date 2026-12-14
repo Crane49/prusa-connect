@@ -280,6 +280,31 @@ describe('Fleet', () => {
     expect(heard).toEqual([ORIGIN_WITHDRAWN]);
   });
 
+  it('keeps a withdrawn printer out of a listing asked for before', async () => {
+    const answers: (() => void)[] = [];
+    const base = fakeFleetClient([
+      fakeDevice('printer-1', 'One'),
+      fakeDevice('printer-2', 'Two'),
+    ]).client;
+    const client: FleetClient = {
+      ...base,
+      listDevices: (...args) =>
+        new Promise((resolve, reject) => {
+          answers.push(() => {
+            base.listDevices(...args).then(resolve, reject);
+          });
+        }),
+    };
+    const fleet = createFleet(client);
+    const read = fleet.load();
+
+    fleet.withdraw('printer-1');
+    for (const answer of answers) answer();
+    await read;
+
+    expect(fleet.devices.map((row) => row.id)).toEqual(['printer-2']);
+  });
+
   it('applies a record-changed event by replacing that row alone', async () => {
     const rows = [
       fakeDevice('printer-1', 'One'),

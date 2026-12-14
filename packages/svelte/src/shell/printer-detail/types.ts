@@ -4,7 +4,6 @@ import type { SendOutcome } from '../../data';
 
 import type {
   Device,
-  HomePreference,
   JobObject,
   StateTransition,
   TelemetryPoint,
@@ -88,6 +87,11 @@ export interface PrinterSwitcherProps {
   onChoose: (id: string) => void;
 }
 
+export interface PrinterFleetLinks {
+  addHref: string;
+  retiredHref: string;
+}
+
 export interface PrinterDetailScreenProps {
   /** The printer the path names. Known before the record is. */
   deviceId: string;
@@ -97,7 +101,6 @@ export interface PrinterDetailScreenProps {
   commands: CommandPort;
   /** How many printers this instance holds. Two is the one shape with a peer. */
   printerCount: number;
-  preference?: HomePreference | undefined;
   peer?: PrinterPeer | undefined;
   onSelectPeer?: (() => void) | undefined;
   /** A core tab id, or `<namespace>.<id>` of an open module tab. */
@@ -123,6 +126,11 @@ export interface PrinterDetailScreenProps {
   loading?: boolean | undefined;
   /** Renames the printer from the pencil beside its name. */
   administration?: PrinterAdministration | undefined;
-  /** Where the trail goes back to. */
+  /** Where the trail goes back to, and where a missing printer sends the reader. */
   printersHref: string;
+  /**
+   * A home that is one printer's page has no printers list to go back to, so
+   * the trail gives way to these two links.
+   */
+  fleetLinks?: PrinterFleetLinks | undefined;
 }
