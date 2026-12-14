@@ -315,7 +315,8 @@
   <PrinterFilesPanel {device} {commands} files={source({ entries })} />
 </Story>
 
-<!-- Too narrow for the Modified column, so the toolbar offers the sort. -->
+<!-- Too narrow for the Modified column, so the toolbar offers the sort and
+     each file shows its date under its name. -->
 <Story name="Sorted Newest First In A Narrow Pane" asChild>
   <div class="max-w-160">
     <PrinterFilesPanel {device} {commands} files={source({ entries })} />

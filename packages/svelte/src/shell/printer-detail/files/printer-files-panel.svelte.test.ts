@@ -168,6 +168,24 @@ const columnHeader = (
     (cell) => cell.textContent.trim() === name,
   );
 
+const rowOf = (
+  container: HTMLElement,
+  name: string,
+): HTMLTableRowElement | undefined =>
+  [...container.querySelectorAll('tbody tr')].find(
+    (row): row is HTMLTableRowElement =>
+      row instanceof HTMLTableRowElement && row.textContent.includes(name),
+  );
+
+/** The elements of a file's row that draw its date, Sep 12 2026, on screen. */
+const datesShown = (container: HTMLElement, name: string): Element[] =>
+  [...(rowOf(container, name)?.querySelectorAll('td, span') ?? [])].filter(
+    (node) =>
+      node.children.length === 0 &&
+      node.textContent.includes('Sep 12, 2026') &&
+      node.getClientRects().length > 0,
+  );
+
 const sortSelect = (container: HTMLElement): Element | null =>
   container.querySelector('[aria-label="Sort by"]');
 
@@ -1153,6 +1171,39 @@ describe('PrinterFilesPanel', () => {
       .element(page.getByRole('columnheader', { name: 'Modified' }))
       .toBeVisible();
     expect(sortSelect(container)?.getClientRects()).toHaveLength(0);
+  });
+
+  it('puts the date under the name in a pane too narrow for the Modified column', async () => {
+    const { container } = await render(PrinterFilesPanel, {
+      props: props({
+        files: source({ entries: [PLATE, UNDATED] }),
+        onUpload: () => undefined,
+      }),
+    });
+    container.style.width = '40rem';
+    await expect.element(page.getByText('bracket.bgcode')).toBeVisible();
+
+    const shown = datesShown(container, 'bracket.bgcode');
+    expect(shown).toHaveLength(1);
+    // The second cell, after the checkbox, holds the name.
+    expect(shown[0]?.closest('td')).toBe(
+      rowOf(container, 'bracket.bgcode')?.cells[1],
+    );
+    expect(rowOf(container, 'a-fw.bbf')?.textContent).not.toMatch(/\d{4}/);
+  });
+
+  it('draws the date once, in its column, where the pane has room', async () => {
+    const { container } = await render(PrinterFilesPanel, {
+      props: props({ files: source({ entries: [PLATE] }) }),
+    });
+    container.style.width = '80rem';
+    await expect
+      .element(page.getByRole('columnheader', { name: 'Modified' }))
+      .toBeVisible();
+
+    const shown = datesShown(container, 'bracket.bgcode');
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.tagName).toBe('TD');
   });
 
   it('offers the sort in the cards view', async () => {
