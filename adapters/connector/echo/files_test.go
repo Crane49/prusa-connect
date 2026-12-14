@@ -391,6 +391,7 @@ func TestTheReportedTreeAnswersStoragesAndList(t *testing.T) {
 	for _, missing := range []string{"memory/other.gcode", "usb", "usb/part.gcode"} {
 		_, err = rig.files.List(t.Context(), missing)
 		require.ErrorIs(t, err, connectorapi.ErrListingRefused, missing)
+		require.ErrorIs(t, err, connectorapi.ErrNothingAtPath, missing)
 		require.Equal(t, "NOT_FOUND", paramOf(t, err, "machine_reason"), missing)
 	}
 }

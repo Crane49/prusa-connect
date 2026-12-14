@@ -75,9 +75,13 @@ import Tags from './screens/tags.svelte';
 
 export interface AppContext {
   fleet: Fleet;
-  /** Address of a preview for a file on the printer. */
+  /**
+   * Address of a preview for a file on the printer. A size, such as a print's
+   * record carries, shows no picture for a file of another length.
+   */
   deviceThumbnail?:
-    ((deviceId: string, path: string) => string | undefined) | undefined;
+    | ((deviceId: string, path: string, size?: number) => string | undefined)
+    | undefined;
   /** The states each device kind's adapter declared. */
   deviceStates: DeviceStates;
   /** What each reason a printer can carry an issue means. */

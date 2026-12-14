@@ -4777,13 +4777,18 @@ export interface components {
              * @enum {string}
              */
             outcome?: "finished" | "failed" | "cancelled" | "unknown";
-            /** @description The file on the machine's own storage, as the machine spells it. */
+            /** @description The file on the machine's own storage, as the machine's driver names it for a print start. A Buddy printer reports a file on a FAT drive by its short file name (for example /usb/PART~1.GCO), and another file can take that name later. So its driver ends the path in the file's long name. It keeps the short name when the long name is not a plain file name, or when the long path is over the 103 bytes the printer takes. A row keeps the path it was written with. */
             path: string;
             /**
              * Format: double
              * @description How far the print had got when this row was last written, in whole percent. A print that finished reads 100 and one that was interrupted keeps the figure it was interrupted at.
              */
             progress: number;
+            /**
+             * Format: int64
+             * @description The file's length in bytes, as the machine reported it with the path. With the shown name it names the file: a page passes it to the picture and to the print start, so a file of another length at the path is not shown and not started. Absent for a machine that reports none and for a print recorded before this server kept it.
+             */
+            size?: number;
             /**
              * Format: date-time
              * @description When this server first saw the print.
@@ -4822,7 +4827,7 @@ export interface components {
             object_count?: number;
             /** @description The objects of the print that can be cancelled one by one, ordered by id. It holds at most 256. When the machine reported more, every cancelled object is kept before the others, so an object missing from the list was not cancelled unless more than 256 were. */
             objects?: components["schemas"]["JobObject"][] | null;
-            /** @description The file on the machine's own storage, as the machine spells it. It is empty until the machine has said what it is printing. */
+            /** @description The file on the machine's own storage, as the machine's driver names it for a print start, the same path the jobs route reports. It is empty until the machine has said what it is printing. */
             path: string;
             /**
              * Format: double
@@ -4974,6 +4979,11 @@ export interface components {
             path: string;
             /** @description With a storage, delete the file the printer holds at path before sending this one. Without it any file there other than this server's unchanged copy of the same stored file is refused with core.printer/FILE_NAME_TAKEN, so a page can ask the person first. */
             replace?: boolean;
+            /**
+             * Format: int64
+             * @description Without a storage, the length in bytes the printer's file must have, such as the size a print's record carries. A file of another length and a file the printer reports as not found are refused with core.storage/FILE_NOT_FOUND and not started. Any other refusal from the printer is answered as the printer gave it. Refused together with storage.
+             */
+            size?: number;
             /** @description The file's path inside that storage, relative to its root. Required with storage and refused without it. A temporary copy is deleted as it is for a send. */
             source?: string;
             /** @description The storage resource holding the file, by the name it is declared under in the resources block. Absent prints a file the machine already holds. */
@@ -14492,7 +14502,7 @@ export interface operations {
             query: {
                 /** @description The storage-prefixed print file, such as usb/part.bgcode. */
                 path: string;
-                /** @description The file's size as the listing reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Absent or zero always asks. */
+                /** @description The file's size as the listing or a print's record reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Without modified, the time comes from the held listing of the folder. A file of another size is not served and answers core.storage/NO_THUMBNAIL. Absent or zero takes the held listing's version and checks no size. */
                 size?: number;
                 /** @description The file's modification time as the listing reported it, in seconds since the Unix epoch. Zero is a printer that reported none. */
                 modified?: number;

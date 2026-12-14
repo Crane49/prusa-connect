@@ -122,6 +122,52 @@ describe('the print page', () => {
     ).toHaveLength(0);
   });
 
+  // The size names the file with its path, so the printer's file of another
+  // size at that path shows no picture. A failed load takes the picture away,
+  // so every address an image is given is noted as it is set.
+  it('asks for the picture of the file of the size the print recorded', async () => {
+    const shown: string[] = [];
+    const noted = new MutationObserver((changes) => {
+      for (const change of changes) {
+        const nodes =
+          change.type === 'attributes'
+            ? [change.target]
+            : [...change.addedNodes];
+        for (const node of nodes) {
+          if (!(node instanceof Element)) continue;
+          for (const img of [node, ...node.querySelectorAll('img')]) {
+            const src =
+              img instanceof HTMLImageElement ? img.getAttribute('src') : null;
+            if (src !== null) shown.push(src);
+          }
+        }
+      }
+    });
+    noted.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['src'],
+    });
+    const ctx = appContext(
+      {
+        ...served([]),
+        [`GET /api/v1/jobs/${JOB_ID}`]: json(200, { ...job, size: 482_113 }),
+      },
+      { params: { id: JOB_ID } },
+    );
+
+    try {
+      await render(JobDetail, { props: { ctx } });
+
+      await expect
+        .poll(() => shown.find((src) => src.includes('/files/thumbnail?')))
+        .toContain('size=482113');
+    } finally {
+      noted.disconnect();
+    }
+  });
+
   // The page reads the printer's transfers through the store the app shares,
   // so a second visit asks the server again only when the store says so.
   it('reads the transfers through the shared store', async () => {

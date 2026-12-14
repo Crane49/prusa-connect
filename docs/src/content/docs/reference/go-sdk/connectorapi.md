@@ -221,6 +221,14 @@ const JobDisplayPath = "/job/display"
 
 The paths a print is addressed at in the state tree.
 
+### `JobSizePath` {#connectorapi-jobsizepath}
+
+```go
+const JobSizePath = "/job/size"
+```
+
+JobSizePath is the printed file's length in bytes, for a machine that reports one. It is optional. A driver writes it with every path it writes, and writes null beside a path whose length the machine did not say. With the shown name it names the file, so a host does not show or start a file of another length under the print's path.
+
 ### `JobStatePath` {#connectorapi-jobstatepath}
 
 ```go
@@ -1290,6 +1298,14 @@ var ErrListingRefused = errors.New("connectorapi: the device refused to report t
 
 ErrListingRefused reports a device that would not report what is at a path. The device's reason is the fault's machine reason.
 
+### `ErrNothingAtPath` {#connectorapi-errnothingatpath}
+
+```go
+var ErrNothingAtPath = errors.New("connectorapi: the device holds nothing at that path")
+```
+
+ErrNothingAtPath reports a device that said it holds nothing at the path it was asked about. A driver wraps it beside ErrListingRefused, so a caller tells a missing file from any other refusal without reading the device's own words.
+
 ### `ErrNoTransfers` {#connectorapi-errnotransfers}
 
 ```go
@@ -2224,7 +2240,10 @@ type Filesystem interface {
     // relative. The empty path is the root, whose entries are the storages.
     // It may send a command to the device, and ctx bounds it. Call
     // RefusePathEscape first: a path that leaves its storage must be refused
-    // with PathNotAllowed and must never reach the device.
+    // with PathNotAllowed and must never reach the device. A device that
+    // refuses to report the path is a ListingRefused wrapping
+    // ErrListingRefused, and ErrNothingAtPath too when the device says the
+    // path holds nothing.
     List(ctx context.Context, path string) (Listing, error)
 }
 ```

@@ -245,7 +245,7 @@ a client can tell a set it cached from the one in force.
 ## A printer sends something unreadable
 
 The frame goes and the connection stays. `Session.refuse`
-(`internal/connector/xbuddy/inbound.go:504`) counts it and logs it at warn.
+(`internal/connector/xbuddy/inbound.go:561`) counts it and logs it at warn.
 
 A printer runs firmware this build does not control, so an unreadable frame is
 a key or a shape nobody here has seen rather than an attack. Hanging up on it
@@ -267,7 +267,7 @@ is logged at warn, the rest at debug, and none is counted as a refusal.
 
 Only the first refusal on a connection is logged and the rest are counted, with
 the total written once as the connection ends
-(`summariseRefusals`, `internal/connector/xbuddy/inbound.go:519`). A firmware
+(`summariseRefusals`, `internal/connector/xbuddy/inbound.go:576`). A firmware
 speaking something else refuses every frame, and one record each is an
 operator's disk spent saying the same sentence.
 

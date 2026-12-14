@@ -543,7 +543,7 @@ Serves the thumbnail the printer reads out of a .gcode or .bgcode file on its ow
 |---|---|---|---|---|
 | `device_id` | path | `string` | yes | The device's identity, as the listing reports it. |
 | `path` | query | `string` | yes | The storage-prefixed print file, such as usb/part.bgcode. |
-| `size` | query | `integer` | no | The file's size as the listing reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Absent or zero always asks. |
+| `size` | query | `integer` | no | The file's size as the listing or a print's record reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Without modified, the time comes from the held listing of the folder. A file of another size is not served and answers core.storage/NO_THUMBNAIL. Absent or zero takes the held listing's version and checks no size. |
 | `modified` | query | `integer` | no | The file's modification time as the listing reported it, in seconds since the Unix epoch. Zero is a printer that reported none. |
 | `If-None-Match` | header | `string` | no | The entity tag of the picture this client already has. A picture with the same tag answers 304 with no body. |
 

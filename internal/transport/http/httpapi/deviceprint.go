@@ -35,13 +35,17 @@ const (
 // deployment's storages names storage and source too, and this server relays
 // the bytes and then starts the print.
 type DevicePrint struct {
-	Storage string `json:"storage,omitempty" doc:"The storage resource holding the file, by the name it is declared under in the resources block. Absent prints a file the machine already holds."                                                                                                                                                               maxLength:"128"`
-	Source  string `json:"source,omitempty"  doc:"The file's path inside that storage, relative to its root. Required with storage and refused without it. A temporary copy is deleted as it is for a send."                                                                                                                                                     maxLength:"1024"`
-	Path    string `json:"path"              doc:"The file on the printer, storage-prefixed and relative, such as usb/bracket.bgcode. With a storage it is where the file lands; without one it is the file that is printed. Where a file lands, a path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused." maxLength:"1024"`
-	Replace bool   `json:"replace,omitempty" doc:"With a storage, delete the file the printer holds at path before sending this one. Without it any file there other than this server's unchanged copy of the same stored file is refused with core.printer/FILE_NAME_TAKEN, so a page can ask the person first."`
-	// KeepBoth sits after Replace in DeviceUpload too, so one converts to the
-	// other.
-	KeepBoth bool `json:"keep_both,omitempty" doc:"With a storage, send under a free name when the printer holds another file at path, such as usb/part[1].bgcode, keep the printer's file and print the one sent. The answer's path names the file that was started. Refused together with replace."`
+	Storage  string `json:"storage,omitempty"   doc:"The storage resource holding the file, by the name it is declared under in the resources block. Absent prints a file the machine already holds."                                                                                                                                                                                                          maxLength:"128"`
+	Source   string `json:"source,omitempty"    doc:"The file's path inside that storage, relative to its root. Required with storage and refused without it. A temporary copy is deleted as it is for a send."                                                                                                                                                                                                maxLength:"1024"`
+	Path     string `json:"path"                doc:"The file on the printer, storage-prefixed and relative, such as usb/bracket.bgcode. With a storage it is where the file lands; without one it is the file that is printed. Where a file lands, a path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused."                                            maxLength:"1024"`
+	Size     int64  `json:"size,omitempty"      doc:"Without a storage, the length in bytes the printer's file must have, such as the size a print's record carries. A file of another length and a file the printer reports as not found are refused with core.storage/FILE_NOT_FOUND and not started. Any other refusal from the printer is answered as the printer gave it. Refused together with storage."                  minimum:"0"`
+	Replace  bool   `json:"replace,omitempty"   doc:"With a storage, delete the file the printer holds at path before sending this one. Without it any file there other than this server's unchanged copy of the same stored file is refused with core.printer/FILE_NAME_TAKEN, so a page can ask the person first."`
+	KeepBoth bool   `json:"keep_both,omitempty" doc:"With a storage, send under a free name when the printer holds another file at path, such as usb/part[1].bgcode, keep the printer's file and print the one sent. The answer's path names the file that was started. Refused together with replace."`
+}
+
+// Upload is the send a print from a storage makes.
+func (p DevicePrint) Upload() DeviceUpload {
+	return DeviceUpload{Storage: p.Storage, Source: p.Source, Path: p.Path, Replace: p.Replace, KeepBoth: p.KeepBoth}
 }
 
 type printFileInput struct {
@@ -152,6 +156,11 @@ func ValidatePrint(body DevicePrint) error {
 	if body.Storage == "" && strings.TrimSpace(body.Source) != "" {
 		return httpfault.RequestInvalid("body.storage", "the storage holding the file",
 			"a source was named, so name the storage it is in too")
+	}
+
+	if body.Storage != "" && body.Size != 0 {
+		return httpfault.RequestInvalid("body.size", "the length of a file the printer holds",
+			"size checks a file the printer already holds, so send it without a storage")
 	}
 
 	if body.Storage == "" && body.Replace {

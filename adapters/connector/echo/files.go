@@ -244,7 +244,7 @@ func notFound(path string) error {
 			fault.StringParam("machine_reason", machineNotFound),
 			fault.StringParam("reason", said),
 		).
-		Wrap(connectorapi.ErrListingRefused)
+		Wrap(errors.Join(connectorapi.ErrListingRefused, connectorapi.ErrNothingAtPath))
 }
 
 // DeleteFile removes one file. The device reports its tree before it answers,

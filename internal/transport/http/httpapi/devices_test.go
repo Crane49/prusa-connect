@@ -525,7 +525,7 @@ func printThrough(
 	out := DevicePrintResult{Path: request.Path}
 
 	if request.Storage != "" {
-		transfer, err := fleet.Send(ctx, principal, id, DeviceUpload(request))
+		transfer, err := fleet.Send(ctx, principal, id, request.Upload())
 		if err != nil {
 			return DevicePrintResult{}, err
 		}

@@ -5,7 +5,6 @@
   import {
     AppSettings,
     DeviceIssues,
-    deviceThumbnailUrlOf,
     DeviceModels,
     DeviceStates,
     downloadDiagnostics,
@@ -51,6 +50,7 @@
   import EmbedFrame from './lib/embed-frame.svelte';
   import FirstRun from './lib/first-run.svelte';
   import { saveBlob } from './lib/download';
+  import { printerThumbnails } from './lib/thumbnail';
   import { entries, log, navigate } from './lib/log';
   import { APP_NAMESPACE, applyDefaultLocale, chooseLocale } from './lib/i18n';
   import {
@@ -102,8 +102,7 @@
   const {
     navigation,
     useServerAppearance = false,
-    deviceThumbnail = (deviceId, path) =>
-      deviceThumbnailUrlOf(client, deviceId, path),
+    deviceThumbnail = printerThumbnails(client),
     startPage = (address) => {
       globalThis.location.replace(address);
     },
@@ -330,7 +329,7 @@
   const host = $derived(window.location.host);
 
   const ctx: AppContext = {
-    deviceThumbnail: (deviceId, path) => deviceThumbnail(deviceId, path),
+    deviceThumbnail: (...asked) => deviceThumbnail(...asked),
     get fleet() {
       return person.fleet;
     },

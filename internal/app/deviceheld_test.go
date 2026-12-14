@@ -457,6 +457,22 @@ func TestKeepBothAndReplaceTogetherAreRefused(t *testing.T) {
 	require.Empty(t, rig.session.deletes())
 }
 
+// A size checks a file the printer holds, so a print from a storage that
+// names one is refused before anything is sent.
+func TestASizeWithAStorageIsRefused(t *testing.T) {
+	t.Parallel()
+
+	rig := newStickRig(t)
+
+	sized := partPrint()
+	sized.Size = 222
+
+	_, err := rig.plane.Print(t.Context(), rig.owner, rig.id, sized)
+	require.Truef(t, fault.HasCode(err, httpfault.CodeRequestInvalid()), "the print answered %v", err)
+
+	require.Empty(t, rig.session.sends())
+}
+
 // A printer that holds every numbered name refuses the send as a taken name
 // and is sent nothing.
 func TestKeepBothWithEveryNumberTakenIsNameTaken(t *testing.T) {
@@ -701,7 +717,7 @@ func TestACopyIsFoundByEitherSpellingOfItsName(t *testing.T) {
 	held := rig.session.files["usb/part.gcode"]
 	rig.session.mu.Unlock()
 
-	require.True(t, rig.plane.copies.holds(rig.id, httpapi.DeviceUpload(upper), identityOfStored(t, rig), held))
+	require.True(t, rig.plane.copies.holds(rig.id, upper.Upload(), identityOfStored(t, rig), held))
 }
 
 func identityOfStored(t *testing.T, rig stickRig) string {

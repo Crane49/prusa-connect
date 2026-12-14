@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.1.5 - 2026-12-11
+
+### Changed
+
+- Nothing a person sees changes. A print started on the printer's screen can now name its file by the long file name, and the queue already finds it by that name.
+
 ## 0.1.4 - 2026-12-11
 
 ### Changed

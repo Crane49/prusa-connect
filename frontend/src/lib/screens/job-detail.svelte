@@ -1,10 +1,6 @@
 <!-- This product's page for one print. -->
 <script lang="ts">
-  import {
-    deviceThumbnailUrlOf,
-    fromStoredFile,
-    lastSentBefore,
-  } from '@prusa/connect-ui/data';
+  import { fromStoredFile, lastSentBefore } from '@prusa/connect-ui/data';
   import { JobDetailScreen, printerHref } from '@prusa/connect-ui/shell';
   import { SlotOutlet } from '@prusa/connect-ui/slots';
   import { onMount } from 'svelte';
@@ -12,6 +8,7 @@
   import { client } from '../client';
   import { PATHS, printedHref, storageFileHref } from '../routes';
   import type { AppContext } from '../screens';
+  import { printerThumbnailUrl } from '../thumbnail';
 
   let { ctx }: { ctx: AppContext } = $props();
 
@@ -54,7 +51,12 @@
     }
     if (source.job === undefined) return undefined;
 
-    return deviceThumbnailUrlOf(client, deviceId, source.job.path);
+    return printerThumbnailUrl(
+      client,
+      deviceId,
+      source.job.path,
+      source.job.size,
+    );
   });
 
   const device = $derived(ctx.fleet.devices.find((row) => row.id === deviceId));

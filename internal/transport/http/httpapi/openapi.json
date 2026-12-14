@@ -3301,13 +3301,18 @@
             "type": "string"
           },
           "path": {
-            "description": "The file on the machine's own storage, as the machine spells it.",
+            "description": "The file on the machine's own storage, as the machine's driver names it for a print start. A Buddy printer reports a file on a FAT drive by its short file name (for example /usb/PART~1.GCO), and another file can take that name later. So its driver ends the path in the file's long name. It keeps the short name when the long name is not a plain file name, or when the long path is over the 103 bytes the printer takes. A row keeps the path it was written with.",
             "type": "string"
           },
           "progress": {
             "description": "How far the print had got when this row was last written, in whole percent. A print that finished reads 100 and one that was interrupted keeps the figure it was interrupted at.",
             "format": "double",
             "type": "number"
+          },
+          "size": {
+            "description": "The file's length in bytes, as the machine reported it with the path. With the shown name it names the file: a page passes it to the picture and to the print start, so a file of another length at the path is not shown and not started. Absent for a machine that reports none and for a print recorded before this server kept it.",
+            "format": "int64",
+            "type": "integer"
           },
           "started": {
             "description": "When this server first saw the print.",
@@ -3399,7 +3404,7 @@
             ]
           },
           "path": {
-            "description": "The file on the machine's own storage, as the machine spells it. It is empty until the machine has said what it is printing.",
+            "description": "The file on the machine's own storage, as the machine's driver names it for a print start, the same path the jobs route reports. It is empty until the machine has said what it is printing.",
             "type": "string"
           },
           "progress": {
@@ -3767,6 +3772,12 @@
           "replace": {
             "description": "With a storage, delete the file the printer holds at path before sending this one. Without it any file there other than this server's unchanged copy of the same stored file is refused with core.printer/FILE_NAME_TAKEN, so a page can ask the person first.",
             "type": "boolean"
+          },
+          "size": {
+            "description": "Without a storage, the length in bytes the printer's file must have, such as the size a print's record carries. A file of another length and a file the printer reports as not found are refused with core.storage/FILE_NOT_FOUND and not started. Any other refusal from the printer is answered as the printer gave it. Refused together with storage.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
           },
           "source": {
             "description": "The file's path inside that storage, relative to its root. Required with storage and refused without it. A temporary copy is deleted as it is for a send.",
@@ -20185,12 +20196,12 @@
             }
           },
           {
-            "description": "The file's size as the listing reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Absent or zero always asks.",
+            "description": "The file's size as the listing or a print's record reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Without modified, the time comes from the held listing of the folder. A file of another size is not served and answers core.storage/NO_THUMBNAIL. Absent or zero takes the held listing's version and checks no size.",
             "explode": false,
             "in": "query",
             "name": "size",
             "schema": {
-              "description": "The file's size as the listing reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Absent or zero always asks.",
+              "description": "The file's size as the listing or a print's record reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Without modified, the time comes from the held listing of the folder. A file of another size is not served and answers core.storage/NO_THUMBNAIL. Absent or zero takes the held listing's version and checks no size.",
               "examples": [
                 4096
               ],

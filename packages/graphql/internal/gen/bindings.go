@@ -265,6 +265,7 @@ const (
 	absentHostDecides            = "it is what the host decided for one HTTP caller, and the wire answers no equivalent"
 	absentObjectsNotPorted       = "the objects a print can skip are read from the REST jobs route; this module does not map them yet"
 	absentOutcomeNotPorted       = "how a print ended is read from the REST jobs route; this module does not map it yet"
+	absentSizeNotPorted          = "the printed file's size is read from the REST jobs route; this module does not map it yet"
 )
 
 // objects is every schema this module serves.
@@ -316,6 +317,7 @@ var objects = []objectBinding{
 			"object_count": absentObjectsNotPorted,
 			"objects":      absentObjectsNotPorted,
 			"outcome":      absentOutcomeNotPorted,
+			"size":         absentSizeNotPorted,
 		},
 	},
 	{
