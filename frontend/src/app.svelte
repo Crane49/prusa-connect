@@ -328,6 +328,11 @@
 
   const host = $derived(window.location.host);
 
+  // PrusaSlicer holds the account and has a sign-out of its own, and it is
+  // sent no message when the page ends its session. A menu item on the page
+  // would leave the slicer signed in and the page waiting.
+  const offersSignOut = hostOf(window)?.name !== 'slicer';
+
   const ctx: AppContext = {
     deviceThumbnail: (...asked) => deviceThumbnail(...asked),
     get fleet() {
@@ -768,12 +773,14 @@
       sends={person.sends}
       principal={session.principal?.name ?? session.principal?.id}
       principalDetail={session.principal?.email}
-      onSignOut={() => {
-        void session.signOut().then(() => {
-          const shownBy = hostOf(window);
-          if (shownBy?.name === 'app') shownBy.post({ action: 'LOGOUT' });
-        });
-      }}
+      onSignOut={offersSignOut
+        ? () => {
+            void session.signOut().then(() => {
+              const shownBy = hostOf(window);
+              if (shownBy?.name === 'app') shownBy.post({ action: 'LOGOUT' });
+            });
+          }
+        : undefined}
     >
       {#snippet banner()}
         {#if settings.safeMode !== undefined}
