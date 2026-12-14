@@ -67,6 +67,8 @@ const LABEL_PARTS = new Set([
 const LABELS = new Set([
   // The accessible name of the per-row control that changes somebody's role.
   'people.role.changeFor',
+  // The name of the box that lets the MQTT sink read the printers.
+  'setupWizard.mqtt.read',
   // The caption under the history card.
   'history.note',
   // The name of the drop choice's option that prints one file of several.

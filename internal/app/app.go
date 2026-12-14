@@ -513,6 +513,7 @@ func serveOver(
 
 	first := newFirstRun(core, store, mode, code, who.accounts, opts.version(), logger)
 	first.configPath, first.restart = opts.ConfigPath, opts.restart
+	first.grants = graph
 	first.apiFlag, first.listening = opts.APIAddr, core.API.Addr
 
 	// The decision a confirmed wizard left is recorded first. Then an install

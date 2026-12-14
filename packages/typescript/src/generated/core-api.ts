@@ -8316,6 +8316,8 @@ export interface components {
         SetupMQTTBody: {
             /** @description That user's password. */
             password?: string;
+            /** @description Whether the person allowed the sink to read every printer, which is what lets it send their state. Without it the sink is declared and is granted nothing. */
+            read_printers?: boolean;
             /** @description The broker, such as tcp://broker.local:1883. ssl:// or mqtts:// connects over TLS. */
             url: string;
             /** @description The user the server signs in to the broker as. */

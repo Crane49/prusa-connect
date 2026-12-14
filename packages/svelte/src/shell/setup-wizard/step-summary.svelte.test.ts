@@ -172,4 +172,30 @@ describe('StepSummary', () => {
       .element(page.getByText(/must trust the root certificate/u))
       .not.toBeInTheDocument();
   });
+
+  it.each([
+    [true, 'Every printer'],
+    [false, 'No printer'],
+  ])(
+    'says what the MQTT sink may read when the box is ticked: %s',
+    async (ticked, said) => {
+      const draft = new SetupDraft(null, null);
+      draft.mqttOn = true;
+      draft.mqttUrl = 'tcp://broker.local:1883';
+      draft.mqttRead = ticked;
+
+      await render(StepSummary, { props: { ...props([], []), draft } });
+
+      const row = page
+        .getByText('MQTT reads', { exact: true })
+        .element().parentElement;
+      expect(row?.querySelector('dd')?.textContent.trim()).toBe(said);
+    },
+  );
+
+  it('says nothing about what MQTT reads when there is no broker', async () => {
+    await render(StepSummary, { props: props([], []) });
+
+    expect(page.getByText('MQTT reads').elements()).toHaveLength(0);
+  });
 });

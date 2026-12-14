@@ -12024,6 +12024,10 @@
             "maxLength": 1024,
             "type": "string"
           },
+          "read_printers": {
+            "description": "Whether the person allowed the sink to read every printer, which is what lets it send their state. Without it the sink is declared and is granted nothing.",
+            "type": "boolean"
+          },
           "url": {
             "description": "The broker, such as tcp://broker.local:1883. ssl:// or mqtts:// connects over TLS.",
             "maxLength": 2048,

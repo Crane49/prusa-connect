@@ -63,6 +63,7 @@ const lockedKey = (path: string, value: string): SetupKey =>
 const confirmed = async (
   contract: SetupConfiguration,
   web: boolean,
+  left: Record<string, unknown> = {},
 ): Promise<ReturnType<typeof vi.fn>> => {
   localStorage.setItem(
     DRAFT_KEY,
@@ -78,6 +79,7 @@ const confirmed = async (
         webCertificate: web ? '/tls/web.pem' : '',
         webKey: web ? '/tls/web.key' : '',
       },
+      ...left,
     }),
   );
   const client = {
@@ -149,4 +151,23 @@ describe('the wizard confirm', () => {
     expect(configuration).not.toHaveProperty('core.api.tls.certificate');
     expect(configuration).not.toHaveProperty('core.api.tls.key');
   });
+
+  // A sink is granted nothing, so the wizard asks for the permission only on
+  // the person's own tick, and only for a broker it declares.
+  it.each([
+    [true, true, { url: 'tcp://broker.local:1883', read_printers: true }],
+    [true, false, { url: 'tcp://broker.local:1883' }],
+    [false, true, undefined],
+  ])(
+    'with the broker %s and the box ticked %s it sends %j',
+    async (mqttOn, mqttRead, sent) => {
+      const confirm = await confirmed(contractOf(), false, {
+        mqttOn,
+        mqttUrl: 'tcp://broker.local:1883',
+        mqttRead,
+      });
+
+      expect(decisionOf(confirm).mqtt).toEqual(sent);
+    },
+  );
 });

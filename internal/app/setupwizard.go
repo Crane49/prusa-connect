@@ -76,6 +76,10 @@ type pendingMQTT struct {
 	URL      string `json:"url"`
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
+	// ReadPrinters is the person's yes to the sink reading every printer. A
+	// sink holds nothing until it is granted, so this is what lets it send
+	// their state.
+	ReadPrinters bool `json:"read_printers,omitempty"`
 }
 
 type pendingModule struct {
@@ -668,23 +672,30 @@ func mqttOf(broker *httpapi.SetupMQTT) (*pendingMQTT, error) {
 			"tcp://host:1883, or ssl://host:8883 for TLS", address)
 	}
 
-	return &pendingMQTT{URL: address, Username: broker.Username, Password: broker.Password}, nil
+	return &pendingMQTT{
+		URL: address, Username: broker.Username, Password: broker.Password,
+		ReadPrinters: broker.ReadPrinters,
+	}, nil
 }
 
 // declareMQTT declares the sink that sends the printers' state to the broker
 // the wizard named, through the same store an administrator's call goes
 // through. It is optional: a broker that is down never stops the server.
 func (f *firstRun) declareMQTT(ctx context.Context, broker *pendingMQTT) error {
-	if broker == nil {
-		return nil
-	}
-
 	instance, err := ref.New(ref.KindSink, mqttSinkName)
 	if err != nil {
 		return fmt.Errorf("name the sink the wizard declares: %w", err)
 	}
 
-	if _, err = f.store.Get(ctx, f.principal, instance); err == nil {
+	// A sink that is there is left as it is, whether or not this run names a
+	// broker: an earlier try of the wizard may have declared it.
+	if existing, getErr := f.store.Get(ctx, f.principal, instance); getErr == nil {
+		f.settleKeptSink(ctx, instance, existing, broker)
+
+		return nil
+	}
+
+	if broker == nil {
 		return nil
 	}
 
@@ -708,6 +719,8 @@ func (f *firstRun) declareMQTT(ctx context.Context, broker *pendingMQTT) error {
 		httpapi.Precondition{MustNotExist: true}); err != nil {
 		return fmt.Errorf("declare the MQTT sink the wizard named: %w", err)
 	}
+
+	f.grantMQTTRead(ctx, instance, broker)
 
 	return nil
 }

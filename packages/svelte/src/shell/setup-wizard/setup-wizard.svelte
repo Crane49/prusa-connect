@@ -416,6 +416,7 @@
                 ...(draft.mqttPassword === ''
                   ? {}
                   : { password: draft.mqttPassword }),
+                ...(draft.mqttRead ? { read_printers: true } : {}),
               },
             }
           : {}),

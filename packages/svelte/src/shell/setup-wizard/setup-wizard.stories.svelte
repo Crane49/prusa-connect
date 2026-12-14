@@ -3,7 +3,8 @@
   setup code need the configuration that code unlocks, so the client here
   refuses every code and the story ends at the code step. The wizard keeps
   its step in the browser, so a reload opens the step last reached. The
-  history block of the storage step is drawn on its own for the same reason.
+  history block of the storage step and the MQTT block of the network step are
+  drawn on their own for the same reason.
 
   Omitted Back From Summary: it needs the steps after the code step.
 -->
@@ -17,6 +18,7 @@
     type SetupWizardClient,
   } from '../../data';
   import HistoryBlock from './history-block.svelte';
+  import MqttBlock from './mqtt-block.svelte';
   import { SetupDraft } from './setup-draft.svelte';
   import SetupWizard from './setup-wizard.svelte';
   import StepEncryption from './step-encryption.svelte';
@@ -26,6 +28,17 @@
     title: 'Shell/SetupWizard',
     component: SetupWizard,
   });
+
+  // A broker the person named, with the permission to read the printers asked
+  // for and left to them.
+  const brokerDraft = (read: boolean): SetupDraft => {
+    const draft = new SetupDraft(null, null);
+    draft.mqttOn = true;
+    draft.mqttUrl = 'tcp://broker.local:1883';
+    draft.mqttRead = read;
+
+    return draft;
+  };
 
   const refuse = (): Promise<never> =>
     Promise.reject(new Error('That setup code is not this server’s.'));
@@ -101,6 +114,19 @@
 <Story name="History On" asChild>
   <div class="max-w-xl p-6">
     <HistoryBlock draft={new SetupDraft(null, null)} />
+  </div>
+</Story>
+
+<!-- The box is not ticked for the person: the sink is declared and granted nothing. -->
+<Story name="MQTT Broker" asChild>
+  <div class="max-w-xl p-6">
+    <MqttBlock draft={brokerDraft(false)} showErrors={false} />
+  </div>
+</Story>
+
+<Story name="MQTT Broker Allowed To Read" asChild>
+  <div class="max-w-xl p-6">
+    <MqttBlock draft={brokerDraft(true)} showErrors={false} />
   </div>
 </Story>
 

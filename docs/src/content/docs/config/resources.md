@@ -27,8 +27,14 @@ it off, and the MQTT sink only when you switch it on:
   keeps everything, and no value keeps 48 hours.
 - **An MQTT sink** that sends each printer's state to a broker, `sink:mqtt`,
   of type `mqtt`, with the broker's address in `config.url`. The server runs
-  no broker of its own: it sends to one you run. See
-  [MQTT](../mqtt-overview.md).
+  no broker of its own: it sends to one you run. The wizard grants it
+  permission to read the printers only when you tick the box that says so.
+  See [MQTT](../mqtt-overview.md) and
+  [Give the sink permission to read the printers](../mqtt-overview.md#give-the-sink-permission-to-read-the-printers).
+
+The wizard writes these instances through the web app into
+`config/config.d/resources.json`. It does not change `config.yaml`, so the
+commented examples in that file stay commented.
 
 ```yaml
 resources:

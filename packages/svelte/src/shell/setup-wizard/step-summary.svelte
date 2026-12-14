@@ -196,6 +196,13 @@
             value: draft.mqttUrl,
             step: 'section:network' as const,
           },
+          {
+            label: t('setupWizard.summary.mqttReads'),
+            value: draft.mqttRead
+              ? t('setupWizard.summary.mqttReadsAll')
+              : t('setupWizard.summary.mqttReadsNone'),
+            step: 'section:network' as const,
+          },
         ]
       : []),
   ]);
