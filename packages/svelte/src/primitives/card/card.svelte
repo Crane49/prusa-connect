@@ -52,7 +52,7 @@
   @reference '../../styles/index.css';
 
   [data-settings-panel] {
-    @apply relative gap-0 overflow-clip border-0 py-0 shadow-settings-pane;
+    @apply relative gap-0 overflow-clip border-0 py-0 shadow-settings-pane ring-1 ring-border not-dark:ring-panel-outline forced-colors:border;
   }
 
   :global(.dark) [data-settings-panel] {

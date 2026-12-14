@@ -516,6 +516,27 @@ describe('the parts page', () => {
     expect(comments.nth(1).getByRole('button').elements()).toHaveLength(1);
   });
 
+  it('opens the folder dialog from the header for the folder on screen', async () => {
+    await open({
+      routes: {
+        [`GET ${MOUNT}/overview`]: { status: 200, body: OVERVIEW },
+        [`GET ${MOUNT}/parts`]: { status: 200, body: LISTING },
+      },
+    });
+
+    await userEvent.click(page.getByTestId('folder-tree').getByText('Garage'));
+    await userEvent.click(page.getByTestId('header-new-folder'));
+
+    const dialog = page.getByRole('dialog');
+    await expect.element(dialog).toBeVisible();
+    await expect
+      .element(dialog.getByRole('heading', { name: 'New folder' }))
+      .toBeVisible();
+    await expect
+      .element(dialog.getByLabelText('Inside'))
+      .toHaveTextContent('Garage');
+  });
+
   it('keeps the folder tree behind a toggle on a narrow page', async () => {
     await page.viewport(480, 900);
     try {

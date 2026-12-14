@@ -7,12 +7,13 @@ import { expectNoViolations } from '../../test/axe';
 
 interface Props {
   title: string;
-  description: string;
+  description?: string;
   body: string;
   footer: string;
   action?: string;
   landmark?: boolean;
   tone?: 'default' | 'ground' | 'critical' | 'attention';
+  settingsPanel?: boolean;
 }
 
 const words: Props = {
@@ -125,6 +126,26 @@ describe('Card', () => {
     });
 
     await expectNoViolations(card);
+  });
+});
+
+describe('Card header height', () => {
+  // The minimum belongs to the settings panel; a header in any other card is
+  // as tall as its line.
+  it('holds a settings panel header to 40px and leaves a plain one at its line', async () => {
+    const oneLine = {
+      title: words.title,
+      body: words.body,
+      footer: words.footer,
+    };
+    const plain = await drawIn('480px', oneLine);
+    const panel = await drawIn('480px', { ...oneLine, settingsPanel: true });
+
+    const height = (card: Element): number =>
+      slot(card, 'card-header').getBoundingClientRect().height;
+
+    expect(height(plain)).toBeLessThan(40);
+    expect(height(panel)).toBeGreaterThanOrEqual(40);
   });
 });
 

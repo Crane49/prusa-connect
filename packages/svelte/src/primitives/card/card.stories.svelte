@@ -124,3 +124,13 @@
     <CardContent class="py-6">Ready to print</CardContent>
   </Card>
 </Story>
+
+<Story name="Settings panel" asChild>
+  <Card data-settings-panel>
+    <CardHeader>
+      <CardTitle>API tokens</CardTitle>
+      <CardAction><Button>New token</Button></CardAction>
+    </CardHeader>
+    <CardContent>Tokens let applications connect to this server.</CardContent>
+  </Card>
+</Story>

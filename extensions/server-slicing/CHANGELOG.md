@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.2.8 - 2026-12-11
+
+### Changed
+
+- The tabs of the slicing page are drawn as one segmented control.
+
 ## 0.2.7 - 2026-12-10
 
 ### Fixed
