@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -45,10 +46,12 @@ func (f *firstRun) grantMQTTRead(ctx context.Context, instance ref.Ref, broker *
 // The start goes round twice when a step after the sink fails: the rollback
 // keeps the sink and its grant, and the wizard asks again. So the answer of the
 // retry may differ from the first. If the person now leaves the box clear, or
-// switches MQTT off, and the sink is one the wizard's own earlier try wrote (it
-// is in the overlay, and the first run is still pending, so nobody else has had
-// the time), the grant it wrote goes too. Otherwise the summary says "No printer" and the sink goes
-// on reading every one.
+// switches MQTT off, or names another broker than the one the kept sink points
+// at, and the sink is one the wizard's own earlier try wrote (it is in the
+// overlay, and the first run is still pending, so nobody else has had the
+// time), the grant it wrote goes too. Otherwise the summary says "No printer"
+// or shows the new broker, and the sink goes on reading every printer for the
+// old one.
 //
 // A sink from the operator's file is never touched. If the box is ticked and it
 // holds no grant, the log says so, because the wizard grants only a sink it
@@ -59,34 +62,63 @@ func (f *firstRun) settleKeptSink(
 ) {
 	held := f.sinkHoldsViewer(ctx, instance)
 	allowed := broker != nil && broker.ReadPrinters
+	own := resource.Source(existing.Source) == resource.SourceOverlay
+	keptURL := keptSinkURL(existing)
+	moved := allowed && keptURL != broker.URL
 
 	switch {
 	case allowed && !held:
 		f.logMQTTNotGranted(ctx, instance,
 			"the sink was already declared, and the wizard grants only one it declares", "")
-	case !allowed && held && resource.Source(existing.Source) == resource.SourceOverlay:
-		f.withdrawSinkViewer(ctx, instance)
+	case held && own && moved:
+		f.logger.WarnContext(ctx, "the retry names another broker, and the MQTT sink the first try declared keeps "+
+			"pointing at the first one, so the wizard takes back its grant to read the printers. "+
+			"Kept: "+keptURL+". Named now: "+broker.URL+". If the grant stays, withdraw it with "+
+			deleteSinkViewer(instance))
+		f.withdrawSinkViewer(ctx, instance, "the retry names another broker")
+	case held && own && !allowed:
+		f.withdrawSinkViewer(ctx, instance, "you did not allow it this time")
 	}
 }
 
+// keptSinkURL is the broker a declared sink points at, or "" when its settings
+// name none.
+func keptSinkURL(existing httpapi.ResourceInstance) string {
+	var settings struct {
+		URL string `json:"url"`
+	}
+
+	if err := json.Unmarshal(existing.Config, &settings); err != nil {
+		return ""
+	}
+
+	return settings.URL
+}
+
 // withdrawSinkViewer takes back the grant an earlier try of the wizard wrote
-// for a sink the person no longer allows to read the printers.
-func (f *firstRun) withdrawSinkViewer(ctx context.Context, instance ref.Ref) {
+// for a sink that must not go on reading the printers. why says what changed
+// in the retry.
+func (f *firstRun) withdrawSinkViewer(ctx context.Context, instance ref.Ref, why string) {
 	who, grant, err := f.sinkViewer(instance)
 	if err == nil {
 		err = f.grants.WithdrawGrant(ctx, who, grant)
 	}
 
 	if err != nil {
-		f.logger.WarnContext(ctx, "the MQTT sink still reads the printers: an earlier try of the wizard granted it "+
-			"and you did not allow it this time, and the grant could not be withdrawn. To withdraw it: "+
-			"DELETE /api/v1/grants/org/"+bootstrapOrg+"?relation=viewer&subject="+sinkPrincipal(instance), "error", err.Error())
+		f.logger.WarnContext(ctx, "the MQTT sink still reads the printers: an earlier try of the wizard granted it, "+
+			why+", and the grant could not be withdrawn. To withdraw it: "+
+			deleteSinkViewer(instance), "error", err.Error())
 
 		return
 	}
 
-	f.logger.InfoContext(ctx, "the MQTT sink no longer reads the printers: an earlier try of the wizard granted it "+
-		"and you did not allow it this time", "grant", grant.String())
+	f.logger.InfoContext(ctx, "the MQTT sink no longer reads the printers: an earlier try of the wizard granted it, "+
+		why, "grant", grant.String())
+}
+
+// deleteSinkViewer is the call that takes the sink's grant back.
+func deleteSinkViewer(instance ref.Ref) string {
+	return "DELETE /api/v1/grants/org/" + bootstrapOrg + "?relation=viewer&subject=" + sinkPrincipal(instance)
 }
 
 // sinkHoldsViewer reports whether the grant is written. A graph that cannot be
@@ -107,7 +139,7 @@ func (f *firstRun) sinkHoldsViewer(ctx context.Context, instance ref.Ref) bool {
 
 // logMQTTNotGranted says the person allowed the sink to read the printers and
 // it holds no grant, with why, and the call that gives it. A sink that sends
-// nothing and says nothing is what the person was left with before this.
+// nothing and says nothing leaves the person no way to find out why.
 func (f *firstRun) logMQTTNotGranted(ctx context.Context, instance ref.Ref, why, cause string) {
 	args := []any{"why", why}
 	if cause != "" {

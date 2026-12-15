@@ -729,13 +729,23 @@ func TestASinkTheFirstRunGrantedIsNotWarnedAboutOnTheRetry(t *testing.T) {
 func TestAChangedAnswerOnTheRetryTakesBackTheGrantTheFirstTryWrote(t *testing.T) {
 	t.Parallel()
 
-	for name, change := range map[string]func(*httpapi.SetupDecision){
-		"the box is left clear": func(d *httpapi.SetupDecision) { d.MQTT.ReadPrinters = false },
-		"another broker and a clear box": func(d *httpapi.SetupDecision) {
+	for name, tc := range map[string]struct {
+		change func(*httpapi.SetupDecision)
+		logged []string
+	}{
+		"the box is left clear": {change: func(d *httpapi.SetupDecision) { d.MQTT.ReadPrinters = false }},
+		"another broker and a clear box": {change: func(d *httpapi.SetupDecision) {
 			d.MQTT.URL = "tcp://second.local:1883"
 			d.MQTT.ReadPrinters = false
+		}},
+		"another broker and the box still ticked": {
+			change: func(d *httpapi.SetupDecision) {
+				d.MQTT.URL = "tcp://second.local:1883"
+				d.MQTT.ReadPrinters = true
+			},
+			logged: []string{"tcp://second.local:1883", "tcp://broker.local:1883"},
 		},
-		"MQTT is switched off": func(d *httpapi.SetupDecision) { d.MQTT = nil },
+		"MQTT is switched off": {change: func(d *httpapi.SetupDecision) { d.MQTT = nil }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -763,7 +773,7 @@ func TestAChangedAnswerOnTheRetryTakesBackTheGrantTheFirstTryWrote(t *testing.T)
 
 			again, _ := wizardInstall(t, dir)
 			second := wizardDecision(dir)
-			change(&second)
+			tc.change(&second)
 
 			_, err = again.first.Record(t.Context(), second)
 			require.NoError(t, err)
@@ -774,6 +784,10 @@ func TestAChangedAnswerOnTheRetryTakesBackTheGrantTheFirstTryWrote(t *testing.T)
 
 			require.Empty(t, sinkGrants(t, again), "the person did not allow it this time")
 			require.Contains(t, again.log.String(), "no longer reads the printers")
+
+			for _, want := range tc.logged {
+				require.Contains(t, again.log.String(), want)
+			}
 		})
 	}
 }
@@ -827,7 +841,7 @@ func (refusingGraph) WriteGrant(context.Context, authz.Subject, authz.Tuple) (bo
 // TestAGrantTheGraphRefusesDoesNotStopTheStart: like a broker that is down, a
 // grant that is not written leaves a server that works. The log says what the
 // sink lacks and the call that gives it, because a sink that sends nothing and
-// says nothing is what the person was left with before.
+// says nothing leaves the person no way to find out why.
 func TestAGrantTheGraphRefusesDoesNotStopTheStart(t *testing.T) {
 	t.Parallel()
 
