@@ -8,6 +8,11 @@
 // astro.config.mjs moves the overflow onto a wrapper, and this is what notices
 // if that wrapper stops being emitted.
 //
+// A table whose first header cell reads `key` must also carry the `key-table`
+// class from `rehypeKeyTables`, and a built stylesheet must style it. Without
+// the class, the browser shrinks the sentence column of a configuration table
+// to one word per line.
+//
 //   node docs/scripts/check-table-regions.mjs [dist directory]
 //
 // Reads the built HTML, so it needs `astro build` to have run.
@@ -54,6 +59,15 @@ function openingTagLength(markup) {
 const failures = [];
 let tables = 0;
 let regions = 0;
+let keyTables = 0;
+
+// firstHeaderText returns the text of the first header cell in a table's
+// markup, without its tags, or null for a table with no header cell.
+function firstHeaderText(table) {
+  const found = /<th[\s>][\s\S]*?<\/th>/.exec(table);
+
+  return found ? found[0].replace(/<[^>]*>/g, '').trim() : null;
+}
 
 for (const file of files) {
   const html = await readFile(file, 'utf8');
@@ -74,6 +88,17 @@ for (const file of files) {
     }
 
     regions++;
+
+    const end = html.indexOf('</table>', match.index);
+    const table = html.slice(match.index, end === -1 ? undefined : end);
+
+    if (firstHeaderText(table) === 'key') {
+      keyTables++;
+
+      if (!/^<table[^>]*\sclass="[^"]*\bkey-table\b/.test(table)) {
+        failures.push(`${where}: a table of keys is missing the key-table class`);
+      }
+    }
 
     // A label carries whatever the heading said, and a heading on this site
     // says `Printer -> Host`. Stop at the first `>` outside a quoted value.
@@ -114,4 +139,10 @@ for (const required of ['display:table', '.table-scroll', 'overflow-x:auto']) {
   }
 }
 
+if (keyTables > 0 && !css.includes('.key-table')) {
+  console.error(`✗ no built stylesheet carries .key-table, so ${keyTables} tables of keys keep a sentence column one word wide`);
+  process.exit(1);
+}
+
 console.log(`✓ ${regions} of ${tables} tables across ${files.length} built pages scroll inside a labelled region`);
+console.log(`✓ ${keyTables} tables of keys carry the key-table class`);

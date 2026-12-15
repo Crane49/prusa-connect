@@ -1397,7 +1397,7 @@ docs-links-check: ## (node) every internal documentation link resolves, for the 
 	@echo "Documentation link gates"
 	@bash scripts/check-docs-links.sh $(DOCS_LINKS_FLAGS)
 
-docs-tables-check: ## (node) every table in the built site sits in a labelled, focusable scroll region
+docs-tables-check: ## (node) every table in the built site sits in a labelled, focusable scroll region, and a table of keys carries the key-table class
 	@echo "Documentation table gates"
 	@node docs/scripts/check-table-regions.mjs
 
