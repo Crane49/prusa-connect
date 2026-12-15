@@ -144,6 +144,9 @@ type Service struct {
 	mu      sync.Mutex
 	options ServiceOptions
 	store   Store
+	// rehearsal is the migration rehearsal that is running, and nil when none
+	// is. A rehearsal runs with mu released, so the journal is read meanwhile.
+	rehearsal *runningRehearsal
 }
 
 func NewService(options ServiceOptions) (*Service, error) {
@@ -496,38 +499,6 @@ func (s *Service) AuthorizeApply(forcePrinting, approveExtensions bool) (Journal
 	return journal, nil
 }
 
-func (s *Service) Rehearse(ctx context.Context) (Journal, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	journal, err := s.store.Load()
-	if err != nil {
-		return Journal{}, err
-	}
-	if journal.State != StatePreflighted {
-		return Journal{}, fmt.Errorf("%w: rehearsal needs preflighted, found %s", ErrJournal, journal.State)
-	}
-	if s.options.Rehearse == nil {
-		return Journal{}, errors.New("upgrade: no migration rehearsal is configured")
-	}
-
-	started := s.options.Now()
-	report, err := s.options.Rehearse(ctx, journal.StagedBinary)
-	if err != nil {
-		return s.failBeforeSwap(ctx, journal, fmt.Errorf("upgrade: migration rehearsal: %w", err))
-	}
-	if report.CheckedAt.IsZero() {
-		report.CheckedAt = s.options.Now().UTC()
-	}
-	if report.DurationMS == 0 {
-		report.DurationMS = max(1, s.options.Now().Sub(started).Milliseconds())
-	}
-
-	return s.store.Transition(journal, StateRehearsed, s.options.Now(), func(next *Journal) {
-		next.Rehearsal = &report
-	})
-}
-
 func (s *Service) Schedule(schedule string, at *time.Time) (Journal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -557,6 +528,17 @@ func (s *Service) Schedule(schedule string, at *time.Time) (Journal, error) {
 // left on disk comes with an error that wraps ErrStagedLeft.
 func (s *Service) Cancel() (bool, error) {
 	s.mu.Lock()
+	// A rehearsal that is running is stopped first. It records nothing for a
+	// stop, so the transaction it leaves is the one to remove. The lock is
+	// free while this waits, so another rehearsal may have started by then:
+	// one left running would write the transaction back after the removal.
+	for s.rehearsal != nil {
+		running := s.rehearsal
+		running.stop()
+		s.mu.Unlock()
+		<-running.done
+		s.mu.Lock()
+	}
 	defer s.mu.Unlock()
 
 	journal, err := s.store.Load()

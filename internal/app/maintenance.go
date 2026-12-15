@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/app/config"
@@ -67,6 +68,15 @@ type maintenance struct {
 	// names the source from them and the live pairing state.
 	repository string
 	portal     bool
+	// rehearsing is the migration rehearsal that runs apart from any request,
+	// guarded by rehearseMu. rehearsals hands a run to runRehearsals: one run
+	// is open at a time, so a buffer of one never blocks the request that
+	// starts it. rehearsalsStopped is set when runRehearsals has returned and
+	// takes no further run.
+	rehearseMu        sync.Mutex
+	rehearsing        *rehearsalRun
+	rehearsals        chan *rehearsalRun
+	rehearsalsStopped bool
 }
 
 const (
@@ -184,8 +194,8 @@ func newMaintenance(
 		},
 		Rehearse: func(ctx context.Context, candidate string) (upgrade.RehearsalReport, error) {
 			return candidateCheck{
-				configPath: configPath, snapshots: rehearsalDir(core), stopDelay: rehearsalStopDelay,
-				logger: holder.logger,
+				configPath: configPath, snapshots: rehearsalDir(core),
+				timeout: rehearsalTimeout, stopDelay: rehearsalStopDelay, logger: holder.logger,
 			}.run(ctx, candidate)
 		},
 	})
@@ -194,7 +204,9 @@ func newMaintenance(
 	}
 
 	holder.service = service
+	holder.rehearsals = make(chan *rehearsalRun, 1)
 	go holder.runScheduler(ctx)
+	go holder.runRehearsals(ctx)
 
 	return holder, nil
 }
@@ -366,7 +378,7 @@ func (m *maintenance) Prepare(ctx context.Context) (upgrade.Journal, error) {
 		return upgrade.Journal{}, err
 	}
 
-	// A verify or a rehearsal stopped with its request, or by a restart,
+	// A verify stopped with its request, or a rehearsal stopped by a restart,
 	// leaves the journal where that step began. Prepare runs it from there.
 	if status.State == upgrade.StateStaged {
 		status, err = m.service.Verify(ctx)
@@ -376,10 +388,7 @@ func (m *maintenance) Prepare(ctx context.Context) (upgrade.Journal, error) {
 		}
 	}
 	if status.State == upgrade.StatePreflighted {
-		status, err = m.service.Rehearse(ctx)
-		m.publish(status)
-
-		return status, err
+		return m.rehearse(ctx)
 	}
 
 	planned, err := m.planModules(ctx, status)
@@ -442,10 +451,7 @@ func (m *maintenance) Prepare(ctx context.Context) (upgrade.Journal, error) {
 	}
 	m.publish(preflighted)
 
-	rehearsed, err := m.service.Rehearse(ctx)
-	m.publish(rehearsed)
-
-	return rehearsed, err
+	return m.rehearse(ctx)
 }
 
 func (m *maintenance) Apply(

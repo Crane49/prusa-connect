@@ -146,7 +146,7 @@ export const operationTable = {
   "password-login": { id: "password-login", method: "POST", path: "/api/v1/auth/login", body: "application/json", response: "json", anonymous: true },
   "plan-module-install": { id: "plan-module-install", method: "POST", path: "/api/v1/modules/plan", body: "application/json", response: "json", anonymous: false },
   "post-storage-object": { id: "post-storage-object", method: "POST", path: "/api/v1/storages/{storage}/content", body: "application/octet-stream", response: "json", anonymous: false, longRunning: true },
-  "prepare-server-upgrade": { id: "prepare-server-upgrade", method: "POST", path: "/api/v1/server/upgrade", response: "json", anonymous: false },
+  "prepare-server-upgrade": { id: "prepare-server-upgrade", method: "POST", path: "/api/v1/server/upgrade", response: "json", anonymous: false, longRunning: true },
   "print-device-file": { id: "print-device-file", method: "POST", path: "/api/v1/devices/{device_id}/print", body: "application/json", response: "json", anonymous: false, longRunning: true },
   "purge-module-database": { id: "purge-module-database", method: "DELETE", path: "/api/v1/modules/databases/{kind}/{name}", response: "json", anonymous: false },
   "put-camera": { id: "put-camera", method: "PUT", path: "/api/v1/cameras/{camera}", body: "application/json", response: "json", anonymous: false },

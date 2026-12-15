@@ -2650,7 +2650,7 @@ export interface paths {
         put?: never;
         /**
          * Preflight and rehearse the staged release
-         * @description Checks platform, capacity, activity, configuration and migrations. Resolve any reported conflict before retrying or applying the prepared transaction. It returns not found while core.upgrade.enabled is off.
+         * @description Checks platform, capacity, activity, configuration and migrations. Resolve any reported conflict before retrying or applying the prepared transaction. The migration rehearsal can take minutes, and it goes on when the request ends. The transaction then stays `preflighted` until the rehearsal ends, and a second prepare waits for the same rehearsal. It returns not found while core.upgrade.enabled is off.
          */
         post: operations["prepare-server-upgrade"];
         /**

@@ -125,8 +125,8 @@ func fakeCandidateConfig(t *testing.T, mode string) string {
 // can afford before a candidate that ignores the request to stop is killed.
 func candidateCheckOf(configPath string) candidateCheck {
 	return candidateCheck{
-		configPath: configPath, snapshots: filepath.Dir(configPath), stopDelay: 200 * time.Millisecond,
-		logger: discard(),
+		configPath: configPath, snapshots: filepath.Dir(configPath),
+		timeout: time.Minute, stopDelay: 200 * time.Millisecond, logger: discard(),
 	}
 }
 
@@ -252,6 +252,32 @@ func TestAStoppedRehearsalLeavesNoSnapshotBehind(t *testing.T) {
 			require.Empty(t, left)
 		})
 	}
+}
+
+// TestARehearsalOverItsTimeLimitFails gives the candidate less time than it
+// takes. That is a failed rehearsal with a reason, where a stop is not.
+func TestARehearsalOverItsTimeLimitFails(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no signal that asks a process to stop")
+	}
+
+	candidate, err := os.Executable()
+	require.NoError(t, err)
+
+	configPath := fakeCandidateConfig(t, candidateStops)
+	check := candidateCheckOf(configPath)
+	check.timeout = time.Second
+
+	_, err = check.run(t.Context(), candidate)
+	require.ErrorContains(t, err, "did not finish in 1s")
+	require.NotErrorIs(t, err, context.DeadlineExceeded)
+	require.NoError(t, t.Context().Err())
+
+	left, err := filepath.Glob(filepath.Join(filepath.Dir(configPath), rehearsalDirPrefix+"*"))
+	require.NoError(t, err)
+	require.Empty(t, left)
 }
 
 func TestSweepRehearsalsRemovesOnlyTheSnapshotDirectories(t *testing.T) {

@@ -31070,7 +31070,7 @@
         ]
       },
       "post": {
-        "description": "Checks platform, capacity, activity, configuration and migrations. Resolve any reported conflict before retrying or applying the prepared transaction. It returns not found while core.upgrade.enabled is off.",
+        "description": "Checks platform, capacity, activity, configuration and migrations. Resolve any reported conflict before retrying or applying the prepared transaction. The migration rehearsal can take minutes, and it goes on when the request ends. The transaction then stays `preflighted` until the rehearsal ends, and a second prepare waits for the same rehearsal. It returns not found while core.upgrade.enabled is off.",
         "operationId": "prepare-server-upgrade",
         "responses": {
           "200": {
@@ -31158,7 +31158,8 @@
         "summary": "Preflight and rehearse the staged release",
         "tags": [
           "system"
-        ]
+        ],
+        "x-long-running": true
       }
     },
     "/api/v1/server/upgrade/apply": {
