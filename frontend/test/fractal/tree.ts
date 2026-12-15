@@ -1,12 +1,23 @@
-// The Fractal test tree in docker-compose.fractal.yml, as the tests drive it:
-// where each server answers, and the compose calls that start and stop parts
+// A Fractal test tree, as the tests drive it: what a tree is made of, where
+// each of its servers answers, and the compose calls that start and stop parts
 // of it.
 //
-// One tree serves every test of the lane. The global setup starts it and
-// removes it when the lane ends, so a test that changes it, such as one that
-// adds a printer, leaves that change for the tests after it.
+// A tree is a description, one module in trees/ for each, that names its
+// compose file and what runs in it. A suite of tests, a folder in suites/,
+// says in its suite.ts which tree it runs over, and gets a tree of its own:
+// a running tree, under a compose project named after the suite. Nothing here
+// knows any one tree or suite: every call takes the running tree it drives.
+//
+// The compose file of a tree names its services after what they are, and the
+// calls here rely on it:
+//
+//   fractal-<server>         the Connect server with that name in the tree,
+//                            whose host port the variable its Place names sets
+//   fractal-router-<site>    the router in front of a site, with fence in it
+//   fractal-probe-<site>     a machine in the LAN of a site that tries
+//                            connections, with nc as its entrypoint
 import { execFile } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -14,100 +25,211 @@ const run = promisify(execFile);
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-/** The composition, at the root of the repository. */
-const COMPOSITION = join(here, '..', '..', '..', 'docker-compose.fractal.yml');
+/** A path from the root of the repository. */
+export const fromRoot = (path: string): string =>
+  join(here, '..', '..', '..', path);
 
-/** The servers of the tree, by the name each has in the Fractal network. */
-export type ServerName = 'hq' | 'brno' | 'praha' | 'zabovresky' | 'vinohrady';
-
-/** The servers the tree starts with. vinohrady is started by a test. */
-export const FIRST_SERVERS: readonly ServerName[] = [
-  'hq',
-  'brno',
-  'praha',
-  'zabovresky',
-];
-
-/** The host port each server answers on, as fractal-fixture.local.yml reads it. */
-const PORTS: Readonly<Record<ServerName, { env: string; port: number }>> = {
-  hq: { env: 'FRACTAL_HQ_PORT', port: 18300 },
-  brno: { env: 'FRACTAL_BRNO_PORT', port: 18301 },
-  praha: { env: 'FRACTAL_PRAHA_PORT', port: 18302 },
-  zabovresky: { env: 'FRACTAL_ZABOVRESKY_PORT', port: 18303 },
-  vinohrady: { env: 'FRACTAL_VINOHRADY_PORT', port: 18304 },
-};
+/** A server of a tree: how its host port is set. */
+export interface Place {
+  /**
+   * The variable its compose file reads the host port from. A running tree
+   * sets it to 0, so Docker picks a free port and trees run beside each other.
+   */
+  readonly env: string;
+}
 
 /**
- * Where a server answers. The host name is the server's own under
- * `.localhost`, which Chromium and Node both send to 127.0.0.1: a browser
- * keeps cookies per host name and not per port, and every server sets a
- * session cookie of its own.
+ * A Fractal test tree. `Server` names its servers and `Site` its sites, so a
+ * test written for one tree is checked against its names.
  */
-export const serverUrl = (name: ServerName): string => {
-  const { env, port } = PORTS[name];
-  const chosen = process.env[env];
+export interface Tree<
+  Server extends string = string,
+  Site extends string = string,
+> {
+  /** Its compose file, from the root of the repository. */
+  readonly composition: string;
+  /** Its servers, by the name each has in the Fractal network. */
+  readonly servers: Readonly<Record<Server, Place>>;
+  /** Its sites, each a network of its own behind fractal-router-<site>. */
+  readonly sites: readonly Site[];
+  /** The sites with a machine that tries connections, fractal-probe-<site>. */
+  readonly probes: readonly Site[];
+  /**
+   * What a person does once the tree started and before the tests begin:
+   * the first run of the servers, the servers admitted, the printers approved.
+   * It returns once the tree is ready.
+   */
+  prepare(tree: Running<Server, Site>): Promise<void>;
+}
 
-  return `http://${name}.localhost:${chosen === undefined || chosen === '' ? String(port) : chosen}`;
-};
+/** A tree a suite runs over, under a compose project of its own. */
+export interface Running<
+  Server extends string = string,
+  Site extends string = string,
+> {
+  /** The suite it belongs to. */
+  readonly suite: string;
+  /** The compose project it runs under. */
+  readonly project: string;
+  /** What it is. */
+  readonly tree: Tree<Server, Site>;
+}
 
-/** The compose project the tree runs under. */
-export const project = (): string =>
-  process.env.PCL_FRACTAL_PROJECT ?? 'prusa-connect-fractal';
+/**
+ * The compose project of a suite: PCL_FRACTAL_PROJECT, by default
+ * prusa-connect-fractal, and the name of the suite.
+ */
+const projectOf = (suite: string): string =>
+  `${process.env.PCL_FRACTAL_PROJECT ?? 'prusa-connect-fractal'}-${suite}`;
 
-/** Runs one compose command over the tree and answers what it printed. */
-export const compose = async (...args: string[]): Promise<string> => {
-  const { stdout } = await run(
-    'docker',
-    ['compose', '-p', project(), '-f', COMPOSITION, ...args],
-    { maxBuffer: 16 * 1024 * 1024 },
-  );
+/** The running tree of the suite with this name. */
+export const running = <Server extends string, Site extends string>(
+  suite: string,
+  tree: Tree<Server, Site>,
+): Running<Server, Site> => ({ suite, project: projectOf(suite), tree });
+
+/**
+ * The running tree of the suite whose suite.ts calls this, with
+ * `import.meta.url`: the suite is named after its folder.
+ */
+export const suiteTree = <Server extends string, Site extends string>(
+  url: string,
+  tree: Tree<Server, Site>,
+): Running<Server, Site> =>
+  running(basename(dirname(fileURLToPath(url))), tree);
+
+/** Runs one docker command and answers what it printed. */
+export const docker = async (
+  args: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string> => {
+  const { stdout } = await run('docker', args, {
+    env,
+    maxBuffer: 16 * 1024 * 1024,
+  });
 
   return stdout;
 };
 
 /**
- * Starts services of the tree and waits until each is healthy. A service
- * behind the profile `later` starts too, because naming it activates its
- * profile. Nothing is built: `make fractal-check` builds the images first.
+ * Runs one compose command over a tree and answers what it printed. Every
+ * server gets a free host port, the same on every call, so a later call does
+ * not make compose recreate a server.
  */
-export const start = async (...services: string[]): Promise<void> => {
-  await compose('up', '--detach', '--wait', '--no-build', ...services);
+const composeOf = async (
+  project: string,
+  tree: Tree,
+  args: readonly string[],
+): Promise<string> => {
+  const env = { ...process.env };
+  for (const { env: name } of Object.values<Place>(tree.servers)) {
+    env[name] = '0';
+  }
+
+  return docker(
+    ['compose', '-p', project, '-f', fromRoot(tree.composition), ...args],
+    env,
+  );
 };
 
-/** Stops services of the tree, as pulling a power cord does. */
-export const stop = async (...services: string[]): Promise<void> => {
-  await compose('stop', '--timeout', '1', ...services);
+/** Runs one compose command over a running tree and answers what it printed. */
+export const compose = async (
+  tree: Running,
+  ...args: string[]
+): Promise<string> => composeOf(tree.project, tree.tree, args);
+
+/**
+ * Builds the images of every service of a tree, those behind a profile too.
+ * The images are named in the compose file, so every running tree of it uses
+ * them.
+ */
+export const build = async (tree: Tree): Promise<void> => {
+  await composeOf(projectOf('build'), tree, ['--profile', '*', 'build']);
 };
 
 /**
- * The sites of the tree, one per server, each a network of its own behind a
- * router, fractal-router-<site>, that forwards into the site only what the
- * rules in fractal-fixture.yml allow.
+ * Where a server answers, on the host port Docker picked for it, once it
+ * started. The host name is the server's own under `.localhost`, which
+ * Chromium and Node both send to 127.0.0.1: a browser keeps cookies per host
+ * name and not per port, and every server sets a session cookie of its own.
+ * A server stopped and started again may answer on another port.
  */
-export const SITES: readonly ServerName[] = [
-  'hq',
-  'brno',
-  'praha',
-  'zabovresky',
-  'vinohrady',
-];
+export const serverUrl = async <Server extends string>(
+  tree: Running<Server>,
+  name: NoInfer<Server>,
+): Promise<string> => {
+  const published = (await compose(tree, 'port', `fractal-${name}`, '8080'))
+    .trim()
+    .split('\n')[0];
+  const port = published?.slice(published.lastIndexOf(':') + 1) ?? '';
+  if (port === '') {
+    throw new Error(`${name} of ${tree.suite} publishes no port`);
+  }
+
+  return `http://${name}.localhost:${port}`;
+};
+
+/**
+ * Starts services of a tree and waits until each is healthy. With no service
+ * named it starts those behind no profile. A service behind a profile starts
+ * too when it is named, because naming it activates its profile. Nothing is
+ * built here.
+ */
+export const start = async (
+  tree: Running,
+  ...services: string[]
+): Promise<void> => {
+  await compose(tree, 'up', '--detach', '--wait', '--no-build', ...services);
+};
+
+/** Stops services of a tree, as pulling a power cord does. */
+export const stop = async (
+  tree: Running,
+  ...services: string[]
+): Promise<void> => {
+  await compose(tree, 'stop', '--timeout', '1', ...services);
+};
+
+/** Removes a whole tree, its volumes and the services started later. */
+export const remove = async (tree: Running): Promise<void> => {
+  await compose(
+    tree,
+    '--profile',
+    '*',
+    'down',
+    '--volumes',
+    '--remove-orphans',
+    '--timeout',
+    '1',
+  );
+};
 
 /** Runs fence, the command of the router of a site, and answers what it printed. */
-export const fence = async (
-  site: ServerName,
+export const fence = async <Site extends string>(
+  tree: Running<string, Site>,
+  site: NoInfer<Site>,
   ...args: string[]
 ): Promise<string> =>
-  compose('exec', '-T', `fractal-router-${site}`, 'fence', ...args);
+  compose(tree, 'exec', '-T', `fractal-router-${site}`, 'fence', ...args);
 
 /**
- * What the routers dropped since they were last cleared, a line for each
- * kind of connection: `<from site> -> <to site> <protocol>/<port> <packets>`.
+ * What the routers of a tree dropped since they were last cleared, a line for
+ * each kind of connection: `<from site> -> <to site> <protocol>/<port> <packets>`.
  */
-export const denied = async (): Promise<string[]> =>
-  (await Promise.all(SITES.map((site) => fence(site, 'denied'))))
+export const denied = async (tree: Running): Promise<string[]> =>
+  (
+    await Promise.all(
+      tree.tree.sites.map((site) => fence(tree, site, 'denied')),
+    )
+  )
     .join('')
     .split('\n')
     .filter((line) => line !== '');
+
+/** Makes every router of a tree forget what it dropped. */
+export const forgetDenied = async (tree: Running): Promise<void> => {
+  await Promise.all(tree.tree.sites.map((site) => fence(tree, site, 'clear')));
+};
 
 /** What one allow rule of a router let through, since the router started. */
 export interface Passed {
@@ -120,11 +242,12 @@ export interface Passed {
 }
 
 /** What the rule with this name let through the router of a site. */
-export const passedThrough = async (
-  site: ServerName,
+export const passedThrough = async <Site extends string>(
+  tree: Running<string, Site>,
+  site: NoInfer<Site>,
   rule: string,
 ): Promise<Passed> => {
-  for (const line of (await fence(site, 'counters')).split('\n')) {
+  for (const line of (await fence(tree, site, 'counters')).split('\n')) {
     const [name, opened, into, back] = line.split(' ');
     if (name === rule) {
       return { opened: Number(opened), into: Number(into), back: Number(back) };
@@ -134,27 +257,27 @@ export const passedThrough = async (
   throw new Error(`the router of ${site} has no rule ${rule}`);
 };
 
-/** Makes every router forget what it dropped. */
-export const forgetDenied = async (): Promise<void> => {
-  await Promise.all(SITES.map((site) => fence(site, 'clear')));
-};
-
-/** The sites with a machine in their LAN that tries connections, fractal-probe-<site>. */
-export type ProbedSite = 'hq' | 'brno';
-
 /**
  * Whether a machine in the LAN of a site can open a TCP connection to a port
  * of a host, as the server there could. A failure to start the machine reads
  * as no connection too, so a test that expects none checks that the router
  * saw it as well.
  */
-export const reachableFrom = async (
-  site: ProbedSite,
+export const reachableFrom = async <Site extends string>(
+  tree: Running<string, Site>,
+  site: NoInfer<Site>,
   host: string,
   port: number,
 ): Promise<boolean> => {
+  if (!tree.tree.probes.includes(site)) {
+    throw new Error(
+      `the tree of ${tree.suite} has no probe in the site ${site}`,
+    );
+  }
+
   try {
     await compose(
+      tree,
       'run',
       '--rm',
       '--no-deps',
@@ -170,17 +293,4 @@ export const reachableFrom = async (
   } catch {
     return false;
   }
-};
-
-/** Removes the whole tree, the volumes and the services started later. */
-export const remove = async (): Promise<void> => {
-  await compose(
-    '--profile',
-    'later',
-    'down',
-    '--volumes',
-    '--remove-orphans',
-    '--timeout',
-    '1',
-  );
 };

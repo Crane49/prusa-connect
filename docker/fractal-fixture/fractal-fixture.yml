@@ -1,5 +1,6 @@
-# A Fractal tree of Connect servers with simulated printers, for the browser
-# tests in frontend/test/fractal. `make fractal-check` builds and starts it.
+# The basic Fractal tree of Connect servers with simulated printers, for the
+# browser tests in frontend/test/fractal/suites. `make fractal-check` builds
+# and starts it.
 #
 #   hq ── brno ── zabovresky
 #    └── praha ── vinohrady (later)

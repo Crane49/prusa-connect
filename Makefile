@@ -722,19 +722,20 @@ coverage-integration: ## (go) coverage over the one integration case, with the s
 journey-check: ## (go, pnpm, node, curl, a Playwright Chromium) a person uploads a file, prints it and watches the job, against a running core
 	bash scripts/check-journey.sh
 
-# This builds a tree of Connect servers joined by Fractal, each in a container
-# of docker-compose.fractal.yml with simulated printers, and drives a real
-# browser over their pages. The tests are under frontend/test/fractal. It takes
-# minutes, and nothing runs it on its own: .github/workflows/fractal.yml is
-# started by a person.
-fractal-check: ## (docker, pnpm, node) a tree of servers joined by Fractal grows, driven in a real browser
-	bash scripts/check-fractal.sh
+# This runs the suites under frontend/test/fractal/suites, each over a tree of
+# Connect servers joined by Fractal, each server in a container with simulated
+# printers, and drives a real browser over their pages. SUITE=<suite> runs one
+# suite, SUITE=<suite>,<suite> several, and without it every suite runs. It
+# takes minutes, and nothing runs it on its own: .github/workflows/fractal.yml
+# is started by a person.
+fractal-check: ## (docker, pnpm, node) trees of servers joined by Fractal grow, driven in a real browser; SUITE=<suite> runs one
+	SUITE="$(SUITE)" bash scripts/check-fractal.sh
 
-# The same tree for a person to click through. It runs under a compose project
-# of its own, so fractal-check neither prepares nor removes it, and nothing in
-# it is set up: every server waits for its first-run wizard, every printer for
-# its approval and every server below for its admission. The host ports are
-# the ones fractal-check uses, so the two do not run at once.
+# The basic tree, docker-compose.fractal.yml, for a person to click through. It
+# runs under a compose project of its own, so fractal-check neither prepares nor
+# removes it, and nothing in it is set up: every server waits for its first-run
+# wizard, every printer for its approval and every server below for its
+# admission. The suites pick free host ports, so the two run beside each other.
 FRACTAL_MANUAL = docker compose -p prusa-connect-fractal-manual -f docker-compose.fractal.yml
 
 fractal-up: ## (docker) start the Fractal test tree to click through by hand, with nothing set up

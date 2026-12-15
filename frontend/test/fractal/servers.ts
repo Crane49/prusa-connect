@@ -1,5 +1,7 @@
-// Each server of the tree over its own API: the first-run setup, a signed-in
+// Each server of a tree over its own API: the first-run setup, a signed-in
 // client, and the questions the tests ask about printers and the Fractal tree.
+// The servers of every tree are set up alike, with the same account and the
+// same first-run code.
 //
 // The tests prepare the tree here and press buttons in the browser only for
 // the step a test is about. The clients are the published ones: the SDK for the
@@ -7,15 +9,19 @@
 import { PrusaConnect } from '@prusa/connect';
 import { bind, type Operations } from 'fractal-client';
 import type { Browser, Page } from 'playwright';
-import { type ServerName, serverUrl } from './tree.ts';
 
-/** The account the setup creates on every server of the tree. */
+import { type Running, serverUrl } from './tree.ts';
+
+/** The account the setup creates on every server of every tree. */
 export const ACCOUNT = {
   username: 'test',
   password: 'tttttttt',
 } as const;
 
-/** The first-run code the configuration in fractal-fixture.yml fixes. */
+/**
+ * The first-run code the configuration of every tree fixes, as
+ * fractal-fixture.yml does.
+ */
 const SETUP_CODE = 'fractal-fixture-2026';
 
 /** How long a step waits for the tree to settle, and how often it looks. */
@@ -54,9 +60,9 @@ export const until = async <T>(
   }
 };
 
-/** One server of the tree, signed in as ACCOUNT. */
+/** One server of a tree, signed in as ACCOUNT. */
 export interface Server {
-  readonly name: ServerName;
+  readonly name: string;
   readonly url: string;
   readonly core: PrusaConnect;
   readonly fractal: Operations;
@@ -92,12 +98,15 @@ const cookieJar = (): typeof fetch => {
 };
 
 /**
- * A server of the tree, set up and signed in. The first run is finished when
+ * A server of a tree, set up and signed in. The first run is finished when
  * the server has not had one: an administrator account, and printers that
  * wait for a person to approve them. Every call goes through the SDK.
  */
-export const server = async (name: ServerName): Promise<Server> => {
-  const url = serverUrl(name);
+export const server = async <Name extends string>(
+  tree: Running<Name>,
+  name: NoInfer<Name>,
+): Promise<Server> => {
+  const url = await serverUrl(tree, name);
   const core = new PrusaConnect({
     url,
     auth: { kind: 'session' },
@@ -149,10 +158,7 @@ export const approvePrinter = async (
 };
 
 /** Admits the server with this name below `at`, once it asks to join. */
-export const admitServer = async (
-  at: Server,
-  below: ServerName,
-): Promise<void> => {
+export const admitServer = async (at: Server, below: string): Promise<void> => {
   const admission = await until(
     `${below} asks ${at.name} to join`,
     async () => {

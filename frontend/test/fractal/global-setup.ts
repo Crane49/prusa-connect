@@ -1,65 +1,73 @@
-// The one tree every test of the lane shares. It is started and prepared once,
-// before the first test, and removed after the last one: a tree takes a minute
-// to start, and the tests read what the ones before them left.
+// The trees of the suites that run. Each project of vitest.config.ts is a
+// suite, a folder in suites/, and its suite.ts names the tree it runs over.
+// Every suite gets a tree of its own.
 //
-// Prepared means what a person does before the tests begin: each server has an
-// administrator, hq admitted brno and praha, and each server drives its first
-// printer. With PCL_FRACTAL_KEEP=1 the tree stays up after the lane, to be
-// looked at in a browser.
-import {
-  admitServer,
-  approvePrinter,
-  printersBelow,
-  server,
-  until,
-} from './servers.ts';
-import { FIRST_SERVERS, remove, start } from './tree.ts';
+// This is the global setup of the root project, which Vitest runs once,
+// whichever suites run: the global setups of the projects would run one after
+// another, and a tree takes a minute to start. So it builds the images of each
+// compose file once, then starts and prepares the trees of all the suites at
+// the same time, and removes them after the last test. With
+// PCL_FRACTAL_KEEP=1 the trees stay up after the run, to be looked at in a
+// browser.
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-/** The printer each server drives from the start, by its serial number. */
-const FIRST_PRINTERS = {
-  brno: 'BRNO1-0000',
-  praha: 'PRAHA1-0000',
-  zabovresky: 'ZAB1-0000',
-} as const;
+import type { TestProject } from 'vitest/node';
 
-const prepare = async (): Promise<void> => {
-  await remove();
-  await start();
+import { build, fromRoot, remove, type Running, start } from './tree.ts';
 
-  const [hq, brno, praha, zabovresky] = await Promise.all(
-    FIRST_SERVERS.map((name) => server(name)),
-  );
-  if (!hq || !brno || !praha || !zabovresky) {
-    throw new Error('the tree started without one of its servers');
-  }
+/**
+ * The running tree of the suite with this name, from its suite.ts. The path is
+ * put together at run time and Vite is told to leave it alone: from a template
+ * such as `./suites/${suite}/suite.ts` it would bake the suites it finds into
+ * the transformed module, and Vitest keeps that module while this file stays
+ * the same, so a suite added later would not be found.
+ */
+const treeOf = async (suite: string): Promise<Running> => {
+  const file = pathToFileURL(
+    join(fromRoot('frontend/test/fractal/suites'), suite, 'suite.ts'),
+  ).href;
+  // An import of a path built at run time is typed any. Every suite.ts
+  // default-exports the suiteTree() of its tree, which tsc checks there.
+  const module = (await import(/* @vite-ignore */ file)) as {
+    default: Running;
+  };
 
-  // hq asks before it admits a server below. brno admits zabovresky on its own.
-  await admitServer(hq, 'brno');
-  await admitServer(hq, 'praha');
-
-  await approvePrinter(brno, FIRST_PRINTERS.brno);
-  await approvePrinter(praha, FIRST_PRINTERS.praha);
-  await approvePrinter(zabovresky, FIRST_PRINTERS.zabovresky);
-
-  // The tree is ready once hq holds the state of all three printers.
-  const wanted = Object.values(FIRST_PRINTERS).sort().join(' ');
-  await until(
-    'hq holds the state of the first three printers',
-    async () => [...(await printersBelow(hq)).values()].sort().join(' '),
-    (held) => held === wanted,
-  );
+  return module.default;
 };
 
-export default async (): Promise<() => Promise<void>> => {
-  try {
-    await prepare();
-  } catch (failure) {
-    if (process.env.PCL_FRACTAL_KEEP !== '1') await remove();
-    throw failure;
+/** Starts a tree from nothing and prepares it. */
+const grow = async (tree: Running): Promise<void> => {
+  await remove(tree);
+  await start(tree);
+  await tree.tree.prepare(tree);
+};
+
+export default async (root: TestProject): Promise<() => Promise<void>> => {
+  const suites = root.vitest.projects
+    .filter((one) => one !== root)
+    .map((one) => one.name);
+  const trees = await Promise.all(suites.map(treeOf));
+  const keep = process.env.PCL_FRACTAL_KEEP === '1';
+  const removeAll = async (): Promise<void> => {
+    if (!keep) await Promise.all(trees.map(remove));
+  };
+
+  for (const composition of new Set(trees.map((one) => one.tree.composition))) {
+    const tree = trees.find((one) => one.tree.composition === composition);
+    if (tree) await build(tree.tree);
   }
 
-  return async () => {
-    if (process.env.PCL_FRACTAL_KEEP === '1') return;
-    await remove();
-  };
+  const grown = await Promise.allSettled(trees.map(grow));
+  const failed = grown.flatMap((result, at) =>
+    result.status === 'rejected'
+      ? [`${suites[at] ?? '?'}: ${String(result.reason)}`]
+      : [],
+  );
+  if (failed.length > 0) {
+    await removeAll();
+    throw new Error(`a tree did not grow:\n${failed.join('\n')}`);
+  }
+
+  return removeAll;
 };

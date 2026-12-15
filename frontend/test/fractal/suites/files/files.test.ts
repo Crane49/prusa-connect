@@ -12,8 +12,15 @@ import type { Browser } from 'playwright';
 import { chromium } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { type Server, server, SETTLE, signedInPage, until } from './servers.ts';
-import { denied, passedThrough } from './tree.ts';
+import {
+  type Server,
+  server,
+  SETTLE,
+  signedInPage,
+  until,
+} from '../../servers.ts';
+import { denied, passedThrough } from '../../tree.ts';
+import tree from './suite.ts';
 
 /**
  * The file hq shares, in the folder prints of its storage local. It is large
@@ -41,7 +48,7 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
-  expect(await denied()).toEqual([]);
+  expect(await denied(tree)).toEqual([]);
 });
 
 /** The names in the folder `SHARED.folder` of hq, as `at` reads it. */
@@ -76,8 +83,8 @@ const stateOf = async (at: Server, serial: string): Promise<unknown> => {
 
 describe('a file shared over Fractal', () => {
   it('is printed two servers below the one that shares it, and crosses each border over Fractal', async () => {
-    const hq = await server('hq');
-    const zabovresky = await server('zabovresky');
+    const hq = await server(tree, 'hq');
+    const zabovresky = await server(tree, 'zabovresky');
 
     await hq.core.uploadStorageObject({
       path: { storage: SHARED.storage },
@@ -95,8 +102,8 @@ describe('a file shared over Fractal', () => {
       (names) => names.includes(SHARED.name),
     );
 
-    const fromHq = await passedThrough('hq', 'brno-files-up');
-    const fromBrno = await passedThrough('brno', 'zabovresky-files-up');
+    const fromHq = await passedThrough(tree, 'hq', 'brno-files-up');
+    const fromBrno = await passedThrough(tree, 'brno', 'zabovresky-files-up');
 
     // The step under test, the way a person does it.
     const page = await signedInPage(browser, zabovresky);
@@ -124,10 +131,11 @@ describe('a file shared over Fractal', () => {
     // port files of the server above.
     const size = new TextEncoder().encode(SHARED.bytes).length;
     expect(
-      (await passedThrough('hq', 'brno-files-up')).back - fromHq.back,
+      (await passedThrough(tree, 'hq', 'brno-files-up')).back - fromHq.back,
     ).toBeGreaterThanOrEqual(size);
     expect(
-      (await passedThrough('brno', 'zabovresky-files-up')).back - fromBrno.back,
+      (await passedThrough(tree, 'brno', 'zabovresky-files-up')).back -
+        fromBrno.back,
     ).toBeGreaterThanOrEqual(size);
   });
 });

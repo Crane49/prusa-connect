@@ -1,7 +1,9 @@
 # Host ports of the Fractal test tree, so the browser on the host reaches each
-# server. Each reads from the root .env with a default. The test opens them as
-# <node>.localhost:<port>: a browser keeps cookies per host name and not per
-# port, and each server sets a session cookie of its own.
+# server. Each reads from the root .env with a default, which is what `make
+# fractal-up` serves on. The suites set each to 0, so Docker picks a free port
+# and the trees of several suites run beside each other. A browser opens them
+# as <node>.localhost:<port>: it keeps cookies per host name and not per port,
+# and each server sets a session cookie of its own.
 services:
   fractal-hq:
     ports: ["127.0.0.1:${FRACTAL_HQ_PORT:-18300}:8080"]

@@ -1,8 +1,9 @@
 name: Fractal tree
 
-# A tree of Connect servers joined by Fractal, each in a container of
-# docker-compose.fractal.yml with simulated printers, driven in a real
-# Chromium: `make fractal-check`, which frontend/test/fractal is.
+# Trees of Connect servers joined by Fractal, each server in a container with
+# simulated printers, driven in a real Chromium: `make fractal-check`, which
+# frontend/test/fractal is. The tree of each suite runs under the compose
+# project prusa-connect-fractal-<suite>.
 #
 # It runs only when somebody starts it: Actions, "Fractal tree", "Run
 # workflow". It builds the server image and starts five servers, which takes
@@ -41,17 +42,23 @@ jobs:
             packages/fractal/client/pnpm-lock.yaml
             frontend/pnpm-lock.yaml
 
-      # The tree stays up after the tests, so a failure can show what each
-      # server logged. The last step removes it whatever happened.
+      # The trees stay up after the tests, so a failure can show what each
+      # server logged. The last step removes them whatever happened.
       - name: Run the Fractal tree gates
         env:
           PCL_FRACTAL_KEEP: '1'
         run: make fractal-check
 
-      - name: Show what the tree logged
+      - name: Show what the trees logged
         if: failure()
-        run: docker compose -p prusa-connect-fractal -f docker-compose.fractal.yml --profile later logs --no-color
+        run: |
+          for tree in $(docker compose ls --all --quiet --filter name=prusa-connect-fractal-); do
+            docker compose -p "$tree" logs --no-color
+          done
 
-      - name: Remove the tree
+      - name: Remove the trees
         if: always()
-        run: docker compose -p prusa-connect-fractal -f docker-compose.fractal.yml --profile later down --volumes --remove-orphans
+        run: |
+          for tree in $(docker compose ls --all --quiet --filter name=prusa-connect-fractal-); do
+            docker compose -p "$tree" down --volumes --remove-orphans
+          done

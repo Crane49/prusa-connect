@@ -1,6 +1,7 @@
-# The Fractal test tree: servers joined by Fractal, with simulated printers.
-# `make fractal-check` builds it, starts it under a project name of its own,
-# runs frontend/test/fractal against it and removes it.
+# The basic Fractal test tree: servers joined by Fractal, with simulated
+# printers. Its description is frontend/test/fractal/trees/basic.ts, and
+# `make fractal-check` starts one under a project of its own for each suite
+# that runs over it, and removes it after the tests.
 name: prusa-connect-fractal
 include:
   - path:
