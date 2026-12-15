@@ -293,6 +293,7 @@ These differences stay after a full local run:
 | `make test-matrix` | the same with only the newest firmware of each model |
 | `make test-e2e` | `test/e2e`, which builds the binary and drives it over real sockets with a simulated printer |
 | `make compose-check` | `test/compose`, a binary composed with an adapter from outside the core |
+| `make fractal-check SUITE=<suite>` | trees of servers joined by Fractal, in containers behind routers, driven in a real Chromium. Without `SUITE` every suite runs. `frontend/test/fractal/README.md` says how it is built. Its workflow runs only when a person starts it |
 | `make test-firmware` | real printer firmware in the MINI404 emulator against the built binary. It is slow and no CI job runs it |
 | `make mini404-smoke`, `make firmware-up` | one emulated printer for a manual session. `scripts/build-mini404.sh` and `scripts/build-firmware.sh` produce what they need |
 
