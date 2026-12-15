@@ -183,7 +183,10 @@ func newMaintenance(
 			return nil
 		},
 		Rehearse: func(ctx context.Context, candidate string) (upgrade.RehearsalReport, error) {
-			return rehearseCandidate(ctx, candidate, configPath)
+			return candidateCheck{
+				configPath: configPath, snapshots: rehearsalDir(core), stopDelay: rehearsalStopDelay,
+				logger: holder.logger,
+			}.run(ctx, candidate)
 		},
 	})
 	if err != nil {

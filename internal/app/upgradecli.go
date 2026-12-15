@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/app/config"
@@ -38,6 +40,11 @@ func Upgrade(ctx context.Context, out io.Writer, args []string) error {
 	if flags.NArg() != 0 {
 		return fmt.Errorf("%w: %s check takes flags only", ErrUsage, UpgradeCommand)
 	}
+
+	// A rehearsal that is asked to stop removes its copy of the host database,
+	// which a process ended by the signal's default action would leave.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	started := time.Now()
 	core, err := loadCore(*configPath)
@@ -96,12 +103,12 @@ func rehearseCore(ctx context.Context, core config.Core) (upgrade.RehearsalRepor
 		SQLite: []upgrade.SQLiteSource{{Name: "host", Path: core.Authz.Database}},
 	}
 
-	rehearsalParent := filepath.Dir(core.Overlay)
+	rehearsalParent := rehearsalDir(core)
 	if err := os.MkdirAll(rehearsalParent, 0o700); err != nil {
 		return upgrade.RehearsalReport{}, fmt.Errorf("create rehearsal parent: %w", err)
 	}
 
-	root, err := os.MkdirTemp(rehearsalParent, ".upgrade-rehearsal-")
+	root, err := os.MkdirTemp(rehearsalParent, rehearsalDirPrefix)
 	if err != nil {
 		return upgrade.RehearsalReport{}, fmt.Errorf("create rehearsal directory: %w", err)
 	}

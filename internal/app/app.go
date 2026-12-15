@@ -644,6 +644,8 @@ func serveOver(
 		return err
 	}
 
+	sweepStaleRehearsals(ctx, core, logger)
+
 	maintenance, err := newMaintenance(
 		ctx, core, opts.ConfigPath, opts.version(), fleet, supervision.host, hub, host.instance,
 		entitlement, opts.upgradeApply, opts.backupRestore,
