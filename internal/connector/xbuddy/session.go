@@ -338,19 +338,9 @@ type call struct {
 	// write the frame, or to callAbandoned when the caller gave up first. An
 	// abandoned call is never written.
 	wire atomic.Int32
-}
-
-// running is one G-code command the printer accepted and is still carrying out.
-//
-// The firmware answers a G frame with ACCEPTED, keeps the command until every
-// line of it has run, and only then sends FINISHED or FAILED. A command of any
-// kind that arrives in between is refused with no reason
-// (Prusa-Firmware-Buddy src/connect/planner.cpp, Planner::command), which
-// reaches the caller as COMMAND_REFUSED_WITHOUT_REASON.
-type running struct {
-	id uint32
-	// over closes when the printer reports the command ended.
-	over chan struct{}
+	// asked is the connection a presentOnly verb was asked for on, and nil for
+	// every other verb.
+	asked *link
 }
 
 // settings are what a driver hands one session at birth. They are a struct
@@ -508,7 +498,8 @@ func (s *Session) noteChange() {
 //
 // A command offered while the printer is away waits for it rather than failing.
 // That is the queue-and-drain rule, and it is bounded by ctx and by the queue
-// depth rather than by a printer being present.
+// depth rather than by a printer being present. A presentOnly verb, the print
+// start, is the exception: it is refused at once instead.
 //
 // A caller whose context is already over is refused before anything reaches the
 // wire. The wait at the end reads ctx too, but a select whose cases are both
@@ -546,6 +537,10 @@ func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 		return connectorapi.Result{}, err
 	}
 
+	if err = s.askOnCurrent(pending, form); err != nil {
+		return connectorapi.Result{}, err
+	}
+
 	bg := lane.BackgroundOf(ctx)
 	pending.background = bg != nil
 	pending.started = lane.StartedOf(ctx)
@@ -579,12 +574,18 @@ func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 	// something was.
 	promoted := bg.Promoted()
 
+	gone := pending.askedGone()
+
 	for {
 		select {
 		case <-promoted:
 			s.queue.promote(pending)
 
 			promoted = nil
+		case <-gone:
+			gone = nil
+
+			pending.refuseUnwritten()
 		case answer := <-pending.result:
 			// A verb that moved the print is followed by a request for what the
 			// print now is. The firmware volunteers nothing after PAUSE_PRINT,
@@ -713,6 +714,15 @@ func (s *Session) deliver(pending *call) {
 			return
 		}
 
+		// A present-only verb is never written on a connection other than the
+		// one it was asked on. This backs up Do's refusal when a new connection
+		// comes before Do sees the old one go.
+		if pending.asked != nil && current != pending.asked {
+			pending.settle(outcome{err: refuseAway(pending.verb)})
+
+			return
+		}
+
 		// After the wait for a connection and not before it: a printer that was
 		// away may have started a print meanwhile.
 		if err := s.refuseInStateOn(current, pending.verb); err != nil {
@@ -733,10 +743,19 @@ func (s *Session) deliver(pending *call) {
 		s.openQuiet(pending, current)
 
 		if err := current.write(frame); err != nil {
-			// It never reached the printer, so the next connection gets it.
 			s.forget(pending.id)
 			current.close()
 
+			// A present-only verb never goes on the next connection, and Do's
+			// refusal as the connection goes skips a call already written, so
+			// its caller is told here and not on reconnect or at its deadline.
+			if pending.asked != nil {
+				pending.settle(outcome{err: refuseAway(pending.verb)})
+
+				return
+			}
+
+			// It never reached the printer, so the next connection gets it.
 			continue
 		}
 
@@ -749,47 +768,6 @@ func (s *Session) deliver(pending *call) {
 		s.awaitRunning(pending.id, current)
 
 		return
-	}
-}
-
-// awaitRunning holds the queue while the printer is still carrying out the
-// G-code command it accepted, because it refuses every command until that one
-// ends. See running.
-//
-// The hold is bounded by the command deadline, so a G-code that runs longer,
-// or a printer that never says it finished, delays the next command and does
-// not stop it. A connection that goes ends the hold too: M999 restarts the
-// printer, and a printer that comes back has nothing running.
-func (s *Session) awaitRunning(id uint32, current *link) {
-	s.mu.Lock()
-	held := s.running
-	s.mu.Unlock()
-
-	if held == nil || held.id != id {
-		return
-	}
-
-	defer s.stopRunning(held)
-
-	overdue := time.NewTimer(s.commandDeadline)
-	defer overdue.Stop()
-
-	select {
-	case <-held.over:
-	case <-overdue.C:
-	case <-current.gone:
-	case <-s.done:
-	}
-}
-
-// stopRunning forgets a command the pump no longer waits for. An event for it
-// that arrives later then finds nothing.
-func (s *Session) stopRunning(held *running) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.running == held {
-		s.running = nil
 	}
 }
 

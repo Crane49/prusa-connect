@@ -432,6 +432,7 @@ func (d *devices) Arrivals(
 //
 // A command for a printer that is away waits for it rather than failing, which
 // is the queue-and-drain rule, and the caller's context is what bounds the wait.
+// The print start is the exception: it is refused at once.
 //
 // The action is derived from the verb and never named here. This is the one
 // place every transport passes through. A site that named operate directly

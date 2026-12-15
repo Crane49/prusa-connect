@@ -246,13 +246,16 @@ meaning on the wire that nothing produces.
                                       internal/connector/xbuddy/session.go:414
      |    builds the frame, puts it on the queue, waits for the event that
      |    carries its id. A command offered while the printer is away waits
-     |    for it rather than failing: the caller's context bounds the wait
+     |    for it rather than failing: the caller's context bounds the wait.
+     |    START_PRINT is the exception: it is refused at once with
+     |    SESSION_ENDED while the printer is away
      v
  [6] Session.pump -> deliver
                                       internal/connector/xbuddy/session.go:651
      |    waitLink blocks until a connection is live, then writes. A write
      |    that fails means the frame never reached the printer, so the next
-     |    connection gets it
+     |    connection gets it. A START_PRINT goes only on the connection it
+     |    was asked on, so a failed write refuses it with SESSION_ENDED
      v
  [7] encodeFrame
                                           internal/connector/xbuddy/wire.go:53

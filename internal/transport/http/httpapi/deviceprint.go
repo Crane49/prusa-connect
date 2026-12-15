@@ -100,7 +100,11 @@ func registerPrintFile(api huma.API, fleet DeviceFleet) {
 			"sends this one.\n\n" +
 			"It returns when the printer has answered the start command, so with a storage it takes as " +
 			"long as the transfer does. A client that stops waiting stops neither the transfer nor the " +
-			"start command that follows it. A printer that refuses the " +
+			"start command that follows it. A transfer a person stopped never starts its print, even " +
+			"when the file arrived. The start command is sent only to a printer that is connected at " +
+			"that moment. For a printer that is away it is refused at once with " +
+			"core.printer/SESSION_ENDED, and it never waits for the printer to come back. A printer that " +
+			"is not ready to print refuses the start itself. A printer that refuses the " +
 			"command answers 200 with `command.ok` false, the way send-device-command does, and the " +
 			"transfer that already happened is reported beside it. A path carrying a .. segment is " +
 			"refused here and never reaches the printer. A stored `source` with no print extension that " +

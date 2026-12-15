@@ -178,7 +178,11 @@ sequenceDiagram
 4. `Session.pump` takes one command from the queue at a time. `deliver` waits
    in `waitLink` until a connection exists, so a command for a printer that is
    switched off waits for it. When the write fails, the printer never received
-   the frame, and `deliver` sends it on the next connection.
+   the frame, and `deliver` sends it on the next connection. `START_PRINT` is
+   the exception: it goes only on the connection that was up when it was asked
+   for. It is refused with `SESSION_ENDED` when the printer is away, when that
+   connection goes before the write, or when the write fails. It is never sent
+   on the next connection.
 5. `awaitAnswer` waits for the event with the same id. It also stops at the
    command deadline of 60 seconds, when the connection ends or when the session
    closes. The result is then `COMMAND_UNANSWERED`, and the driver never sends

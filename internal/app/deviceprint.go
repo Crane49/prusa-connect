@@ -14,6 +14,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
+	"github.com/prusa3d/prusa-connect/sdk/event"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
 )
 
@@ -106,7 +107,20 @@ func (d *devices) printing(
 	}
 
 	if request.Storage != "" {
-		transfer, err := d.send(ctx, principal, id, request.Upload(), opened, true)
+		// A print starts on the file, so a stop that crosses the file's
+		// arrival settles the transfer as cancelled and the print is not
+		// started.
+		track := func(transfer httpapi.DeviceTransfer) {
+			if start {
+				d.transfers.startsPrint(transfer.TransferID)
+			}
+
+			if opened != nil {
+				opened(transfer)
+			}
+		}
+
+		transfer, err := d.send(ctx, principal, id, request.Upload(), track, true)
 
 		switch {
 		case errors.Is(err, errHeldSame):
@@ -122,6 +136,12 @@ func (d *devices) printing(
 
 	if !start {
 		return out, nil
+	}
+
+	// A transfer settled as cancelled is one a person stopped, even when the
+	// file arrived.
+	if out.Transfer != nil && out.Transfer.State == event.TransferCancelled {
+		return httpapi.DevicePrintResult{}, printStopped(out.Path, out.Transfer.Reason)
 	}
 
 	result, err := d.Command(ctx, principal, id, httpapi.PrinterCommand{
@@ -179,6 +199,20 @@ func noFileOfSize(path string) error {
 	return fault.StorageFileNotFound.
 		New("the printer holds no file of that name and size").
 		With(fault.StringParam("path", path))
+}
+
+// printStopped is what the caller of a print is told when a person stopped its
+// transfer and the file arrived anyway, so the print was not started. It
+// carries the code, event and stop reason a stop during the relay gives (see
+// sendFailure), because to the caller the two are the same.
+func printStopped(path string, reason string) error {
+	return connectorapi.TransferFailed.
+		New("the transfer was stopped, so the print was not started").
+		With(
+			fault.StringParam("path", path),
+			fault.StringParam("event", "stopped"),
+			fault.StringParam("reason", reason),
+		)
 }
 
 // StartPrint begins a print and answers once the transfer has opened.

@@ -209,6 +209,11 @@ type verb struct {
 	// driver checks its stateGuards row before the frame is written. See
 	// Session.refuseInState.
 	stateChecked bool
+	// presentOnly marks a verb sent only on the connection that was up when
+	// it was asked for. It is refused at once for a printer that is away, and
+	// one whose connection went before it was written is not sent on the next
+	// one. See Session.refuseAway.
+	presentOnly bool
 }
 
 // wireTable is the whole of what this port can send, but for the one
@@ -234,11 +239,16 @@ var wireTable = map[connectorapi.Capability]verb{
 		"job_id": boundedInteger(0, maxUint16),
 	}},
 	// The firmware answers START_PRINT once it has taken the start, which a
-	// Buddy printer was measured to take up to 94s for.
-	VerbStartPrint: {frame: frameJSON, command: "START_PRINT", answersLate: true, args: map[string]connectorapi.Value{
-		"path":         text(true, 0),
-		"tool_mapping": {Flag: true, Kind: connectorapi.KindOpaque},
-	}},
+	// Buddy printer was measured to take up to 94s for. A start goes only on
+	// the connection it was asked on, and the firmware refuses it in a state
+	// that is not ready to print.
+	VerbStartPrint: {
+		frame: frameJSON, command: "START_PRINT", answersLate: true, presentOnly: true,
+		args: map[string]connectorapi.Value{
+			"path":         text(true, 0),
+			"tool_mapping": {Flag: true, Kind: connectorapi.KindOpaque},
+		},
+	},
 	// The file verbs. Each carries the one required path the shipping command
 	// table declares, and the path reaches the wire through the same rewrite
 	// and the same traversal refusal START_PRINT already gets.
