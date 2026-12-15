@@ -58,6 +58,13 @@ checks every database, hashes every file and records the schema ledger in a
 private manifest. `backup list` and `backup restore <id>` inspect and restore
 those snapshots. Stop the server before restore.
 
+A history store or a module may declare a database whose file does not exist
+yet. The backup holds no copy of it and `backup create` names it. A restore
+of that backup removes a database created at that path since.
+A file that was only out of reach during the backup, such as one on a disk
+that was not mounted, is removed the same way. Read what `backup create`
+prints before you rely on the backup.
+
 A backup holds the password hashes of every account, so each command below
 makes an archive that only its owner can read. On Linux and macOS that is
 `umask 077`, which makes a new file private to the user who writes it.

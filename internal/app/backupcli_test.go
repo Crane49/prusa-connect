@@ -339,3 +339,54 @@ func TestUpgradeBackupProtectsTheModulesLock(t *testing.T) {
 	}
 	t.Fatalf("the backup plan omits the modules lock %s: %+v", moduledeps.LockPath(core.Overlay), plan.Files)
 }
+
+// TestBackupCLITakesAHistoryStoreWithNoFileAsEmpty declares the history store
+// the first-run wizard declares, at a path where no file is. The backup is
+// made, names the database it holds no copy of, and says what a restore does
+// to a database at that path.
+func TestBackupCLITakesAHistoryStoreWithNoFileAsEmpty(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		created bool
+	}{
+		{name: "the history file does not exist"},
+		{name: "the history file exists", created: true},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			history := filepath.Join(t.TempDir(), "history.db")
+			if test.created {
+				writeCLIState(t, history, "history")
+			}
+			configPath, _ := migratedHost(t, "resources:\n  history:\n    past:\n      type: core/sqlite\n"+
+				"      config:\n        path: "+history+"\n")
+
+			backups := filepath.Join(t.TempDir(), "backups")
+			var out bytes.Buffer
+			if err := Backup(t.Context(), &out, []string{"create", "-config", configPath, "-to", backups}); err != nil {
+				t.Fatal(err)
+			}
+
+			list, err := backupManager(config.Core{}, backups).List()
+			if err != nil || len(list) != 1 {
+				t.Fatalf("backups are %#v (%v)", list, err)
+			}
+			copied := slices.ContainsFunc(list[0].Files, func(file upgrade.BackupFile) bool {
+				return file.Name == "resource-history" && file.Kind == "sqlite"
+			})
+			if copied != test.created {
+				t.Fatalf("the backup holds the history store: %v, want %v", copied, test.created)
+			}
+			named := strings.Contains(out.String(), "resource-history") && strings.Contains(out.String(), history) &&
+				strings.Contains(out.String(), "A restore of this backup removes a database")
+			if named == test.created {
+				t.Fatalf("the output names an absent history store: %v\n%s", named, out.String())
+			}
+		})
+	}
+}

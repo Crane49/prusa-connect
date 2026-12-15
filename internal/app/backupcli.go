@@ -98,6 +98,14 @@ func createBackup(ctx context.Context, out io.Writer, args []string) error {
 	}
 
 	fmt.Fprintf(out, "created backup %s with %d files\n", manifest.ID, len(manifest.Files))
+	for _, source := range plan.SQLite {
+		copied := func(file upgrade.BackupFile) bool { return file.Name == source.Name }
+		if !slices.ContainsFunc(manifest.Files, copied) {
+			fmt.Fprintf(out, "database %s has no file at %s yet, so the backup holds no copy of it. "+
+				"A restore of this backup removes a database that is at that path then\n",
+				source.Name, source.Path)
+		}
+	}
 
 	return nil
 }
@@ -266,9 +274,12 @@ func backupPlan(
 			continue
 		}
 
+		// The adapter creates the file when it first starts, so a declared
+		// store may have none yet.
 		plan.SQLite = append(plan.SQLite, upgrade.SQLiteSource{
-			Name: "resource-" + strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
-			Path: path,
+			Name:     "resource-" + strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
+			Path:     path,
+			Optional: true,
 		})
 	}
 
@@ -326,7 +337,7 @@ func moduleDatabaseSources(
 		switch service.Database.Engine {
 		case wirerpc.DatabaseSQLite:
 			sqliteSources = append(sqliteSources, upgrade.SQLiteSource{
-				Name: name, Path: filepath.Join(dataRoot, declared.Ref.ID(), sqliteDatabaseName),
+				Name: name, Path: filepath.Join(dataRoot, declared.Ref.ID(), sqliteDatabaseName), Optional: true,
 			})
 		case wirerpc.DatabasePostgres:
 			restoreDSN := service.Database.DSN
@@ -356,7 +367,7 @@ func moduleDatabaseSources(
 			}
 
 			sqliteSources = append(sqliteSources, upgrade.SQLiteSource{
-				Name: name, Path: filepath.Join(dataRoot, instance.ID(), sqliteDatabaseName),
+				Name: name, Path: filepath.Join(dataRoot, instance.ID(), sqliteDatabaseName), Optional: true,
 			})
 		case wirerpc.DatabasePostgres:
 			restoreDSN := database.Database.DSN
