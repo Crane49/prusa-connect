@@ -63,6 +63,7 @@
   "setupWizard.encryption.web.declaredOff": "Your configuration file turns web encryption off, so this step changes nothing there.",
   "setupWizard.encryption.web.hint": "The browser and every program that uses the API connect over HTTPS.",
   "setupWizard.encryption.web.label": "Encrypt the web app (HTTPS)",
+  "setupWizard.encryption.web.proxy": "If you put a reverse proxy in front of this server, serve the proxy over HTTPS too. A browser that reaches the proxy over http:// drops the sign-in cookie, and signing in then fails.",
   "setupWizard.failed.lead": "It went back to the settings it had before. Enter the new setup code the server shows, change the answer that caused this, and confirm again.",
   "setupWizard.failed.title": "The server did not start with these settings",
   "setupWizard.field.default": "Default: {value}",

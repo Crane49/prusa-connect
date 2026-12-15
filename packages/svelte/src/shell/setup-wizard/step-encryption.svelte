@@ -173,6 +173,9 @@
     </p>
   {/if}
   {#if encryption.web}
+    <p class="text-sm text-muted-foreground" data-part="web-proxy">
+      {t('setupWizard.encryption.web.proxy')}
+    </p>
     <div class="border-s-2 border-primary/40 ps-4" data-part="dependents">
       <CertificateSource
         label={t('setupWizard.encryption.web.label')}

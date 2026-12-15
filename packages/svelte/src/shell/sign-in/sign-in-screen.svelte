@@ -25,6 +25,7 @@
     subject: 'signIn.failed.subject',
     expired: 'signIn.failed.expired',
     failed: 'signIn.failed.failed',
+    cookie: 'signIn.failed.cookie',
   } as const satisfies Record<SignInFailure, string>;
 
   let {

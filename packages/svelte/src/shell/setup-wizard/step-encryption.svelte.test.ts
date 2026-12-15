@@ -165,3 +165,26 @@ describe('StepEncryption with web encryption set in the file', () => {
       .not.toBeInTheDocument();
   });
 });
+
+describe('StepEncryption proxy note', () => {
+  // A proxy the browser reaches over plain http in front of a server that
+  // serves HTTPS makes the browser drop the session cookie, so sign-in fails.
+  // The step that turns HTTPS on is where a person can still read about it.
+  it('says a proxy in front has to serve HTTPS too while web encryption is on', async () => {
+    const draft = await open('http://localhost:8080', ['192.168.1.50']);
+    draft.encrypt({ web: true });
+
+    await expect
+      .element(screen.getByText(/reverse proxy in front of this server/u))
+      .toBeVisible();
+  });
+
+  it('says nothing about a proxy while web encryption is off', async () => {
+    const draft = await open('http://localhost:8080', ['192.168.1.50']);
+    draft.encrypt({ web: false });
+
+    await expect
+      .element(screen.getByText(/reverse proxy in front of this server/u))
+      .not.toBeInTheDocument();
+  });
+});

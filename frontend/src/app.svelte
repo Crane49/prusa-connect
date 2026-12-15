@@ -759,11 +759,12 @@
         ? 'refused'
         : session.ended}
       busy={session.busy}
-      failure={signInFailure}
+      failure={signInFailure ?? (session.cookieLost ? 'cookie' : undefined)}
       error={session.error}
       redirectProvider={session.redirectProvider}
       onRedirect={signInThroughProvider}
       onSignIn={(username: string, password: string) => {
+        signInFailure = undefined;
         void session.signIn(username, password);
       }}
     />
