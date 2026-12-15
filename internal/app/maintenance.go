@@ -183,16 +183,7 @@ func newMaintenance(
 			return nil
 		},
 		Rehearse: func(ctx context.Context, candidate string) (upgrade.RehearsalReport, error) {
-			// Signature verification fixes candidate before this execution.
-			command := exec.CommandContext( //nolint:gosec // verified private candidate path
-				ctx, candidate, upgradeCommandArgs(configPath)...,
-			)
-			output, commandErr := command.Output()
-			if commandErr != nil {
-				return upgrade.RehearsalReport{}, commandErr
-			}
-
-			return decodeRehearsal(output)
+			return rehearseCandidate(ctx, candidate, configPath)
 		},
 	})
 	if err != nil {
