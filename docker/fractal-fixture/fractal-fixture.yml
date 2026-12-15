@@ -475,6 +475,35 @@ services:
     networks: [site_vinohrady]
     depends_on: {fractal-vinohrady: {condition: service_healthy}}
 
+  # A printer a test starts for itself, one service per site.
+  # frontend/test/fractal/printers.ts starts it with `compose run`, giving it
+  # a name, a server, a serial and a volume for the token, so one service
+  # serves every printer of its site. The profile keeps `up` from starting it.
+  fractal-printer-in-hq:
+    <<: *fractal-printer
+    profiles: [own-printer]
+    networks: [site_hq]
+
+  fractal-printer-in-brno:
+    <<: *fractal-printer
+    profiles: [own-printer]
+    networks: [site_brno]
+
+  fractal-printer-in-praha:
+    <<: *fractal-printer
+    profiles: [own-printer]
+    networks: [site_praha]
+
+  fractal-printer-in-zabovresky:
+    <<: *fractal-printer
+    profiles: [own-printer]
+    networks: [site_zabovresky]
+
+  fractal-printer-in-vinohrady:
+    <<: *fractal-printer
+    profiles: [own-printer]
+    networks: [site_vinohrady]
+
 # Named volumes under the project the test names, so `down -v` removes them.
 # The server image creates the paths owned by its user, and Docker seeds an
 # empty named volume with that ownership.

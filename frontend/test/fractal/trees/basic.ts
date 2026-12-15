@@ -34,13 +34,14 @@ const FIRST_PRINTERS = {
 
 const basic: Tree<Server, Server> = {
   composition: 'docker-compose.fractal.yml',
-  // The variables fractal-fixture.local.yml reads the host ports from.
+  // The variables fractal-fixture.local.yml reads the host ports from. Each
+  // server is in a site of its own, named after it.
   servers: {
-    hq: { env: 'FRACTAL_HQ_PORT' },
-    brno: { env: 'FRACTAL_BRNO_PORT' },
-    praha: { env: 'FRACTAL_PRAHA_PORT' },
-    zabovresky: { env: 'FRACTAL_ZABOVRESKY_PORT' },
-    vinohrady: { env: 'FRACTAL_VINOHRADY_PORT' },
+    hq: { env: 'FRACTAL_HQ_PORT', site: 'hq' },
+    brno: { env: 'FRACTAL_BRNO_PORT', site: 'brno' },
+    praha: { env: 'FRACTAL_PRAHA_PORT', site: 'praha' },
+    zabovresky: { env: 'FRACTAL_ZABOVRESKY_PORT', site: 'zabovresky' },
+    vinohrady: { env: 'FRACTAL_VINOHRADY_PORT', site: 'vinohrady' },
   },
   sites: ['hq', 'brno', 'praha', 'zabovresky', 'vinohrady'],
   probes: ['hq', 'brno'],

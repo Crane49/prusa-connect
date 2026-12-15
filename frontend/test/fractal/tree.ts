@@ -16,6 +16,9 @@
 //   fractal-router-<site>    the router in front of a site, with fence in it
 //   fractal-probe-<site>     a machine in the LAN of a site that tries
 //                            connections, with nc as its entrypoint
+//   fractal-printer-in-<site>
+//                            the printer simulator in the LAN of a site, with
+//                            no command, for the printers a test starts
 import { execFile } from 'node:child_process';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,13 +32,15 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const fromRoot = (path: string): string =>
   join(here, '..', '..', '..', path);
 
-/** A server of a tree: how its host port is set. */
-export interface Place {
+/** A server of a tree: how its host port is set, and its site. */
+export interface Place<Site extends string = string> {
   /**
    * The variable its compose file reads the host port from. A running tree
    * sets it to 0, so Docker picks a free port and trees run beside each other.
    */
   readonly env: string;
+  /** The site it is in, whose network its printers join. */
+  readonly site: Site;
 }
 
 /**
@@ -49,7 +54,7 @@ export interface Tree<
   /** Its compose file, from the root of the repository. */
   readonly composition: string;
   /** Its servers, by the name each has in the Fractal network. */
-  readonly servers: Readonly<Record<Server, Place>>;
+  readonly servers: Readonly<Record<Server, Place<Site>>>;
   /** Its sites, each a network of its own behind fractal-router-<site>. */
   readonly sites: readonly Site[];
   /** The sites with a machine that tries connections, fractal-probe-<site>. */
@@ -170,6 +175,14 @@ export const serverUrl = async <Server extends string>(
 };
 
 /**
+ * The label on what a test starts in a tree with `compose run` and what it
+ * creates beside it, such as a printer of its own and the volume of its
+ * memory, with the compose project as its value. Removing the tree removes
+ * what carries it.
+ */
+export const OWNER_LABEL = 'com.prusa3d.fractal-tree';
+
+/**
  * Starts services of a tree and waits until each is healthy. With no service
  * named it starts those behind no profile. A service behind a profile starts
  * too when it is named, because naming it activates its profile. Nothing is
@@ -190,8 +203,22 @@ export const stop = async (
   await compose(tree, 'stop', '--timeout', '1', ...services);
 };
 
-/** Removes a whole tree, its volumes and the services started later. */
+/**
+ * Removes a whole tree, its volumes, the services started later and what the
+ * tests started in it with `compose run`. Those go first, because a network a
+ * container is in cannot be removed.
+ */
 export const remove = async (tree: Running): Promise<void> => {
+  const owned = `label=${OWNER_LABEL}=${tree.project}`;
+  const containers = (
+    await docker(['ps', '--all', '--quiet', '--filter', owned])
+  )
+    .split('\n')
+    .filter((id) => id !== '');
+  if (containers.length > 0) {
+    await docker(['rm', '--force', '--volumes', ...containers]);
+  }
+
   await compose(
     tree,
     '--profile',
@@ -202,6 +229,11 @@ export const remove = async (tree: Running): Promise<void> => {
     '--timeout',
     '1',
   );
+
+  const volumes = (await docker(['volume', 'ls', '--quiet', '--filter', owned]))
+    .split('\n')
+    .filter((name) => name !== '');
+  if (volumes.length > 0) await docker(['volume', 'rm', ...volumes]);
 };
 
 /** Runs fence, the command of the router of a site, and answers what it printed. */
