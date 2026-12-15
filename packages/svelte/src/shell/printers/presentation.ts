@@ -147,7 +147,27 @@ const MODEL_BY_SPELLING: ReadonlyMap<string, PrinterModel> = new Map([
   // TODO: Buddy sends a model name in User-Agent-Printer, the Prusa Connect
   // SDK its type id (HT90: 6.1.0). Key the model on the type id server-side.
   ['610', 'ht90'],
+  // An XL upgraded to the XL+ reports XLP and runs the XL's firmware image. The
+  // app has no drawing of its own for it, so it draws the XL. Its type id 3.1.1
+  // is what a printer waiting to be paired reports as its model.
+  ['xlp', 'xl'],
+  ['311', 'xl'],
 ]);
+
+/**
+ * Machines that are drawn as another model but carry a name of their own, by
+ * the folded spelling they report. The firmware names the XL+ "XL+".
+ */
+const NAME_BY_SPELLING: ReadonlyMap<
+  string,
+  { readonly name: string; readonly label: string }
+> = new Map([
+  ['xlp', { name: 'Prusa XL+', label: 'XL+' }],
+  ['311', { name: 'Prusa XL+', label: 'XL+' }],
+]);
+
+const foldedSpelling = (model: string): string =>
+  model.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /**
  * Which artwork a machine's own spelling asks for. A printer names its model
@@ -157,14 +177,15 @@ const MODEL_BY_SPELLING: ReadonlyMap<string, PrinterModel> = new Map([
  * artwork of its own.
  */
 export const printerModelOf = (model: string): PrinterModel =>
-  MODEL_BY_SPELLING.get(model.toLowerCase().replace(/[^a-z0-9]/g, '')) ??
-  'unknown';
+  MODEL_BY_SPELLING.get(foldedSpelling(model)) ?? 'unknown';
 
 /**
  * The product name of a machine's own spelling, or that spelling where the
  * app knows no such model, rather than the word "unknown".
  */
 export const printerProductNameOf = (model: string): string => {
+  const own = NAME_BY_SPELLING.get(foldedSpelling(model));
+  if (own) return own.name;
   const known = printerModelOf(model);
 
   return known === 'unknown' ? model : printerModelName(known);
@@ -172,6 +193,8 @@ export const printerProductNameOf = (model: string): string => {
 
 /** The short name of a machine's own spelling, as printerProductNameOf. */
 export const printerModelLabelOf = (model: string): string => {
+  const own = NAME_BY_SPELLING.get(foldedSpelling(model));
+  if (own) return own.label;
   const known = printerModelOf(model);
 
   return known === 'unknown' ? model : printerModelLabel(known);

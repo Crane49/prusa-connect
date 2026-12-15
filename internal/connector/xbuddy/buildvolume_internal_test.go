@@ -31,6 +31,11 @@ func TestBuildVolumePatchesNameTheModelsVolume(t *testing.T) {
 	require.Equal(t, indxL, written(buildVolumePatches("CoreOneL_INDX")))
 	require.Equal(t, got, written(buildVolumePatches("COREONE")), "a plain CORE One is not an INDX")
 
+	xl := map[string]string{"/build_volume/x": "360", "/build_volume/y": "360", "/build_volume/z": "360"}
+
+	require.Equal(t, xl, written(buildVolumePatches("XL")))
+	require.Equal(t, xl, written(buildVolumePatches("XLP")), "an XLP runs the XL's firmware and has the XL's bed")
+
 	require.Empty(t, buildVolumePatches("MK2.5"), "a model with no figures reports nothing")
 	require.Empty(t, buildVolumePatches(""), "no model matches nothing")
 	require.Empty(t, buildVolumePatches("-_ "), "a model that folds to nothing matches nothing")
