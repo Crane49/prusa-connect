@@ -15,6 +15,7 @@ const paired = (card?: Card): PairedCamera => ({
   printer: 'printer',
   created: '2026-11-22T00:00:00Z',
   bound: true,
+  pairing_closed: false,
   connected: true,
   settings: { snapshot_interval: 30 },
   ...(card === undefined ? {} : { status: { sd_card: card } }),

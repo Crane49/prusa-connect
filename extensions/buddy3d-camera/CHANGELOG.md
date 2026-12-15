@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.11.2 - 2026-12-14
+
+### Fixed
+
+- A camera whose pairing window has closed says so, and names Download local_cfg.tar as the way to get a new token. A token no camera uses within the window stops working. The settings page said only that pairing was not complete, however long ago the token was made. A person then kept waiting for a camera that could no longer join. The module decides the window with its own clock, so a browser whose clock differs cannot offer to pair a camera whose token is still good.
+
 ## 0.11.1 - 2026-12-10
 
 ### Fixed

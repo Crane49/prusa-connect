@@ -119,6 +119,7 @@
   "buddy3d.problemStatus": "Camera status could not be refreshed",
   "buddy3d.problemModule": "Camera service unavailable",
   "buddy3d.problemPairing": "Camera pairing is not complete",
+  "buddy3d.problemPairingExpired": "The pairing window has closed. Choose Download local_cfg.tar for a new token, and copy it to the card again.",
   "buddy3d.problemPicture": "Camera image could not be delivered",
   "buddy3d.assigned": "Assigned to",
   "buddy3d.unassigned": "Unassigned",

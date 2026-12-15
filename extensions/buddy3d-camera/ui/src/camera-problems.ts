@@ -22,8 +22,15 @@ export const cameraProblems = (
   if (module && (!module.ready || !module.listening || module.problem))
     add('buddy-module', 'error', 'buddy3d.problemModule');
   if (!camera) return problems;
-  if (!camera.bound) add('buddy-pairing', 'warning', 'buddy3d.problemPairing');
-  else if (!camera.connected) add('buddy-offline', 'error', 'buddy3d.offline');
+  // The module decides the window, with the clock it refuses the token by. A
+  // page comparing the stamp itself would disagree with it whenever the two
+  // clocks do.
+  if (!camera.bound) {
+    if (camera.pairing_closed)
+      add('buddy-pairing-expired', 'warning', 'buddy3d.problemPairingExpired');
+    else add('buddy-pairing', 'warning', 'buddy3d.problemPairing');
+  } else if (!camera.connected)
+    add('buddy-offline', 'error', 'buddy3d.offline');
   if (camera.problem) add('buddy-picture', 'error', 'buddy3d.problemPicture');
   if (!camera.connected) return problems;
   const storage = storageOf(camera);

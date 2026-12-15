@@ -19,7 +19,7 @@ To use it:
 
 Once the camera connects, the section under it has three tabs. Control turns the camera and sets its infrared and video quality. Settings sets how often it sends a picture, the stream it runs, its timelapse and its speaker volume. Information shows its firmware, network and SD card. Changing anything takes a person who may operate the camera.
 
-A camera with the wrong time does not work, and says nothing about it. The extension is the cameras' time server by default, and its settings page says when the time server does not answer.
+A camera with the wrong time does not work, and says nothing about it. `srv_cfg.txt` names no time server, so a camera keeps its own, which needs the internet. On a network with no internet, check **Use a custom time server** when you pair the camera. Name one on your network, such as your router, or this server with `core.time_server.enabled` on.
 
 The README in `extensions/buddy3d-camera` describes the camera's protocol, the settings and the time server.
 
@@ -31,7 +31,7 @@ Takes the pictures of a Buddy3D camera on your network, without Prusa's cloud, a
 
 | | |
 |---|---|
-| version | 0.11.1 |
+| version | 0.11.2 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/buddy3d-camera` |
 | namespace | `com.github.aux.prusa3d.buddy3d-camera` |

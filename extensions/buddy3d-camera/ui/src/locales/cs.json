@@ -118,6 +118,7 @@
   "buddy3d.problemStatus": "Stav kamery se nepodařilo obnovit",
   "buddy3d.problemModule": "Služba kamery není dostupná",
   "buddy3d.problemPairing": "Párování kamery není dokončené",
+  "buddy3d.problemPairingExpired": "Okno pro párování se zavřelo. Zvol Stáhnout local_cfg.tar pro nový token a zkopíruj ho znovu na kartu.",
   "buddy3d.problemPicture": "Obraz z kamery se nepodařilo doručit",
   "buddy3d.assigned": "Přiřazeno k",
   "buddy3d.unassigned": "Nepřiřazeno",

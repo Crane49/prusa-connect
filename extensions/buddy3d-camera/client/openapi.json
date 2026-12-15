@@ -153,6 +153,7 @@
           "name",
           "printer",
           "bound",
+          "pairing_closed",
           "created",
           "connected",
           "settings"
@@ -167,6 +168,10 @@
           "bound": {
             "type": "boolean",
             "description": "Whether a camera has used the token and bound its fingerprint."
+          },
+          "pairing_closed": {
+            "type": "boolean",
+            "description": "Whether an unbound camera's token waited longer than the pairing window, so it is refused from now on. The module decides it with its own clock, because a browser's may differ."
           },
           "token": {
             "type": "string",
