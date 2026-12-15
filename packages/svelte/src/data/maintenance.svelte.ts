@@ -83,7 +83,15 @@ export class Maintenance {
   #loaded = $state(false);
   #loading = $state(false);
   #busy = $state<MaintenanceAction | undefined>(undefined);
-  #error = $state<DataFault | undefined>(undefined);
+  // The error of the last read. Only a read sets it, and only a read that
+  // answers clears it: whether this person may read the room hangs on it.
+  #loadError = $state<DataFault | undefined>(undefined);
+  // The refusal of the last action, and the action it came from. A read that
+  // answers keeps it: the server publishes a failed update, the page reads
+  // the room again on that event, and the refusal would be gone before
+  // anyone had read it.
+  #actionError = $state<DataFault | undefined>(undefined);
+  #errorFrom = $state<MaintenanceAction | undefined>(undefined);
   #flight: Promise<void> | undefined;
   // The value of the upgrades switch the load in flight started for.
   #flightFor: boolean | undefined;
@@ -169,8 +177,17 @@ export class Maintenance {
   get busy(): MaintenanceAction | undefined {
     return this.#busy;
   }
+  /** The refusal of the last action, or else the error of the last read. */
   get error(): DataFault | undefined {
-    return this.#error;
+    return this.#actionError ?? this.#loadError;
+  }
+  /**
+   * The error of the last read alone. A refused action says nothing about
+   * whether this person may read the room, so what hangs on that answer reads
+   * this and not `error`.
+   */
+  get loadError(): DataFault | undefined {
+    return this.#loadError;
   }
 
   load(): Promise<void> {
@@ -194,10 +211,11 @@ export class Maintenance {
         this.#version = snapshot.version;
         this.#upgrade = snapshot.upgrade;
         this.#history = snapshot.history;
-        this.#error = undefined;
+        this.#loadError = undefined;
+        if (this.#outlived(snapshot.upgrade)) this.#clearActionError();
       })
       .catch((thrown: unknown) => {
-        if (reset === this.#resets) this.#error = faultOf(thrown);
+        if (reset === this.#resets) this.#readFailed(thrown);
       })
       .finally(() => {
         if (reset === this.#resets) {
@@ -259,10 +277,10 @@ export class Maintenance {
       .then((version) => {
         if (reset !== this.#resets) return;
         this.#version = version;
-        this.#error = undefined;
+        this.#loadError = undefined;
       })
       .catch((thrown: unknown) => {
-        if (reset === this.#resets) this.#error = faultOf(thrown);
+        if (reset === this.#resets) this.#readFailed(thrown);
       })
       .finally(() => {
         if (reset === this.#resets) {
@@ -430,7 +448,25 @@ export class Maintenance {
     this.#loaded = false;
     this.#loading = false;
     this.#busy = undefined;
-    this.#error = undefined;
+    this.#loadError = undefined;
+    this.#clearActionError();
+  }
+
+  #clearActionError(): void {
+    this.#actionError = undefined;
+    this.#errorFrom = undefined;
+  }
+
+  #readFailed(thrown: unknown): void {
+    this.#loadError = faultOf(thrown);
+  }
+
+  // Whether a read that answered leaves the refusal of an action nothing to
+  // say. That is the refusal of the prepare step once the update is
+  // rehearsed: the request may end before the rehearsal does, and the
+  // rehearsal then ends well on the server.
+  #outlived(upgrade: UpgradeJournal | undefined): boolean {
+    return this.#errorFrom === 'prepare' && upgrade?.state === 'rehearsed';
   }
 
   async #act(
@@ -442,9 +478,10 @@ export class Maintenance {
     this.#busy = action;
     try {
       await work();
-      this.#error = undefined;
+      this.#clearActionError();
     } catch (thrown) {
-      this.#error = faultOf(thrown);
+      this.#actionError = faultOf(thrown);
+      this.#errorFrom = action;
       await failed?.();
     } finally {
       this.#busy = undefined;

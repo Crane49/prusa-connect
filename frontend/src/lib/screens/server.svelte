@@ -121,7 +121,7 @@
             refusal={restart.refusal}
             error={restart.error}
             readError={restartAllowed(maintenance) === undefined
-              ? maintenance.error
+              ? maintenance.loadError
               : undefined}
             onRetryRead={() => {
               void maintenance.load();
