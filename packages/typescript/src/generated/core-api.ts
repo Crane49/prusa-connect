@@ -6168,7 +6168,7 @@ export interface components {
             verified: number;
             /** @description The version the manifest declares. */
             version: string;
-            /** @description What an install made with approve could not give the module: each permission no grant was written for, one per line. That is a permission the organization cannot confer on a module. The module cannot take it as itself, and may still ask access.check whether a person holds it. Write that grant on a printer by hand, or leave the module without it. Empty without approve. */
+            /** @description What an install made with approve could not give the module: each permission no grant was written for and nothing else authorizes, one per line. That is a permission the organization cannot confer on a module. The module cannot take it as itself, and may still ask access.check whether a person holds it. An administrator may write that grant on a printer, or leave the module without it. A module offering a camera type is not withheld operate, because a camera of its own type authorizes it with no grant. Empty without approve. */
             withheld?: string[] | null;
         };
         ModuleListen: {
