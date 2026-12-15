@@ -162,7 +162,10 @@
           <li
             class={[
               'rounded-card flex items-center gap-3 px-2 py-1',
-              hovered === object.id && 'bg-muted',
+              // The same colour as the lit shape, and lit only when the shape is.
+              // A grey fill is the card's colour in the dark theme, or close to
+              // the grey Cancel button.
+              hovered === object.id && offered(object) && 'bg-primary/10',
             ]}
             onpointerenter={() => (hovered = object.id)}
             onpointerleave={() => (hovered = undefined)}
