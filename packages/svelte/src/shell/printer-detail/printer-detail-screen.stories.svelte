@@ -131,6 +131,19 @@
         'ASA',
     },
   };
+
+  // One head with PLA in it and the change verb: the material chip offers a
+  // change, which unloads the PLA first, and no load into it.
+  const loadedHead = {
+    ...fakePrinter('p4', 'MK4S #77', 'MK4S', 'IDLE'),
+    capabilities: [
+      'core.command.load_filament',
+      'core.command.load_filament#filament',
+      'core.command.change_filament',
+      'core.command.change_filament#filament',
+      'core.command.unload_filament',
+    ],
+  };
 </script>
 
 {#snippet statusPanel()}
@@ -402,6 +415,42 @@
       ...commands,
       sending: true,
       pending: 'core.command.load_filament',
+    }}
+    printerCount={1}
+    tab="status"
+    {onTabChange}
+    panels={{ status: statusPanel }}
+    printersHref="/printers"
+  />
+</Story>
+
+<!-- A head that holds filament: the material chip offers Change filament,
+     which unloads the old filament before it loads the new one. -->
+<Story name="A Loaded Head" asChild>
+  <PrinterDetailScreen
+    deviceId={loadedHead.id}
+    device={loadedHead}
+    {telemetry}
+    {commands}
+    printerCount={1}
+    tab="status"
+    {onTabChange}
+    panels={{ status: statusPanel }}
+    printersHref="/printers"
+  />
+</Story>
+
+<!-- A change runs until the printer finishes both the unload and the load:
+     the material chip says so and the buttons wait. -->
+<Story name="Changing Filament" asChild>
+  <PrinterDetailScreen
+    deviceId={loadedHead.id}
+    device={loadedHead}
+    {telemetry}
+    commands={{
+      ...commands,
+      sending: true,
+      pending: 'core.command.change_filament',
     }}
     printerCount={1}
     tab="status"

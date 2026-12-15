@@ -16,6 +16,7 @@
 //	printersim -count 4 -cameras=false
 //	printersim -model COREONE -tagged
 //	printersim -model MK4S -mmu
+//	printersim -model XL -filament PETG
 package main
 
 import (
@@ -26,6 +27,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -57,6 +59,7 @@ type options struct {
 	list     bool
 	tagged   bool
 	mmu      bool
+	filament string
 }
 
 func main() {
@@ -90,6 +93,11 @@ func run() error {
 
 	if opts.mmu && opts.tagged {
 		return errors.New("-tagged and -mmu do not go together: a printer reads a spool's tag only with no MMU")
+	}
+
+	if opts.filament != "" && (opts.mmu || opts.tagged) {
+		return errors.New("-filament does not go with -mmu or -tagged: " +
+			"it fills every head, and those fill the slots or tool 0")
 	}
 
 	level := slog.LevelInfo
@@ -144,8 +152,12 @@ func parse() options {
 	flag.DurationVar(&opts.printing, "printing", time.Second, "telemetry cadence while printing")
 	flag.DurationVar(&opts.printFor, "print-time", defaultPrintTime,
 		"how long a print takes before it finishes, zero to print until stopped")
-	flag.DurationVar(&opts.loadFor, "filament-time", 0,
-		"how long a filament load or unload takes with -tagged or -mmu, zero for the simulator's default of 2s")
+	flag.DurationVar(
+		&opts.loadFor,
+		"filament-time",
+		0,
+		"how long a filament load or unload takes with -tagged, -mmu or -filament, zero for the simulator's default of 2s",
+	)
 	flag.DurationVar(&opts.duration, "duration", 0, "stop after this long, zero to run until interrupted")
 	flag.BoolVar(&opts.verbose, "v", false, "log every session and refusal")
 	flag.BoolVar(&opts.list, "models", false, "list the models the capability profiles cover and exit")
@@ -154,6 +166,9 @@ func parse() options {
 			"as a printer with an NFC reader does. Needs -model COREONE")
 	flag.BoolVar(&opts.mmu, "mmu", false,
 		"fit an MMU3 and report tools in the tree shape of firmware 8, so a load names the slot it loads")
+	flag.StringVar(&opts.filament, "filament", "",
+		"report tools in the tree shape of firmware 8 with this filament type, such as PETG, in every head, "+
+			"so a change of filament can be tried")
 	flag.Parse()
 
 	return opts
@@ -242,7 +257,7 @@ func build(opts options, log *slog.Logger) ([]*simulator.Printer, error) {
 			JobFrames:        jobFrames(opts.printFor, opts.printing),
 			FilamentDuration: opts.loadFor,
 			Logger:           log,
-			ToolTree:         opts.tagged || opts.mmu,
+			ToolTree:         opts.tagged || opts.mmu || opts.filament != "",
 			MMU:              opts.mmu,
 		})
 		if err != nil {
@@ -255,10 +270,33 @@ func build(opts options, log *slog.Logger) ([]*simulator.Printer, error) {
 			}
 		}
 
+		if err = fillHeads(printer, opts.filament); err != nil {
+			return nil, err
+		}
+
 		printers = append(printers, printer)
 	}
 
 	return printers, nil
+}
+
+// fillHeads loads the filament type in every head of the printer, from head 0
+// up to the first id that holds no filament. An empty type loads nothing.
+func fillHeads(printer *simulator.Printer, material string) error {
+	if material == "" {
+		return nil
+	}
+
+	for head := 0; ; head++ {
+		err := printer.LoadSpool(strconv.Itoa(head), simulator.Spool{Material: material})
+		if errors.Is(err, simulator.ErrNoSuchTool) && head > 0 {
+			return nil
+		}
+
+		if err != nil {
+			return fmt.Errorf("load %s in head %d of %s: %w", material, head, printer.Serial(), err)
+		}
+	}
 }
 
 func start(ctx context.Context, printers []*simulator.Printer, log *slog.Logger) int {

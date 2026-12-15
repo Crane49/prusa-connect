@@ -205,7 +205,7 @@ type Session struct {
 	// as the last INFO said: one of the toolBase values. See toolsetter.go.
 	toolBase atomic.Int32
 	// slotsOn is set when the last INFO that described the tools enabled a
-	// feeder slot, which is an MMU switched on. See refuseLoadWithoutSlot.
+	// feeder slot, which is an MMU switched on. See refuseForMMU.
 	slotsOn atomic.Bool
 	// toolsMu guards the tool fields below it, up to activity.
 	toolsMu sync.Mutex
@@ -532,7 +532,7 @@ func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 			With(fault.StringParam("verb", cmd.Verb.String()))
 	}
 
-	if err := s.refuseLoadWithoutSlot(cmd); err != nil {
+	if err := s.refuseForMMU(cmd); err != nil {
 		return connectorapi.Result{}, err
 	}
 

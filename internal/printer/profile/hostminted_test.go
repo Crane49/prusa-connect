@@ -36,3 +36,35 @@ func TestOnlyAnMMUModelsLoadNamesASlot(t *testing.T) {
 		}
 	}
 }
+
+// Every model changes filament and gives a load or a change a colour, an MMU
+// model too, whose MMU may be off. A change names a head only on a tool
+// changer, and never a slot: M1600 has none.
+func TestEveryModelChangesFilamentAndNamesAColour(t *testing.T) {
+	t.Parallel()
+
+	const change connectorapi.Capability = "core.command.change_filament"
+
+	for _, doc := range profile.ModelDocs() {
+		minted := profile.HostMinted(doc.Model)
+
+		for _, key := range []connectorapi.Capability{
+			change,
+			connectorapi.ArgumentKey(change, "filament"),
+			connectorapi.ArgumentKey(change, "color"),
+			connectorapi.ArgumentKey("core.command.load_filament", "color"),
+		} {
+			if !minted.Has(key) {
+				t.Errorf("%s: the host does not mint %s", doc.Model, key)
+			}
+		}
+
+		if got := minted.Has(connectorapi.ArgumentKey(change, "tool")); got != doc.ToolChanger {
+			t.Errorf("%s: the change names a head = %v, want %v", doc.Model, got, doc.ToolChanger)
+		}
+
+		if minted.Has(connectorapi.ArgumentKey(change, "slot")) {
+			t.Errorf("%s: the change names a slot", doc.Model)
+		}
+	}
+}

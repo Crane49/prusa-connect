@@ -234,3 +234,70 @@ func TestALoadWithNoNameTakesTheTagOfTheSpoolOnTheHolder(t *testing.T) {
 		}
 	})
 }
+
+// A change unloads the head and loads the new filament in one M1600, and is
+// answered when the printer finishes it, with the new type and colour in the
+// head the caller picked. On a single head it is the head in use.
+func TestAChangeReplacesTheFilamentOfTheHeadPicked(t *testing.T) {
+	t.Parallel()
+
+	for model, args := range map[string]map[string]string{
+		"COREONE": {"filament": "PLA", "color": "#FF8000"},
+		"XL":      {"filament": "PLA", "color": "#FF8000", "tool": "3"},
+	} {
+		t.Run(model, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				rig, session := startConnected(t, withPrinter(func(cfg *simulator.Config) {
+					cfg.Model, cfg.ToolTree, cfg.FilamentDuration = model, true, slowFilament
+				}))
+				defer rig.stop(t)
+
+				head := args["tool"]
+				if head == "" {
+					head = "0"
+				}
+
+				if err := rig.printer.LoadSpool(head, simulator.Spool{Material: "PETG"}); err != nil {
+					t.Fatalf("load PETG: %v", err)
+				}
+
+				started := time.Now()
+
+				result, err := session.Do(rig.ctx, connectorapi.Command{Verb: xbuddy.VerbChangeFilament, Args: args})
+				if err != nil || !result.OK {
+					t.Fatalf("change: ok=%v err=%v raw=%s", result.OK, err, result.Raw)
+				}
+
+				if waited := time.Since(started); waited < slowFilament {
+					t.Errorf("the change was answered after %v, before the printer finished it", waited)
+				}
+
+				if spool, _ := rig.printer.Spool(head); spool.Material != "PLA" || spool.Color != "#ff8000" {
+					t.Errorf("head %s holds %+v after the change, want orange PLA", head, spool)
+				}
+			})
+		})
+	}
+}
+
+// M1600 has no MMU slot, so a change is refused while the MMU is on, before
+// anything reaches the printer.
+func TestAChangeIsRefusedOnAnMMU(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		rig, session := startConnected(t, withPrinter(func(cfg *simulator.Config) {
+			cfg.ToolTree, cfg.MMU = true, true
+		}))
+		defer rig.stop(t)
+
+		_, err := session.Do(rig.ctx, connectorapi.Command{
+			Verb: xbuddy.VerbChangeFilament, Args: map[string]string{"filament": "PLA"},
+		})
+		if !fault.HasCode(err, connectorapi.CapabilityNotSupported.Code()) {
+			t.Errorf("a change on an MMU answered %v, want CAPABILITY_NOT_SUPPORTED", err)
+		}
+	})
+}

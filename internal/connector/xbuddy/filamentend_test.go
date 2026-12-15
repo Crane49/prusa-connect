@@ -24,6 +24,15 @@ func loading(ctx context.Context, t *testing.T, printer *hostile, frames chan []
 ) {
 	t.Helper()
 
+	return sendingFilament(ctx, t, printer, frames, VerbLoadFilament)
+}
+
+// sendingFilament is loading for any verb marked settlesOnFinish.
+func sendingFilament(
+	ctx context.Context, t *testing.T, printer *hostile, frames chan []byte, verb connectorapi.Capability,
+) (id uint32, answered chan outcome) {
+	t.Helper()
+
 	// The first state a session hears costs a SEND_STATE_INFO, which is
 	// answered before the load goes, so the next frame is the load's.
 	printer.text(t, `{"state":"IDLE","temp_nozzle":215}`)
@@ -34,7 +43,7 @@ func loading(ctx context.Context, t *testing.T, printer *hostile, frames chan []
 
 	go func() {
 		result, err := printer.session.Do(lane.WithStarted(ctx, started), connectorapi.Command{
-			Verb: VerbLoadFilament, Args: map[string]string{"filament": "PETG"},
+			Verb: verb, Args: map[string]string{"filament": "PETG"},
 		})
 		answered <- outcome{result: result, err: err}
 	}()
@@ -155,5 +164,36 @@ func TestALoadWhoseConnectionEndsIsUnanswered(t *testing.T) {
 
 	if _, err := printer.await(t, answered); !fault.HasCode(err, connectorapi.CommandUnanswered.Code()) {
 		t.Fatalf("a load whose connection ended returned %v, want %s", err, connectorapi.CommandUnanswered.Code())
+	}
+}
+
+// A change is answered by the event that ends it, as a load is: FINISHED is
+// carried out, and FAILED and REJECTED after ACCEPTED are not.
+func TestAChangeIsAnsweredByTheEventThatEndsIt(t *testing.T) {
+	t.Parallel()
+
+	for _, end := range []string{"FINISHED", "FAILED", "REJECTED"} {
+		t.Run(end, func(t *testing.T) {
+			t.Parallel()
+
+			printer := standHostile(t)
+			frames := readFrames(t, printer.client)
+
+			ctx, cancel := context.WithTimeout(t.Context(), hostileBudget)
+			defer cancel()
+
+			id, answered := sendingFilament(ctx, t, printer, frames, VerbChangeFilament)
+
+			if end == "REJECTED" {
+				printer.rejectFrame(t, id)
+			} else {
+				printer.event(t, end, id)
+			}
+
+			result, err := printer.await(t, answered)
+			if carried := err == nil && result.OK; carried != (end == "FINISHED") {
+				t.Errorf("a change the printer ended with %s answered ok=%v err=%v", end, result.OK, err)
+			}
+		})
 	}
 }

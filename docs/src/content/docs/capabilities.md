@@ -66,6 +66,41 @@ A verb accepts exactly the arguments for which the descriptor carries an argumen
 - **arguments** none
 - **declared by** 13 of 13
 
+### `core.command.change_filament` {#core-command-change-filament}
+
+- **arguments** `color`, `filament`, `tool`
+- **declared by** 13 of 13
+
+#### `color` {#core-command-change-filament-color}
+
+- **key** `core.command.change_filament#color`
+- **kind** `string`
+- **required** no
+- **default** none
+- **min** none
+- **limit** none
+- **supported** any
+
+#### `filament` {#core-command-change-filament-filament}
+
+- **key** `core.command.change_filament#filament`
+- **kind** `string`
+- **required** no
+- **default** none
+- **min** none
+- **limit** none
+- **supported** any
+
+#### `tool` {#core-command-change-filament-tool}
+
+- **key** `core.command.change_filament#tool`
+- **kind** `integer`
+- **required** no
+- **default** none
+- **min** none
+- **limit** none
+- **supported** any
+
 ### `core.command.create_folder` {#core-command-create-folder}
 
 - **arguments** `path`
@@ -188,8 +223,18 @@ A verb accepts exactly the arguments for which the descriptor carries an argumen
 
 ### `core.command.load_filament` {#core-command-load-filament}
 
-- **arguments** `filament`, `slot`, `tool`
+- **arguments** `color`, `filament`, `slot`, `tool`
 - **declared by** 13 of 13
+
+#### `color` {#core-command-load-filament-color}
+
+- **key** `core.command.load_filament#color`
+- **kind** `string`
+- **required** no
+- **default** none
+- **min** none
+- **limit** none
+- **supported** any
 
 #### `filament` {#core-command-load-filament-filament}
 
@@ -977,16 +1022,16 @@ The profile tier narrows a driver's baseline for a model running a firmware rang
 
 | model | firmware from | firmware to | keys |
 | --- | --- | --- | --- |
-| `CoreOne` | `6.4.0-0` | open | 119 |
-| `CoreOneL` | `6.4.0-0` | open | 119 |
-| `CoreOneL_INDX` | `6.4.0-0` | open | 121 |
-| `CoreOne_INDX` | `6.4.0-0` | open | 121 |
-| `IX` | `6.4.0-0` | open | 108 |
-| `MINI` | `6.4.0-0` | open | 104 |
-| `MK3.5` | `6.4.0-0` | open | 109 |
-| `MK3.5S` | `6.4.0-0` | open | 109 |
-| `MK3.9` | `6.4.0-0` | open | 109 |
-| `MK3.9S` | `6.4.0-0` | open | 109 |
-| `MK4` | `6.4.0-0` | open | 109 |
-| `MK4S` | `6.4.0-0` | open | 109 |
-| `XL` | `6.4.0-0` | open | 122 |
+| `CoreOne` | `6.4.0-0` | open | 123 |
+| `CoreOneL` | `6.4.0-0` | open | 123 |
+| `CoreOneL_INDX` | `6.4.0-0` | open | 126 |
+| `CoreOne_INDX` | `6.4.0-0` | open | 126 |
+| `IX` | `6.4.0-0` | open | 112 |
+| `MINI` | `6.4.0-0` | open | 108 |
+| `MK3.5` | `6.4.0-0` | open | 113 |
+| `MK3.5S` | `6.4.0-0` | open | 113 |
+| `MK3.9` | `6.4.0-0` | open | 113 |
+| `MK3.9S` | `6.4.0-0` | open | 113 |
+| `MK4` | `6.4.0-0` | open | 113 |
+| `MK4S` | `6.4.0-0` | open | 113 |
+| `XL` | `6.4.0-0` | open | 127 |

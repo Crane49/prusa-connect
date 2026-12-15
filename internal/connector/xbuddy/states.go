@@ -63,6 +63,10 @@ var stateGuards = map[connectorapi.Capability][]connectorapi.StateName{
 	// straight after whatever holds it, such as the load before it.
 	VerbLoadFilament:   {stateIdle, stateReady, statePaused, stateStopped, stateFinished},
 	VerbUnloadFilament: {stateIdle, stateReady, statePaused, stateStopped, stateFinished},
+	// A change has no PAUSED: M1600 is "not meant to be used during print"
+	// (M1700_1_parse.cpp), and unlike M701 R it cannot resume one. A paused
+	// print changes filament with an unload and a load.
+	VerbChangeFilament: {stateIdle, stateReady, stateStopped, stateFinished},
 }
 
 // everyState is the guard of a verb the firmware accepts even in ERROR.

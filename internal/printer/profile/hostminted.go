@@ -32,6 +32,22 @@ const (
 	slotArgument                               = "slot"
 )
 
+// The filament change and the colour a load or a change gives the filament.
+// The shipping matrix has neither: Prusa Connect has no change verb and sends
+// no colour. Every firmware this host supports reads both (M1600, and O on
+// M701 and M1600). The change takes the filament name a load takes.
+//
+// A change is on every model, an MMU model too: an MMU is switched on and off
+// at the printer, and an MK4S without one changes filament like any other.
+// While the MMU is on the driver refuses the change, because M1600 has no
+// slot, and the web app offers the slot's load and unload instead.
+const changeFilamentVerb connectorapi.Capability = "core.command.change_filament"
+
+const (
+	filamentArgument = "filament"
+	colorArgument    = "color"
+)
+
 // mmuModels are the models whose firmware drives an MMU, the builds with
 // HAS_MMU2 in ProjectOptions.cmake of Prusa-Firmware-Buddy: the MK4 build,
 // which the MK3.9 shares, the MK3.5 build, and the CORE One and CORE One L.
@@ -76,8 +92,23 @@ func HostMinted(model string) connectorapi.Set {
 	// declare about how it is called.
 	set[fileUploadFeature] = connectorapi.Value{Flag: true}
 
+	set[changeFilamentVerb] = connectorapi.Value{Flag: true}
+	set[connectorapi.ArgumentKey(changeFilamentVerb, filamentArgument)] = connectorapi.Value{
+		Flag: true,
+		Kind: connectorapi.KindString,
+	}
+
+	for _, verb := range []connectorapi.Capability{loadFilamentVerb, changeFilamentVerb} {
+		set[connectorapi.ArgumentKey(verb, colorArgument)] = connectorapi.Value{
+			Flag: true,
+			Kind: connectorapi.KindString,
+		}
+	}
+
 	if slices.ContainsFunc(modelDocs, func(doc ModelDoc) bool { return doc.Model == model && doc.ToolChanger }) {
-		for _, verb := range []connectorapi.Capability{nozzleTemperatureVerb, loadFilamentVerb, unloadFilamentVerb} {
+		for _, verb := range []connectorapi.Capability{
+			nozzleTemperatureVerb, loadFilamentVerb, unloadFilamentVerb, changeFilamentVerb,
+		} {
 			set[connectorapi.ArgumentKey(verb, toolArgument)] = connectorapi.Value{
 				Flag: true,
 				Kind: connectorapi.KindInteger,

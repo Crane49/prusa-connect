@@ -419,3 +419,135 @@ func TestSpoolReturnsACopyOfTheTag(t *testing.T) {
 		t.Errorf("the printer's tag now has %v g used, want 100", again.Tag.ConsumedWeight)
 	}
 }
+
+// colorOf is the colour INFO reports for the filament in one tool, empty when
+// it reports none.
+func (p *Printer) colorOf(t *testing.T, id string) string {
+	t.Helper()
+
+	instance, _ := p.infoTool(t, id)["material_package_instance"].(map[string]any)
+	pack, _ := instance["package"].(map[string]any)
+	material, _ := pack["material"].(map[string]any)
+	primary, _ := material["primary_color"].(map[string]any)
+	color, _ := primary["color_rgba"].(string)
+
+	return color
+}
+
+// M1600 unloads the head T names and loads the named filament in one run that
+// takes as long as an unload and a load. O is the colour as 0xrrggbb in
+// decimal, which INFO reports as #rrggbb, as src/connect/render.cpp writes it.
+func TestM1600ChangesTheFilamentOfTheHeadTNames(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		for model, head := range map[string]string{"COREONE": "0", "XL": "3"} {
+			p := newTreePrinter(t, model, false)
+			p.cfg.FilamentDuration = 2 * time.Second
+
+			if err := p.LoadSpool(head, Spool{Material: "PETG"}); err != nil {
+				t.Fatalf("%s: load PETG: %v", model, err)
+			}
+
+			line := `M1600 S"PLA" O16744448 U1`
+			if head != "0" {
+				line = `M1600 T` + head + ` S"PLA" O16744448 U1`
+			}
+
+			if !p.beginFilament(7, []byte(line)) || p.filamentOp.tool != head {
+				t.Fatalf("%s: %s started %+v, want a change of head %s", model, line, p.filamentOp, head)
+			}
+
+			time.Sleep(2 * time.Second)
+
+			if !p.filamentRunning() {
+				t.Errorf("%s: the change ended after the time of one load", model)
+			}
+
+			time.Sleep(2 * time.Second)
+
+			if done := p.takeFilamentDone(); len(done) != 1 || done[0] != 7 {
+				t.Errorf("%s: the frames owed a FINISHED are %v, want [7]", model, done)
+			}
+
+			if spool, _ := p.Spool(head); spool.Material != "PLA" || spool.Color != "#ff8000" {
+				t.Errorf("%s: after the change head %s holds %+v, want orange PLA", model, head, spool)
+			}
+
+			if got := p.colorOf(t, head); got != "#ff8000" {
+				t.Errorf("%s: INFO reports the colour %q, want #ff8000", model, got)
+			}
+		}
+	})
+}
+
+// M1600 on an empty head does nothing unless U asks for the type to unload,
+// and the simulator runs none on an MMU or on a paused print, where this host
+// never sends one.
+func TestM1600StartsOnlyWhereTheFirmwareChanges(t *testing.T) {
+	t.Parallel()
+
+	empty := newTreePrinter(t, "COREONE", false)
+	if err := empty.UnloadSpool("0"); err != nil {
+		t.Fatal(err)
+	}
+
+	if empty.beginFilament(1, []byte(`M1600 S"PLA"`)) {
+		t.Error("M1600 with U0 started a change on an empty head")
+	}
+
+	if !empty.beginFilament(2, []byte(`M1600 S"PLA" U1`)) {
+		t.Error("M1600 U1 started nothing on an empty head")
+	}
+
+	if mmu := newTreePrinter(t, "MK4S", true); mmu.beginFilament(1, []byte(`M1600 S"PLA" U1`)) {
+		t.Error("M1600 started a change on an MMU")
+	}
+
+	paused := newTreePrinter(t, "COREONE", false)
+	paused.state = statePaused
+
+	if paused.beginFilament(1, []byte(`M1600 S"PLA" U1`)) {
+		t.Error("M1600 started a change on a paused print")
+	}
+}
+
+// O on M701 gives the loaded filament its colour, and a load with no O gives
+// it none.
+func TestM701TakesTheColourO(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		p := newTreePrinter(t, "COREONE", false)
+		p.cfg.FilamentDuration = time.Second
+
+		if !p.beginFilament(1, []byte(`M701 S"PLA" O255 W2`)) {
+			t.Fatal("M701 started nothing")
+		}
+
+		time.Sleep(time.Second)
+		p.takeFilamentDone()
+
+		if got := p.colorOf(t, "0"); got != "#0000ff" {
+			t.Errorf("after M701 O255 INFO reports the colour %q, want #0000ff", got)
+		}
+
+		if !p.beginFilament(2, []byte("M702 W2")) {
+			t.Fatal("M702 started nothing")
+		}
+
+		time.Sleep(time.Second)
+		p.takeFilamentDone()
+
+		if !p.beginFilament(3, []byte(`M701 S"PETG" W2`)) {
+			t.Fatal("M701 started nothing")
+		}
+
+		time.Sleep(time.Second)
+		p.takeFilamentDone()
+
+		if got := p.colorOf(t, "0"); got != "" {
+			t.Errorf("after M701 with no O INFO reports the colour %q, want none", got)
+		}
+	})
+}

@@ -726,8 +726,8 @@ other command with a `REJECTED` that carries no reason
 the server answers the caller on `ACCEPTED` and sends nothing else until the
 G-code ends, for at most the command deadline.
 
-A filament load or unload, `M701` or `M702`, settles on `FINISHED`, `FAILED`
-or `REJECTED` instead, because it runs for minutes and `ACCEPTED` says nothing
+A filament load, unload or change, `M701`, `M702` or `M1600`, settles on
+`FINISHED`, `FAILED` or `REJECTED` instead. It runs for minutes, and `ACCEPTED` says nothing
 about whether the filament moved. The server waits for it for at most ten
 minutes, or the command deadline if that is longer. An unload heats the nozzle
 first, and a load waits for a person at the printer. Other commands wait in the
@@ -736,8 +736,8 @@ not wait that long. It is answered on `ACCEPTED` with `"ok": true`,
 `"pending": true` and the `command_id`, and reads how the load ended from
 `GET /api/v1/commands/{command_id}` once its `status` is set.
 
-The server sends a load as `M701 [S"<filament>"] [T<tool>] [P<slot>] W2` and an
-unload as `M702 [T<tool>] W2`. `T` is the head on a tool changer, from the
+The server sends a load as `M701 [S"<filament>"] [O<color>] [T<tool>] [P<slot>] W2`
+and an unload as `M702 [T<tool>] W2`. `T` is the head on a tool changer, from the
 `tool` argument. `P` is the MMU slot, from the `slot` argument, counted from 0.
 With an MMU on, the firmware loads only the slot `P` names and ignores an
 `M701` without it, so the server refuses such a load with
@@ -745,6 +745,26 @@ With an MMU on, the firmware loads only the slot `P` names and ignores an
 the tag of the spool on its holder, or ask for the type on its screen. Each
 part is left out when its argument is. The server sends both only in IDLE,
 READY, PAUSED, STOPPED and FINISHED, as Prusa Connect does.
+
+A change, `core.command.change_filament`, is this server's own command, and
+Prusa Connect has none. It is `M1600 [T<tool>] [S"<filament>"] [O<color>] U1`,
+the G-code of the printer's own Change filament menu: it unloads the filament
+in the head and loads the new one in one run. `U1` makes the printer ask for
+the type to unload when it thinks the head is empty. With the default `U0` it
+would end at once and move nothing. `M1600` has no MMU slot, so the server
+refuses a change with `core.printer/CAPABILITY_NOT_SUPPORTED` while the MMU is
+on. It sends a change only in IDLE, READY, STOPPED and FINISHED. The firmware
+says `M1600` is not meant for use during a print, and it cannot resume one as
+`M701 R` does.
+
+The `color` argument of a load or a change is `#RRGGBB`, in either case. A
+value longer than seven characters is refused with
+`core.validation/ARGUMENT_OUT_OF_RANGE`, and any other form with
+`core.validation/ARGUMENT_MALFORMED`. It leaves
+as `O` and the decimal number of `0xRRGGBB`, so `#FF8000` is `O16744448`. The
+firmware reads `O` with `Color::from_string`, and an unquoted value there holds
+only digits and `+-.,`. The printer then reports the colour as the
+`primary_color` of the loaded material.
 
 A query command is answered by its data event alone. `SEND_INFO` is answered by `INFO`, `SEND_FILE_INFO` by `FILE_INFO`, `SEND_JOB_INFO` by `JOB_INFO`, `SEND_STATE_INFO` by `STATE_CHANGED`, and `SEND_TRANSFER_INFO` by `TRANSFER_INFO`. An `ACCEPTED` answers only a G-code command. For any other command the server skips it and takes the next event that carries the `command_id` as the answer. Buddy firmware sends no `ACCEPTED` before a data event, and a printer on the Prusa Connect SDK, such as the HT90, sends one before every answer. A command answered by `ACCEPTED` alone waits until the command deadline and fails as unanswered.
 

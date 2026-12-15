@@ -321,6 +321,7 @@ The server answers `200`:
         "core.command.beep",
         "core.command.cancel_object",
         "core.command.cancel_printer_ready",
+        "core.command.change_filament",
         "core.command.create_folder",
         "core.command.delete_file",
         "core.command.delete_folder",

@@ -10,6 +10,7 @@
     CHAMBER_TARGET_PATH,
     FLOW_PATH,
     currentHeadOf,
+    materialOf,
     nozzlePath,
     nozzleTargetPath,
     numberAt,
@@ -106,12 +107,7 @@
 
   const load = $derived(resolve(VERBS.loadFilament));
   const unload = $derived(resolve(VERBS.unloadFilament));
-  const filamentReason = $derived(groupReason([load, unload]));
-  // A load verb that declares no filament argument loads whatever the printer
-  // asks for, so it gets one plain button and no type picker.
-  const typed = $derived(
-    declaresArgument(device, VERBS.loadFilament, 'filament'),
-  );
+  const change = $derived(resolve(VERBS.changeFilament));
   let filamentOpen = $state(false);
 
   /** A head or an MMU slot a load goes to, and the argument it is sent as. */
@@ -168,6 +164,40 @@
     target === undefined ? {} : { [target.argument]: target.value },
   );
 
+  // A load into a head that holds filament pushes the new filament into the
+  // old, so such a head is offered a change, which unloads first. An MMU
+  // changes through its slots' load and unload: the change has no slot.
+  const loaded = $derived.by(() => {
+    if (slotTargets.length > 0) return undefined;
+    const material = materialOf(
+      telemetry,
+      device,
+      target?.argument === 'tool' ? target.value : '0',
+    );
+
+    return material === '' ? undefined : material;
+  });
+  const changing = $derived(change.kind !== 'absent' && loaded !== undefined);
+  // The verb that puts filament in: a change, or a load.
+  const fill = $derived(changing ? change : load);
+  const fillVerb = $derived(
+    changing ? VERBS.changeFilament : VERBS.loadFilament,
+  );
+  // A verb that declares no filament argument loads whatever the printer
+  // asks for, so it gets one plain button and no type picker.
+  const typed = $derived(declaresArgument(device, fillVerb, 'filament'));
+  // A change that is held says so while the unload still works. Its hint
+  // would promise an unload and a load the greyed types cannot start.
+  const filamentReason = $derived(
+    groupReason([fill, unload]) ??
+      (changing && fill.kind === 'disabled'
+        ? refusalText(fill.reason)
+        : undefined),
+  );
+  const filamentOffered = $derived(
+    [load, unload, change].some((verb) => verb.kind !== 'absent'),
+  );
+
   /** What a load sends: the type, if any, and the target, if any. */
   const loadArguments = (
     filamentType?: string,
@@ -194,6 +224,7 @@
   const RUNNING: Readonly<Record<string, string>> = {
     [VERBS.loadFilament]: 'printerDetail.filament.loading',
     [VERBS.unloadFilament]: 'printerDetail.filament.unloading',
+    [VERBS.changeFilament]: 'printerDetail.filament.changing',
   };
   const filamentRunning = $derived(
     commands?.pending === undefined ? undefined : RUNNING[commands.pending],
@@ -470,14 +501,10 @@
     {@render heaterChip(chamber, chamberIcon, false)}
   {/if}
 
-  <div
-    class={load.kind === 'absent' && unload.kind === 'absent'
-      ? 'hidden'
-      : undefined}
-  >
+  <div class={!filamentOffered ? 'hidden' : undefined}>
     <dt class="sr-only">{t('printerDetail.chip.material')}</dt>
     <dd>
-      {#if load.kind === 'absent' && unload.kind === 'absent'}
+      {#if !filamentOffered}
         <Badge variant="outline" size="md" numeric>
           <SpoolIcon role="img" aria-label={t('printerDetail.chip.material')} />
           {@render materialText()}
@@ -509,13 +536,25 @@
           </PopoverTrigger>
           <PopoverContent class="flex flex-col gap-3">
             <PopoverHeader>
-              <PopoverTitle>{t('printerDetail.filament.heading')}</PopoverTitle>
+              <PopoverTitle
+                >{t(
+                  changing
+                    ? 'printerDetail.filament.change'
+                    : 'printerDetail.filament.heading',
+                )}</PopoverTitle
+              >
               {#if filamentRunning !== undefined}
                 <PopoverDescription>
                   {t('printerDetail.filament.atPrinter')}
                 </PopoverDescription>
               {:else if filamentReason !== undefined}
                 <PopoverDescription>{filamentReason}</PopoverDescription>
+              {:else if changing}
+                <PopoverDescription>
+                  {t('printerDetail.filament.changeHint', {
+                    material: loaded ?? '',
+                  })}
+                </PopoverDescription>
               {/if}
             </PopoverHeader>
             {#if targets.length > 1}
@@ -542,27 +581,32 @@
               </ToggleGroup>
             {/if}
             <!-- A filament type, never a material from a catalogue. -->
-            {#if load.kind !== 'absent' && !typed}
+            {#if fill.kind !== 'absent' && !typed}
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={blocked(load, busy)}
+                disabled={blocked(fill, busy)}
                 onclick={() => {
-                  sendFilament(VERBS.loadFilament, loadArguments());
+                  sendFilament(fillVerb, loadArguments());
                 }}
               >
-                {t('printerDetail.filament.load')}
+                {t(
+                  changing
+                    ? 'printerDetail.filament.change'
+                    : 'printerDetail.filament.load',
+                )}
               </Button>
-            {:else if load.kind !== 'absent'}
+            {:else if fill.kind !== 'absent'}
               <!-- A load that names no type lets the printer read the tag of
                    the spool on its holder, or ask for the type on its screen.
-                   A type named here wins over the tag. -->
+                   A type named here wins over the tag. A change that names
+                   none asks for the type on the printer's screen. -->
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={blocked(load, busy)}
+                disabled={blocked(fill, busy)}
                 onclick={() => {
-                  sendFilament(VERBS.loadFilament, loadArguments());
+                  sendFilament(fillVerb, loadArguments());
                 }}
               >
                 {t('printerDetail.filament.loadFromPrinter')}
@@ -572,12 +616,9 @@
                   <Button
                     variant="secondary"
                     size="sm"
-                    disabled={blocked(load, busy)}
+                    disabled={blocked(fill, busy)}
                     onclick={() => {
-                      sendFilament(
-                        VERBS.loadFilament,
-                        loadArguments(preset.material),
-                      );
+                      sendFilament(fillVerb, loadArguments(preset.material));
                     }}
                   >
                     {preset.material}

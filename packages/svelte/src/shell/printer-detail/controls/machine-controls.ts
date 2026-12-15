@@ -25,6 +25,7 @@ import type { CommandPort, TelemetrySource } from '../types';
 export const VERBS = {
   beep: 'core.command.beep',
   cancelPrinterReady: 'core.command.cancel_printer_ready',
+  changeFilament: 'core.command.change_filament',
   chamberFan: 'core.command.set_chamber_fan_target',
   chamberLight: 'core.command.set_chamber_led_intensity',
   chamberTemp: 'core.command.set_chamber_target_temp',
@@ -183,23 +184,23 @@ const MOTION_STATES: ReadonlySet<string> = new Set([
   'STOPPED',
 ]);
 
-/** The verbs that move filament, which run only in `FILAMENT_STATES`. */
-const FILAMENT_VERBS: ReadonlySet<string> = new Set([
-  VERBS.loadFilament,
-  VERBS.unloadFilament,
-]);
-
 /**
- * The states a filament load or unload is sent in, the ones Prusa Connect
- * allows. A busy printer would run one as soon as it is free.
+ * The states each verb that moves filament is sent in. A load and an unload
+ * take the ones Prusa Connect allows, as a busy printer would run one as
+ * soon as it is free. A change takes no paused print: the printer's change
+ * is not meant for a print and cannot resume one.
  */
-const FILAMENT_STATES: readonly string[] = [
+const IDLE_FILAMENT_STATES: readonly string[] = [
   'IDLE',
   'READY',
-  'PAUSED',
   'STOPPED',
   'FINISHED',
 ];
+const FILAMENT_STATES: Readonly<Record<string, readonly string[]>> = {
+  [VERBS.loadFilament]: [...IDLE_FILAMENT_STATES, 'PAUSED'],
+  [VERBS.unloadFilament]: [...IDLE_FILAMENT_STATES, 'PAUSED'],
+  [VERBS.changeFilament]: IDLE_FILAMENT_STATES,
+};
 
 /** The verbs a print holds while it runs. */
 const PRINT_HOLDS: Readonly<Record<string, string>> = {
@@ -232,10 +233,11 @@ export const withHolds = (
           kind: 'disabled',
           reason: { key: 'printerDetailControls.coordinates.idleRequired' },
         };
-  if (FILAMENT_VERBS.has(verb) && !FILAMENT_STATES.includes(observed))
+  const filamentStates = FILAMENT_STATES[verb];
+  if (filamentStates !== undefined && !filamentStates.includes(observed))
     return {
       kind: 'disabled',
-      reason: { key: 'command.refused.states', states: [...FILAMENT_STATES] },
+      reason: { key: 'command.refused.states', states: [...filamentStates] },
     };
   const held = PRINT_HOLDS[verb];
   return held !== undefined && observed === 'PRINTING'

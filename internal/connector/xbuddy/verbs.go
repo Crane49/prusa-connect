@@ -52,6 +52,7 @@ const (
 	VerbSetBedTemp           = connectorapi.Capability("core.command.set_bed_temperature")
 	VerbLoadFilament         = connectorapi.Capability("core.command.load_filament")
 	VerbUnloadFilament       = connectorapi.Capability("core.command.unload_filament")
+	VerbChangeFilament       = connectorapi.Capability("core.command.change_filament")
 	VerbZPowerMove           = connectorapi.Capability("core.command.z_power_move")
 	VerbSetChamberTemp       = connectorapi.Capability("core.command.set_chamber_target_temp")
 	VerbSetChamberFan        = connectorapi.Capability("core.command.set_chamber_fan_target")
@@ -345,6 +346,16 @@ var wireTable = map[connectorapi.Capability]verb{
 			"filament": text(false, maxFilamentNameLength),
 			"tool":     optional(boundedInteger(firstTool, lastTool)),
 			"slot":     optional(boundedInteger(firstSlot, lastSlot)),
+			"color":    text(false, colorLength),
+		}},
+	// This host's own verb: Prusa Connect has none. It is M1600, the printer's
+	// Change filament menu, which unloads the head and loads it in one run. It
+	// takes no slot, because M1600 has none.
+	VerbChangeFilament: {frame: frameGCode, gcode: gcodeChangeFilament, settlesOnFinish: true, stateChecked: true,
+		args: map[string]connectorapi.Value{
+			"filament": text(false, maxFilamentNameLength),
+			"tool":     optional(boundedInteger(firstTool, lastTool)),
+			"color":    text(false, colorLength),
 		}},
 	VerbMove: {frame: frameGCode, gcode: gcodeMove, args: map[string]connectorapi.Value{
 		"feedrate": in(mmPerMinute, boundedInteger(minFeedrate, maxFeedrate)),

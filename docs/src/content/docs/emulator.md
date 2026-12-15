@@ -115,10 +115,11 @@ configuration, or choose that in the first run.
 | `-idle` | telemetry cadence while idle. Default 250 ms |
 | `-printing` | telemetry cadence while printing. Default 1 s |
 | `-print-time` | how long a print takes before it finishes. Default 5 minutes. `0` prints until it is stopped |
-| `-filament-time` | how long a filament load or unload takes. Default 2 seconds. Only with `-tagged` or `-mmu` |
+| `-filament-time` | how long a filament load or unload takes. Default 2 seconds. Only with `-tagged`, `-mmu` or `-filament` |
 | `-duration` | stop after this long. `0` runs until interrupted |
 | `-tagged` | load a spool with an OpenPrintTag in tool 0 of each printer. Needs `-model COREONE`. See [filament and spools](#filament-and-spools) |
 | `-mmu` | fit an MMU3, so a load names its slot. Needs a model with an MMU variant, and not `-tagged`. See [filament and spools](#filament-and-spools) |
+| `-filament` | load this filament type, such as `PETG`, in every head. Not with `-tagged` or `-mmu`. See [filament and spools](#filament-and-spools) |
 | `-v` | log every session and every refusal |
 
 Ctrl+C stops the fleet. There are no PID files and no log files to clean up:
@@ -150,7 +151,8 @@ What the printer reports, as the firmware does:
 | where | field | when |
 |---|---|---|
 | `INFO`, each tool that holds filament | `material_package_instance` with the abbreviation and the profile temperatures, or `null` for an empty tool | always |
-| the same | the instance, package and material uuids, and `primary_color.color_rgba` as `#rrggbb` | when a tag was read on the load |
+| the same | the instance, package and material uuids | when a tag was read on the load |
+| the same | `primary_color.color_rgba` as `#rrggbb` | when the load named a colour with `O`, or a tag was read on it |
 | the same | `actual_netto_full_weight`, or `package.nominal_netto_full_weight` for a nominal weight, in whole grams | when the tag gives the full weight and length |
 | telemetry, the same tools | `consumed_weight`, the grams of the spool already used, or `null` | a number while the printer tracks a tagged spool |
 | the same | `odometer_e`, the millimetres the tool fed since the printer started | always |
@@ -160,7 +162,8 @@ the tag before the load and what the tool fed since. It keeps its value after a
 print and turns `null` on an unload.
 
 A load or unload reaches the printer as G-code, because the firmware has no
-command for it: `M701` and `M702`. The printer heats the nozzle for the first
+command for it: `M701` and `M702`. `O` on a load is the colour, the decimal
+number of `0xrrggbb`. The printer heats the nozzle for the first
 half of the load and moves the filament for the second half. It reports `BUSY`
 for the whole time and sends `FINISHED` and a fresh `INFO` at the end. On a
 paused print it reports `PRINTING` instead, as the firmware does, and `PAUSED`
@@ -170,9 +173,23 @@ MMU, `M701` loads only the slot that `P` names. Without `P` it does nothing.
 `M702` unloads the slot `T` names, or with no `T` the slot the last load
 reached, which an idle printer reports active.
 
+A change of filament is `M1600`. It unloads the head `T` names, or the first
+head, and loads it as `M701` does, with `S` and `O`. The one run takes as long
+as an unload and a load. On an empty head it does nothing unless `U1` or
+`U2` asks for the type to unload. The simulator runs no `M1600` on an MMU or a
+paused print, where the server never sends one.
+
+`-filament PETG` reports the tools in the tree shape of firmware 8 with PETG
+in every head, so Change filament has something to unload. It works on a
+single head and on each head of an XL:
+
+```bash
+go run ./tools/printersim -url http://127.0.0.1:8080 -model XL -filament PETG
+```
+
 `-mmu` reports the tools in the tree shape of firmware 8. It cannot go with
 `-tagged`, because a printer with an MMU reads no tag. `-filament-time` sets
-how long a load takes only with `-tagged` or `-mmu`. A printer in the older
+how long a load takes only with `-tagged`, `-mmu` or `-filament`. A printer in the older
 tool shape finishes a load at once.
 
 A tagged spool stays on the tool's holder after an unload, where the reader

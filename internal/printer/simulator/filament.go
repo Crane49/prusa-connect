@@ -2,6 +2,7 @@ package simulator
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,8 +21,9 @@ import (
 //   - src/connect/marlin_printer.cpp reads consumed_weight off
 //     src/feature/openprinttag/filament_usage_tracker as the full weight less
 //     what is left on the spool.
-//   - src/marlin_stubs/pause/M701_2_parse.cpp and M701_2.cpp load and unload.
-//     Connect has no load verb: a G frame carries M701 or M702.
+//   - src/marlin_stubs/pause/M701_2_parse.cpp and M701_2.cpp load and unload,
+//     and M1700_1_parse.cpp changes the filament with M1600. Connect has no
+//     load verb: a G frame carries M701, M702 or M1600.
 //   - src/state/printer_state.cpp reports BUSY while the printer heats for a
 //     load and while it moves the filament.
 
@@ -29,6 +31,9 @@ import (
 type Spool struct {
 	// Material is the abbreviation, such as PLA. Empty is nothing loaded.
 	Material string
+	// Color is the colour the load gave the filament with O, as #rrggbb. Empty
+	// is none, and a tagged spool then reports the tag's colour.
+	Color string
 	// Tag is what the printer read off the spool's OpenPrintTag when it was
 	// loaded. Nil is a filament picked from the printer's own list.
 	Tag *Tag
@@ -304,8 +309,8 @@ func treeMaterial(f *toolFilament) any {
 		putText(pack, "uuid", tag.PackageUUID)
 		putText(material, "uuid", tag.MaterialUUID)
 
-		if tag.Color != "" {
-			material["primary_color"] = map[string]any{"color_rgba": tag.Color}
+		if spool.Color == "" {
+			spool.Color = tag.Color
 		}
 
 		if tag.PrintTemp > 0 {
@@ -324,6 +329,10 @@ func treeMaterial(f *toolFilament) any {
 		default:
 			instance["actual_netto_full_weight"] = int(tag.FullWeight)
 		}
+	}
+
+	if spool.Color != "" {
+		material["primary_color"] = map[string]any{"color_rgba": spool.Color}
 	}
 
 	if known {
@@ -384,9 +393,9 @@ func (p *Printer) feed(from, to int) {
 	}
 }
 
-// startFilament begins the load or unload one G-code line asks for, and
-// reports whether it did. Nothing starts on a printer that does not speak the
-// tree shape, while a print runs, on a dialog, or for a tool the line
+// startFilament begins the load, unload or change one G-code line asks for,
+// and reports whether it did. Nothing starts on a printer that does not speak
+// the tree shape, while a print runs, on a dialog, or for a tool the line
 // does not name the way the firmware needs: an MMU loads only the slot P
 // names, and M701 with no P does nothing. The caller holds the lock.
 //
@@ -395,18 +404,26 @@ func (p *Printer) feed(from, to int) {
 // and asks whether to load it, and the simulated person says yes
 // (src/marlin_stubs/pause/M70X_preheat.cpp). With no tag, or a name the
 // firmware does not know, it asks for the type on its screen, and the
-// simulated person picks PLA.
+// simulated person picks PLA. O<number> is the colour, 0xrrggbb in decimal.
+//
+// M1600 unloads the head T names, or the first, and loads it as M701 does,
+// in one run that takes as long as the two. On an empty head it does nothing
+// unless U1 or U2 asks for the type to unload. The simulator runs no M1600 on
+// an MMU, which this host never sends one.
 func (p *Printer) startFilament(id uint32, line string) bool {
 	word, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
 	word = strings.ToUpper(word)
 
-	if (word != gcodeLoadFilament && word != gcodeUnloadFilament) || !p.cfg.ToolTree || p.dialog != nil ||
-		p.filamentOp != nil || (p.state != stateIdle && p.state != stateReady && p.state != statePaused &&
-		p.state != stateFinished && p.state != stateStopped) {
+	load, change := word == gcodeLoadFilament, word == gcodeChangeFilament
+
+	if (!load && !change && word != gcodeUnloadFilament) || !p.cfg.ToolTree || p.dialog != nil ||
+		p.filamentOp != nil || (change && (p.hasMMU() || p.state == statePaused)) ||
+		(p.state != stateIdle && p.state != stateReady && p.state != statePaused &&
+			p.state != stateFinished && p.state != stateStopped) {
 		return false
 	}
 
-	tool, ok := p.filamentTarget(word == gcodeLoadFilament, rest)
+	tool, ok := p.filamentTarget(load || change, rest)
 	if !ok {
 		return false
 	}
@@ -416,26 +433,26 @@ func (p *Printer) startFilament(id uint32, line string) bool {
 		return false
 	}
 
+	if ask, _ := numberParameter(rest, 'U'); change && f.spool.Material == "" && ask == 0 {
+		return false
+	}
+
 	op := &filamentOp{id: id, tool: tool, start: time.Now()}
 
 	material := f.spool.Material
+	duration := p.filamentDuration()
 
-	if word == gcodeLoadFilament {
-		material = filamentNamed(rest)
-		op.load = &Spool{Material: material}
+	if load || change {
+		op.load = p.spoolToLoad(f, load, rest)
+		material = op.load.Material
+	}
 
-		switch _, known := presets[material]; {
-		case material == "" && f.held != nil && p.readsTags():
-			op.load = f.held
-			material = f.held.Material
-		case !known:
-			material = "PLA"
-			op.load.Material = material
-		}
+	if change {
+		duration *= 2
 	}
 
 	op.target = float64(presets[material].nozzle)
-	op.end = op.start.Add(p.filamentDuration())
+	op.end = op.start.Add(duration)
 	p.filamentOp = op
 
 	p.busyResume = p.state
@@ -451,10 +468,31 @@ func (p *Printer) startFilament(id uint32, line string) bool {
 	return true
 }
 
-// filamentTarget is the tool an M701 or M702 names. On a head with a feeder
-// the slot is P for a load, which the firmware requires, and T or the slot in
-// the nozzle for an unload. Otherwise the head is T, or the first. The caller
-// holds the lock.
+// spoolToLoad is the spool an M701 or M1600 puts in the tool f: the type S
+// names, else the tagged spool on the holder for an M701 on a printer that
+// reads tags, else PLA, the type the simulated person picks on the screen. O
+// gives it its colour. The caller holds the lock.
+func (p *Printer) spoolToLoad(f *toolFilament, load bool, parameters string) *Spool {
+	spool := Spool{Material: filamentNamed(parameters)}
+
+	switch _, known := presets[spool.Material]; {
+	case load && spool.Material == "" && f.held != nil && p.readsTags():
+		spool = *f.held
+	case !known:
+		spool.Material = "PLA"
+	}
+
+	if rgb, colored := numberParameter(parameters, 'O'); colored {
+		spool.Color = fmt.Sprintf("#%06x", rgb)
+	}
+
+	return &spool
+}
+
+// filamentTarget is the tool an M701, M702 or M1600 names. On a head with a
+// feeder the slot is P for a load, which the firmware requires, and T or the
+// slot in the nozzle for an unload. Otherwise the head is T, or the first. The
+// caller holds the lock.
 func (p *Printer) filamentTarget(load bool, parameters string) (string, bool) {
 	slot, hasSlot := numberParameter(parameters, 'P')
 	head, hasHead := numberParameter(parameters, 'T')
