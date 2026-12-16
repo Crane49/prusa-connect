@@ -5,7 +5,7 @@
   import { Button } from '../../primitives';
   import PrinterDetailScreen from './printer-detail-screen.svelte';
   import type { PrinterAdministration } from './info/types';
-  import type { TelemetrySource } from './types';
+  import type { FilamentPickerRequest, TelemetrySource } from './types';
 
   const { Story } = defineMeta({
     title: 'Parts/Screen components/Printer Detail',
@@ -162,6 +162,31 @@
 {#snippet belowHeader()}
   <div>
     <Button variant="secondary" size="sm">Set as current</Button>
+  </div>
+{/snippet}
+
+<!-- What a module that knows spools draws in the material chip's popover. It
+     hands back a type and a colour, and the chip sends the load. -->
+{#snippet filamentPicker(request: FilamentPickerRequest)}
+  <div class="flex flex-col gap-2 p-4">
+    <Button
+      variant="secondary"
+      size="sm"
+      onclick={() => {
+        void request.onpick({ type: 'PETG', color: '#FF8000' });
+      }}
+    >
+      Prusament PETG Prusa Orange, 820 g
+    </Button>
+    <Button
+      variant="secondary"
+      size="sm"
+      onclick={() => {
+        void request.onpick({ type: 'PLA', color: '#1A1A1A' });
+      }}
+    >
+      Prusament PLA Jet Black, 410 g
+    </Button>
   </div>
 {/snippet}
 
@@ -452,6 +477,23 @@
       sending: true,
       pending: 'core.command.change_filament',
     }}
+    printerCount={1}
+    tab="status"
+    {onTabChange}
+    panels={{ status: statusPanel }}
+    printersHref="/printers"
+  />
+</Story>
+
+<!-- With a module that knows spools, the material chip's popover holds the
+     module's picker where the list of filament types is. Open the chip. -->
+<Story name="With A Filament Picker From A Module" asChild>
+  <PrinterDetailScreen
+    deviceId={loadedHead.id}
+    device={loadedHead}
+    {telemetry}
+    {commands}
+    {filamentPicker}
     printerCount={1}
     tab="status"
     {onTabChange}

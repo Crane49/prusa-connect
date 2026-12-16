@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/event"
@@ -36,8 +37,8 @@ const (
 )
 
 // Pending is a material or a spool a person picked for a tool while the
-// printer loaded filament. The follower puts it on the tool when the load
-// finishes.
+// printer loaded filament, or just before they sent it a load. The follower
+// puts it on the tool when the load finishes.
 type Pending struct {
 	// MaterialUUID or SpoolID, one of the two, as the person sent it.
 	MaterialUUID string
@@ -45,7 +46,9 @@ type Pending struct {
 	// Name is the material's name, for a page to show.
 	Name string
 	// By is the person who picked it. The assignment is written as theirs.
-	By     string
+	By string
+	// LoadID is empty for a choice made before a load, until the printer
+	// starts one.
 	LoadID string
 	State  string
 	// Reason says why the choice was discarded. It is empty for a choice the
@@ -54,7 +57,16 @@ type Pending struct {
 	// tries counts the writes that failed for no reason the rules or the
 	// stock give.
 	tries int
+	// until is when a choice made before a load stops waiting for one to
+	// start. It is zero for a choice made during a load.
+	until time.Time
 }
+
+// NextLoadWait is how long a choice made before a load waits for the printer
+// to start one. The person sends the load right after the choice, and a
+// printer that takes it turns busy within seconds. A longer wait would give
+// the choice to a load somebody starts later with another filament.
+const NextLoadWait = 2 * time.Minute
 
 // writeTries bounds the windows that retry a choice the store failed to write.
 const writeTries = 3
@@ -124,14 +136,32 @@ func (load Load) discard(tool connectorapi.ToolID, reason assign.Reason) Load {
 	return load
 }
 
+// lapsed answers the load with each choice discarded whose wait for a load
+// to start is over at the time given.
+func (load Load) lapsed(now time.Time) Load {
+	for tool, c := range load.pending {
+		if c.State == Waiting && c.LoadID == "" && !now.Before(c.until) {
+			c.State, c.Reason = Discarded, assign.NotStarted
+			load = load.With(tool, c)
+		}
+	}
+	return load
+}
+
 // ended answers what stays of a load that ended: no id, and its choices,
-// each one still waiting discarded. An assigned one stays assigned until
-// the next load, so a page still open on it does not see it vanish.
-func (load Load) ended() Load {
+// each one still waiting discarded. A choice made for the load was
+// interrupted. One that waited for a load to start is discarded with
+// unstarted, because only the caller knows whether it saw every state of the
+// printer. An assigned one stays assigned until the next load, so a page
+// still open on it does not see it vanish.
+func (load Load) ended(unstarted assign.Reason) Load {
 	out := Load{}
 	for tool, p := range load.pending {
 		if p.State == Waiting {
 			p.State, p.Reason = Discarded, assign.LoadInterrupted
+			if p.LoadID == "" {
+				p.Reason = unstarted
+			}
 		}
 		out = out.With(tool, p)
 	}
@@ -170,6 +200,44 @@ func (p Printer) Choose(id connectorapi.ToolID, c Pending) (Load, bool) {
 	}
 	c.State, c.Reason = Waiting, ""
 	return p.Load.With(id, c), true
+}
+
+// ChooseNext answers the load with c waiting on the tool until the printer
+// starts its next load, or until the time given, and Allowed. A load a person
+// sends starts only on a connected printer in standby, and the follower sees
+// its end only on a tool that reports its material. Any other printer or tool
+// answers the reason and keeps nothing.
+func (p Printer) ChooseNext(id connectorapi.ToolID, c Pending, until time.Time) (Load, assign.Reason) {
+	t := p.Tools.Tools[id]
+	switch state := assign.StateOf(p.Connected, p.State); {
+	case state == assign.Printing:
+		return p.Load, assign.WhilePrinting
+	case state != assign.Standby:
+		return p.Load, assign.WhileBusy
+	case !assign.HoldsMaterial(t) || t.Material == nil:
+		return p.Load, assign.LoadInterrupted
+	}
+	c.LoadID, c.State, c.Reason, c.until = "", Waiting, "", until
+	return p.Load.With(id, c), assign.Allowed
+}
+
+// ChooseNext keeps c for the tool until the printer's next load finishes.
+// It answers why it keeps nothing, and Allowed when it keeps c.
+func (f *Follower) ChooseNext(deviceID string, tool connectorapi.ToolID, c Pending) assign.Reason {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	d, ok := f.printers[deviceID]
+	if !ok {
+		return assign.LoadInterrupted
+	}
+	p := printerOf(d)
+	p.Load = f.loads[deviceID]
+	load, reason := p.ChooseNext(tool, c, f.now().Add(NextLoadWait))
+	if reason == assign.Allowed {
+		f.loads[deviceID] = load
+	}
+	return reason
 }
 
 // Choose keeps c for the tool until the printer's load finishes. It answers
@@ -233,15 +301,21 @@ func (f *Follower) observeLoad(id string, change event.StateChanged) {
 	switch after {
 	case assign.Busy:
 		// A new load drops what became of the last one. A choice still
-		// waiting for the last one is discarded. A tool empty already, such
-		// as one unloaded before, counts as seen empty.
+		// waiting for the last one is discarded, and one made for the next
+		// load waits for this one. A tool empty already, such as one
+		// unloaded before, counts as seen empty.
 		if before != assign.Busy {
 			next := Load{ID: rand.Text()}.sawEmpty(connectorapi.ReadTools(f.printers[id].State))
-			for tool, c := range f.loads[id].pending {
-				if c.State == Waiting {
+			for tool, c := range f.loads[id].lapsed(f.now()).pending {
+				switch {
+				case c.State != Waiting:
+					continue
+				case c.LoadID == "":
+					c.LoadID = next.ID
+				default:
 					c.State, c.Reason = Discarded, assign.LoadInterrupted
-					next = next.With(tool, c)
 				}
+				next = next.With(tool, c)
 			}
 			f.loads[id] = next
 		}
@@ -255,12 +329,28 @@ func (f *Follower) observeLoad(id string, change event.StateChanged) {
 	}
 }
 
-// endLoad ends the printer's load, and keeps what is left to show.
+// endLoad ends the printer's load, and keeps what is left to show. The
+// follower read every event of this printer, so a choice whose load never
+// started says that none started, and one whose load ran was interrupted.
 func (f *Follower) endLoad(id string) {
-	if load := f.loads[id].ended(); len(load.pending) > 0 {
+	f.endLoadAs(id, assign.NotStarted)
+}
+
+func (f *Follower) endLoadAs(id string, unstarted assign.Reason) {
+	if load := f.loads[id].lapsed(f.now()).ended(unstarted); len(load.pending) > 0 {
 		f.loads[id] = load
 	} else {
 		delete(f.loads, id)
+	}
+}
+
+// endLoads ends every load. The stream was not read for a time, and a load
+// may have started or ended in it unseen, so no choice of it can be judged.
+// Each one still waiting is kept as discarded, so its page says the load was
+// interrupted and the choice does not vanish from it.
+func (f *Follower) endLoads() {
+	for id := range f.loads {
+		f.endLoadAs(id, assign.LoadInterrupted)
 	}
 }
 
@@ -336,7 +426,8 @@ func (f *Follower) settle(ctx context.Context) error {
 	return nil
 }
 
-// due answers the choices that wait on a finished load.
+// due answers the choices that wait on a finished load. A choice made for
+// the next load stays beside a finished one, and is not due.
 func (f *Follower) due() []due {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -348,7 +439,7 @@ func (f *Follower) due() []due {
 			continue
 		}
 		for _, tool := range slices.Sorted(maps.Keys(load.pending)) {
-			if c := load.pending[tool]; c.State == Waiting {
+			if c := load.pending[tool]; c.State == Waiting && c.LoadID == load.ID {
 				todo = append(todo, due{device, tool, c})
 			}
 		}

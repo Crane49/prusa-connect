@@ -24,6 +24,13 @@ export const selectableLoad = (
     ? tool.load_id
     : undefined;
 
+/** The states a printer starts a load in. */
+const STANDBY = new Set(['IDLE', 'READY', 'FINISHED', 'STOPPED']);
+
+/** Whether the module keeps a choice for the next load on this tool. */
+export const takesNextLoad = (printer: PrinterTools, tool: Tool): boolean =>
+  printer.connected && STANDBY.has(printer.state) && tool.reported !== null;
+
 export const changingFilament = (state: string): boolean => CHANGING.has(state);
 
 /** The text for a reason, and undefined when the change is allowed. */
@@ -49,6 +56,8 @@ export const reasonText = (
       return t('materials.load.interrupted');
     case 'not-loaded':
       return t('materials.load.notLoaded');
+    case 'not-started':
+      return t('materials.load.notStarted');
     case 'spool-on-another-tool':
       return t('materials.load.spoolOnAnotherTool');
     case 'spool-archived':

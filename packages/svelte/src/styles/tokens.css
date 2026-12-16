@@ -1058,6 +1058,12 @@ body {
   );
   /* The material picker's results list scrolls inside this height. */
   --spacing-picker-list: 420px;
+  /* How wide the popover of a filament picker is: with a form in it, with
+     the list of materials, and each of the two with its details open. */
+  --spacing-picker-popover: 340px;
+  --spacing-picker-popover-list: 420px;
+  --spacing-picker-popover-open: 680px;
+  --spacing-picker-popover-list-open: 740px;
   --container-color-wheel: 240px;
   --grid-template-columns-label-field: auto minmax(0, 1fr);
   --grid-template-columns-content-action: minmax(0, 1fr) auto;

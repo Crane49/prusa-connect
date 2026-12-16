@@ -1,4 +1,6 @@
 // What a person sent to one printer and what it answered.
+import type { ErrorCode } from '@prusa/connect';
+
 import { type DataFault, faultOf, NETWORK_FAULT, UNKNOWN_FAULT } from './fault';
 import {
   type CommandLogClient,
@@ -69,6 +71,12 @@ export interface CommandEntry {
 export interface SendOutcome {
   readonly kind: 'accepted' | 'refused' | 'unsent';
   readonly fault?: DataFault | undefined;
+  /**
+   * Set on a refusal nobody saw the end of: no answer arrived, or the server
+   * opened the command and the record it keeps could not be read to the end.
+   * The printer may have run the command, and may still run it.
+   */
+  readonly unknown?: boolean | undefined;
 }
 
 /** These options change how one verb is sent. */
@@ -108,6 +116,12 @@ const HOLD_MS = 10_000;
 /** What the core answers for a command record it has not written yet. */
 const NOT_FOUND = 404;
 
+/** What the core answers for a command record when no history serves one. */
+const NO_HISTORY = 'core.resource/HISTORY_NOT_CONFIGURED' satisfies ErrorCode;
+
+/** The printer got the command and gave no answer, so it may have run it. */
+const UNANSWERED = 'core.printer/COMMAND_UNANSWERED' satisfies ErrorCode;
+
 const textOf = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
 
@@ -139,6 +153,10 @@ const recorded = (record: CommandRecord): Outcome => ({
   unknown: record.outcome_unknown === true || record.status === undefined,
   elapsedMs: record.status === undefined ? undefined : record.elapsed_ms,
 });
+
+/** The mark an outcome carries when its entry says nobody saw the end. */
+const unseen = (entry: Outcome): { unknown?: true } =>
+  entry.unknown === true ? { unknown: true } : {};
 
 /**
  * A shared store, so a class (svelte-5.md). The client comes in through the
@@ -291,9 +309,14 @@ export class DeviceCommands {
               running ? LONG_POLL_MS : POLL_MS,
               running ? LONG_POLL_FOR_MS : POLL_FOR_MS,
             );
-      const entry =
-        record === undefined
-          ? answered(result, performance.now() - started)
+      const entry: Outcome =
+        record === undefined || record === NO_HISTORY
+          ? {
+              ...answered(result, performance.now() - started),
+              // Another request runs the command, and nothing read says how
+              // it ended.
+              ...(result.duplicate === true ? { unknown: true } : {}),
+            }
           : recorded(record);
       this.#append({ kind: 'command', sent: verb, quiet, ...entry });
       if (entry.ok) this.#hold();
@@ -302,6 +325,7 @@ export class DeviceCommands {
         ? { kind: 'accepted' }
         : {
             kind: 'refused',
+            ...unseen(entry),
             fault: {
               code: entry.code ?? UNKNOWN_FAULT,
               traceId: undefined,
@@ -313,29 +337,30 @@ export class DeviceCommands {
     } catch (thrown) {
       const fault = faultOf(thrown);
       this.#error = fault;
-      const opened = fault.params.command_id;
+      const opened = textOf(fault.params.command_id);
       const record =
-        typeof opened === 'string' && opened !== ''
-          ? await this.#settle(opened)
-          : undefined;
-      this.#append({
-        kind: 'command',
-        sent: verb,
-        quiet,
-        ...(record === undefined
+        opened === undefined ? undefined : await this.#settle(opened);
+      const entry: Outcome =
+        record === undefined || record === NO_HISTORY
           ? {
               ok: false,
               answer: undefined,
               code: fault.code,
               reason: fault.message,
               ignored: [],
-              // No answer arrived, so the request may have reached the printer.
-              unknown: fault.code === NETWORK_FAULT,
+              // The printer may have run a command nobody answered, and one
+              // whose record a history holds and nobody could read. With no
+              // history the fault decides, and of the faults that name a
+              // command only UNANSWERED leaves the printer free to run it.
+              unknown:
+                (opened !== undefined && record !== NO_HISTORY) ||
+                fault.code === NETWORK_FAULT ||
+                fault.code === UNANSWERED,
             }
-          : recorded(record)),
-      });
+          : recorded(record);
+      this.#append({ kind: 'command', sent: verb, quiet, ...entry });
 
-      return { kind: 'refused', fault };
+      return { kind: 'refused', ...unseen(entry), fault };
     } finally {
       this.#sending = false;
       if (this.#held === undefined) this.#pending = undefined;
@@ -367,15 +392,15 @@ export class DeviceCommands {
   /**
    * Reads one command every `every` milliseconds until its record says how it
    * ended, or until `forMs` runs out. A record the core has not written yet
-   * answers not found and is read again. Any other refusal, such as a server
-   * that keeps no command record, ends the reading. Answers the last record
-   * read.
+   * answers not found and is read again. Any other refusal ends the reading.
+   * Answers the last record read, or `NO_HISTORY` when none was read and no
+   * history serves one.
    */
   async #settle(
     commandId: string,
     every = POLL_MS,
     forMs = POLL_FOR_MS,
-  ): Promise<CommandRecord | undefined> {
+  ): Promise<CommandRecord | typeof NO_HISTORY | undefined> {
     this.#watching?.abort();
     const watching = new AbortController();
     this.#watching = watching;
@@ -389,7 +414,10 @@ export class DeviceCommands {
           return last;
         }
       } catch (thrown) {
-        if (signal.aborted || faultOf(thrown).status !== NOT_FOUND) return last;
+        const fault = faultOf(thrown);
+        if (signal.aborted) return last;
+        if (fault.code === NO_HISTORY) return last ?? NO_HISTORY;
+        if (fault.status !== NOT_FOUND) return last;
       }
       if (waited >= forMs || !(await this.#wait(signal, every))) return last;
     }

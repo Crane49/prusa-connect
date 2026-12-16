@@ -12,6 +12,8 @@
 
   The picker assigns by itself: the host draws it where it likes (a popover, a
   dialog), shuts it on `onclose` and reads the tools again on `onassigned`.
+  With `onload` it chooses for a load the host is about to send: Confirm keeps
+  the choice for the printer's next load and hands the host what to load.
   `ontitle` and `onbusy` are for a host with a header that follows the picker
   while one of its forms is open or a write is in flight.
 -->
@@ -51,9 +53,11 @@
     Spool,
     Tool,
   } from '../api';
+  import { type LoadOutcome, type LoadPick, loadPick } from './load-pick';
   import PendingLoad from './pending-load.svelte';
   import { heldCatalogue } from '../catalogue.svelte';
   import { WHEEL, WHEEL_OUTER } from '../colour-palette';
+  import { faultText } from '../faults';
   import { heldHost } from '../host';
   import { heldList, MaterialList } from '../list.svelte';
   import MaterialDetails from '../material-page/material-details.svelte';
@@ -70,6 +74,8 @@
     duringLoad,
     onclose,
     onassigned,
+    onload,
+    loadAction = 'load',
     ontitle,
     onbusy,
   }: {
@@ -81,10 +87,17 @@
     onclose: () => void;
     /** The tool took the choice; the host reads its tools again. */
     onassigned: () => void;
+    /**
+     * The module kept the choice for the printer's next load; the host sends
+     * that load with what this hands it, and answers what became of it.
+     */
+    onload?: (pick: LoadPick) => Promise<LoadOutcome>;
+    /** What the host sends with `onload`, which words the button. */
+    loadAction?: 'load' | 'change';
     /** The title of the form the picker swapped itself for, undefined when it is back. */
     ontitle?: (title?: string) => void;
     /** A write is in flight, so the host should not be shut under it. */
-    onbusy?: (busy: boolean) => void;
+    onbusy?: ((busy: boolean) => void) | undefined;
   } = $props();
 
   /** Catalogue rows shown before the person types, filters or asks for more. */
@@ -120,7 +133,10 @@
    */
   let pending = $state.raw<{ label: string } | undefined>(
     untrack(() =>
-      tool.pending !== undefined && tool.pending.state !== 'assigned'
+      // A choice for a load to come replaces the one kept before it.
+      onload === undefined &&
+      tool.pending !== undefined &&
+      tool.pending.state !== 'assigned'
         ? { label: tool.pending.material_name }
         : undefined,
     ),
@@ -137,7 +153,7 @@
   let colour = $state<string>();
   let expanded = $state(false);
   /** The tool goes back to what the printer reports. Chosen when it holds nothing. */
-  let reading = $state(!hasMaterial);
+  let reading = $state(untrack(() => onload === undefined) && !hasMaterial);
   let picked = $state.raw<Row>();
   let spoolId = $state('');
   let spools = $state.raw<readonly Spool[]>();
@@ -225,7 +241,8 @@
       ?.focus();
     void list.readFacets();
     const current = tool.assignment?.material_uuid;
-    if (!current || selectForLoad) return;
+    // A load brings a spool the tool does not hold yet.
+    if (!current || selectForLoad || onload) return;
     const { signal } = spoolRead;
     void service.material(current, signal).then(
       (detail) => {
@@ -398,6 +415,7 @@
         brand_name: fields.brand_name ?? '',
         class: fields.class,
         type: fields.type ?? '',
+        ...(fields.abbreviation ? { abbreviation: fields.abbreviation } : {}),
         color_rgba: fields.color_rgba ?? '',
         is_custom: true,
         is_favourite: false,
@@ -422,6 +440,80 @@
           (spools.length === 0 || spoolId !== ''),
   );
 
+  /**
+   * What a load takes of a material, or of one spool of it. A spool made from
+   * a tag keeps the tag's colour, which may differ from its material's, and
+   * the printer is told the colour of what is loaded. A spool has no
+   * abbreviation of its own.
+   */
+  const pickOf = (material: Row, spool?: number): LoadPick =>
+    loadPick({
+      abbreviation: material.abbreviation,
+      ...(spools?.find((item) => item.id === spool) ?? material),
+    });
+  // The spool the choice names, and none when it names the material alone.
+  const pickedSpool = $derived(
+    spoolId === '' || spoolId === 'material' ? undefined : Number(spoolId),
+  );
+  // The load on screen would name no type, so the printer gets none.
+  const asksForType = $derived(
+    onload !== undefined &&
+      picked !== undefined &&
+      pickOf(picked, pickedSpool).type === '',
+  );
+
+  /**
+   * Keeps the choice for the printer's next load, then has the host send
+   * that load. The host may show another printer or another head by the time
+   * the choice is kept, so everything the load needs is taken before the
+   * wait, and a picker that is gone sends nothing.
+   */
+  const loadNext = async (
+    send: (pick: LoadPick) => Promise<LoadOutcome>,
+    material: Row,
+    choice: AssignRequest,
+  ): Promise<void> => {
+    const device = deviceId;
+    const toolId = tool.id;
+    const pick = pickOf(material, choice.spool_id);
+    onbusy?.(true);
+    try {
+      await service.assign(device, toolId, { ...choice, next_load: true });
+    } finally {
+      if (!disposed) onbusy?.(false);
+    }
+    const outcome: LoadOutcome = disposed
+      ? { kind: 'unsent' }
+      : await send(pick);
+    // Nobody saw how the load ended, so the printer may still run it, and it
+    // may not have turned busy yet. The choice stays for that load. The app
+    // says that the outcome is unknown, so nothing is said here. A choice
+    // whose load never starts is discarded when its two minutes are over.
+    if (outcome.kind === 'accepted' || outcome.unknown === true) return;
+
+    // The menu shut before it sent the load, so this picker is off the
+    // screen by now, and what it has to say goes in a message.
+    try {
+      // No load of this page is coming for the choice, and whatever the
+      // printer does next would take it: a load somebody starts at the
+      // printer, or the one that made the printer refuse this one. A choice
+      // the rules have settled stays, and the tool's tile says what became
+      // of it.
+      const kept = (await service.tools(device)).tools.find(
+        (item) => item.id === toolId,
+      )?.pending;
+      if (kept?.state !== 'waiting') return;
+      await service.dismiss(device, toolId);
+      toast.error(t('materials.load.notStarted'), {
+        description: material.name,
+      });
+    } catch (thrown) {
+      toast.error(t('materials.load.notCancelled'), {
+        description: faultText(thrown, t).title,
+      });
+    }
+  };
+
   const confirm = async (): Promise<void> => {
     if (!ready || assigning || !inventory.mayWrite) return;
     assigning = true;
@@ -431,9 +523,13 @@
         await service.unassign(deviceId, tool.id);
       } else {
         const choice: AssignRequest =
-          spoolId === '' || spoolId === 'material'
+          pickedSpool === undefined
             ? { material_uuid: picked.uuid }
-            : { spool_id: Number(spoolId) };
+            : { spool_id: pickedSpool };
+        if (onload) {
+          await loadNext(onload, picked, choice);
+          return;
+        }
         if (selectForLoad) choice.after_load = selectForLoad;
         const answer = await service.assign(deviceId, tool.id, choice);
         if ('state' in answer) {
@@ -750,17 +846,19 @@
               <FaultNote fault={fault ?? list.fault} />
             {/if}
 
-            {@render choice(
-              reading,
-              reported?.color_rgba,
-              t('printerDetailInfo.filament.useReported'),
-              reported?.abbreviation ?? t('materials.picker.nothingReported'),
-              () => void select(undefined),
-            )}
+            {#if !onload}
+              {@render choice(
+                reading,
+                reported?.color_rgba,
+                t('printerDetailInfo.filament.useReported'),
+                reported?.abbreviation ?? t('materials.picker.nothingReported'),
+                () => void select(undefined),
+              )}
+            {/if}
 
             {#if favourites.length > 0}
               <h3
-                class="mt-1 border-t border-border px-2 pt-2 pb-0.5 text-xs font-semibold text-muted-foreground"
+                class="mt-1 border-t border-border px-2 pt-2 pb-0.5 text-xs font-semibold text-muted-foreground first:mt-0 first:border-t-0 first:pt-0"
               >
                 {t('materials.picker.favourites')}
               </h3>
@@ -777,7 +875,7 @@
             {/if}
             {#if visibleOthers.length > 0}
               <h3
-                class="mt-1 border-t border-border px-2 pt-2 pb-0.5 text-xs font-semibold text-muted-foreground"
+                class="mt-1 border-t border-border px-2 pt-2 pb-0.5 text-xs font-semibold text-muted-foreground first:mt-0 first:border-t-0 first:pt-0"
               >
                 {t('materials.picker.catalogue')}
               </h3>
@@ -832,6 +930,11 @@
               <p class="min-w-0 font-medium break-words">{picked.name}</p>
               {@render materialDetailsToggle()}
             </div>
+            {#if asksForType}
+              <p id={`${uid}-type-at-printer`} class="text-muted-foreground">
+                {t('materials.load.typeAtPrinter')}
+              </p>
+            {/if}
             <div class="picked-spool grid items-center gap-2">
               {#if spools === undefined && fault === undefined}
                 <p class="text-muted-foreground">
@@ -901,11 +1004,22 @@
             <Button
               size="sm"
               disabled={!ready || assigning}
+              aria-describedby={asksForType
+                ? `${uid}-type-at-printer`
+                : undefined}
               onclick={() => void confirm()}
             >
-              {selectForLoad
-                ? t('materials.load.select')
-                : t('printerDetailInfo.filament.confirm')}
+              {#if onload}
+                {t(
+                  loadAction === 'change'
+                    ? 'materials.load.change'
+                    : 'materials.load.send',
+                )}
+              {:else if selectForLoad}
+                {t('materials.load.select')}
+              {:else}
+                {t('printerDetailInfo.filament.confirm')}
+              {/if}
             </Button>
           </div>
         </div>

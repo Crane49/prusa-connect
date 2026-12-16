@@ -399,6 +399,29 @@ func TestTheListKeepsASpoolWhoseMaterialLeftTheCatalogue(t *testing.T) {
 	}
 }
 
+// A load takes a filament name of seven characters, and a material's
+// abbreviation is the name that fits where its type does not. The picker
+// reads it off the row.
+func TestTheListNamesAMaterialsAbbreviation(t *testing.T) {
+	for _, engine := range dbtest.Engines(t) {
+		t.Run(string(engine.Name), func(t *testing.T) {
+			s := listStore(t, engine)
+			own := customAt(t, s, "alice",
+				MaterialFields{Name: "Own", Class: "FFF", Type: "PLA-Silk", Abbreviation: "SILK"}, t0)
+
+			got := map[string]string{}
+			for _, r := range list(t, s, "alice", ListQuery{}).Rows {
+				got[r.UUID] = r.Abbreviation
+			}
+
+			want := map[string]string{own.UUID: "SILK", "m-1": "", "m-2": "PET-G", "m-3": "", "m-4": ""}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 func TestTheListFilters(t *testing.T) {
 	for _, engine := range dbtest.Engines(t) {
 		t.Run(string(engine.Name), func(t *testing.T) {

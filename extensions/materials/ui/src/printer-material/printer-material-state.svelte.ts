@@ -58,10 +58,14 @@ function printerMaterials(
       printer = answer;
       fault = undefined;
       // The module writes a choice made during a load right after the load
-      // finishes, so a read that saw it still waiting is repeated.
+      // finishes, so a read that saw it still waiting is repeated. A choice
+      // for a load that has not started names no load, and waits for one.
       if (
         answer.load_finished &&
-        answer.tools.some((tool) => tool.pending?.state === 'waiting')
+        answer.tools.some(
+          (tool) =>
+            tool.pending?.state === 'waiting' && tool.pending.load_id !== '',
+        )
       ) {
         soon(PENDING_MS);
       }

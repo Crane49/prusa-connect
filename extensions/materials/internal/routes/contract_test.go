@@ -242,6 +242,12 @@ func TestEveryRouteAnswersWhatOpenAPISays(t *testing.T) {
 	h.sendHeld(t, doc, "/printers/{device}/tools/{tool}/pending", http.MethodDelete, "/printers/d4/tools/0/pending", "",
 		http.StatusNoContent)
 
+	// A spool picked before the load a person sends waits for that load.
+	h.fleet["d5"] = printer("d5", "IDLE", new(""))
+	h.sendHeld(t, doc, "/printers/{device}/tools/{tool}", http.MethodPut, "/printers/d5/tools/0",
+		`{"spool_id":2,"next_load":true}`, http.StatusAccepted)
+	h.sendHeld(t, doc, "/printers/{device}/tools", http.MethodGet, "/printers/d5/tools", "", http.StatusOK)
+
 	// A spool the printer read off a tag that names only itself and its
 	// material, merged with one added by hand.
 	tag := printer("d3", "IDLE", new("PLA"))

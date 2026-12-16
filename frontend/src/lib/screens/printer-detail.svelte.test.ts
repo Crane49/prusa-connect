@@ -22,6 +22,8 @@ import {
 // Not exported from the package: reaches for the same fixture the registry's
 // own tests use, rather than keep a second copy in sync.
 import PlainSection from '../../../../packages/svelte/src/test/plain-section.svelte';
+import FilamentPickerBroken from '../../test/filament-picker-broken.svelte';
+import FilamentPickerStandIn from '../../test/filament-picker-stand-in.svelte';
 import WithSlots from '../../test/with-slots.svelte';
 import type * as Isolation from '../isolation';
 import PrinterDetail from './printer-detail.svelte';
@@ -2189,5 +2191,125 @@ describe('a firmware image dropped to be flashed', () => {
     await expect
       .element(page.getByRole('radio', { name: /Flash/u }))
       .not.toBeInTheDocument();
+  });
+});
+
+// The Filament menu's picker comes from Materials, by the name its manifest
+// exports. The page hands it the printer and sends what it hands back.
+describe('the filament picker of Materials', () => {
+  const MATERIALS = 'com.github.aux.prusa3d.materials';
+  const loading = (commands: string[]): Routes => ({
+    'GET /api/v1/devices': json(200, {
+      items: [
+        {
+          ...printer('a'),
+          capabilities: [
+            'core.command.load_filament',
+            'core.command.load_filament#filament',
+            'core.command.load_filament#color',
+          ],
+        },
+      ],
+      total: 1,
+    }),
+    'POST /api/v1/devices/a/commands': (call) => {
+      commands.push(call.body ?? '');
+
+      return json(200, { ok: true, command_id: 'c' });
+    },
+  });
+  /** What each command asked for, without the key that makes it one request. */
+  const sent = (commands: string[]) =>
+    commands.map((body) => {
+      const { verb, args } = JSON.parse(body) as {
+        verb: string;
+        args: unknown;
+      };
+
+      return { verb, args };
+    });
+  const open = async (registry: SlotRegistry, routes: Routes) => {
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    await render(WithSlots, {
+      props: {
+        registry,
+        screen: PrinterDetail,
+        ctx: appContext(routes, { params: { id: 'a', tab: 'status' } }),
+      },
+    });
+    await page.getByRole('button', { name: 'Material Load / unload' }).click();
+  };
+
+  it('loads the type and the colour the picker hands back', async () => {
+    const commands: string[] = [];
+    const registry = new SlotRegistry();
+    registry.declareExports(MATERIALS, ['filament-picker']);
+    registry.registerComponent(
+      MATERIALS,
+      'filament-picker',
+      FilamentPickerStandIn,
+    );
+    await open(registry, loading(commands));
+
+    const spool = page.getByRole('button', { name: 'Orange spool' });
+    await expect.element(spool).toBeVisible();
+    expect(spool.element().getAttribute('data-device')).toBe('a');
+    expect(spool.element().closest('[data-module]')).toHaveAttribute(
+      'data-module',
+      MATERIALS,
+    );
+    await expect
+      .element(page.getByRole('button', { name: 'PETG', exact: true }))
+      .not.toBeInTheDocument();
+    await spool.click();
+
+    await vi.waitFor(() => {
+      expect(sent(commands)).toEqual([
+        {
+          verb: 'core.command.load_filament',
+          args: { filament: 'PETG', color: '#FF8000' },
+        },
+      ]);
+    });
+  });
+
+  // A picker that fails must not cost the person the load: the menu draws
+  // the list of types it would hand the picker.
+  it('keeps the list of filament types when the picker throws', async () => {
+    const commands: string[] = [];
+    const registry = new SlotRegistry();
+    registry.declareExports(MATERIALS, ['filament-picker']);
+    registry.registerComponent(
+      MATERIALS,
+      'filament-picker',
+      FilamentPickerBroken,
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await open(registry, loading(commands));
+
+    await page.getByRole('button', { name: 'PETG', exact: true }).click();
+
+    await vi.waitFor(() => {
+      expect(sent(commands)).toEqual([
+        { verb: 'core.command.load_filament', args: { filament: 'PETG' } },
+      ]);
+    });
+  });
+
+  // A Materials from before the picker exports no such name, and a printer
+  // page with no Materials has no registry entry at all.
+  it('keeps the list of filament types for a Materials with no picker', async () => {
+    const commands: string[] = [];
+    const registry = new SlotRegistry();
+    registry.declareExports(MATERIALS, ['printer-positions']);
+    await open(registry, loading(commands));
+
+    await page.getByRole('button', { name: 'PETG', exact: true }).click();
+
+    await vi.waitFor(() => {
+      expect(sent(commands)).toEqual([
+        { verb: 'core.command.load_filament', args: { filament: 'PETG' } },
+      ]);
+    });
   });
 });

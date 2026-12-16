@@ -162,6 +162,7 @@ func (p *Printer) serve(ctx context.Context, conn *websocket.Conn, f frame) erro
 		return p.serveJSON(ctx, conn, f)
 	case frameGCode, frameForced:
 		p.waitResponseDelay(ctx)
+		p.logGCode(ctx, f.payload)
 
 		return p.serveGCode(conn, f)
 	case frameTransfer:
@@ -582,6 +583,19 @@ func wait(ctx context.Context, delay time.Duration) {
 	case <-ctx.Done():
 	case <-timer.C:
 	}
+}
+
+// logGCode writes the line a G-code frame carried, at the debug level. A
+// person who tests a command wants to see the line the server made of it,
+// and the printer answers the same whatever its words were.
+func (p *Printer) logGCode(ctx context.Context, line []byte) {
+	if p.log == nil {
+		return
+	}
+
+	p.log.DebugContext(ctx, "simulated printer received G-code",
+		slog.String("fingerprint", p.cfg.Fingerprint),
+		slog.String("gcode", string(line)))
 }
 
 func (p *Printer) logRefusal(ctx context.Context, command, reason string) {

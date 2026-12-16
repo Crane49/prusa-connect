@@ -236,6 +236,9 @@ type Printer struct {
 	filament     map[string]*toolFilament
 	filamentOp   *filamentOp
 	filamentDone []uint32
+	// filamentEmptied is set when a change emptied its head, and the INFO
+	// that says so is still owed.
+	filamentEmptied bool
 	// loadedSlot is the MMU slot whose filament is in the nozzle: the slot
 	// the last load reached. An idle printer reports it active, and an
 	// unload with no T empties it.

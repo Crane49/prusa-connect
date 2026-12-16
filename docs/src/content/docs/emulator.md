@@ -120,7 +120,7 @@ configuration, or choose that in the first run.
 | `-tagged` | load a spool with an OpenPrintTag in tool 0 of each printer. Needs `-model COREONE`. See [filament and spools](#filament-and-spools) |
 | `-mmu` | fit an MMU3, so a load names its slot. Needs a model with an MMU variant, and not `-tagged`. See [filament and spools](#filament-and-spools) |
 | `-filament` | load this filament type, such as `PETG`, in every head. Not with `-tagged` or `-mmu`. See [filament and spools](#filament-and-spools) |
-| `-v` | log every session and every refusal |
+| `-v` | log every session, every refusal and every G-code line received |
 
 Ctrl+C stops the fleet. There are no PID files and no log files to clean up:
 one process runs the whole fleet.
@@ -175,7 +175,8 @@ reached, which an idle printer reports active.
 
 A change of filament is `M1600`. It unloads the head `T` names, or the first
 head, and loads it as `M701` does, with `S` and `O`. The one run takes as long
-as an unload and a load. On an empty head it does nothing unless `U1` or
+as an unload and a load, and the head reports no filament between the two, as
+the firmware does. On an empty head it does nothing unless `U1` or
 `U2` asks for the type to unload. The simulator runs no `M1600` on an MMU or a
 paused print, where the server never sends one.
 
@@ -186,6 +187,11 @@ single head and on each head of an XL:
 ```bash
 go run ./tools/printersim -url http://127.0.0.1:8080 -model XL -filament PETG
 ```
+
+With the Materials extension installed, the filament menu of the printer's
+page lists the spools in stock in place of the filament types. Pick one, and
+the `M701` or the `M1600` carries the colour of the spool's material as `O`.
+Start the simulator with `-v` to read the line in its log.
 
 `-mmu` reports the tools in the tree shape of firmware 8. It cannot go with
 `-tagged`, because a printer with an MMU reads no tag. `-filament-time` sets

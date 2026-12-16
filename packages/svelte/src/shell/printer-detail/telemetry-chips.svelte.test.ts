@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-svelte';
 import { formatting } from '../../i18n';
 import { expectNoViolations } from '../../test/axe';
 import { fakeDevice } from '../../test/fakes';
+import FilamentPickerProbe from '../../test/filament-picker-probe.svelte';
 import { openSurface } from '../../test/open-surface';
 import TelemetryChips from './telemetry-chips.svelte';
 import type { TelemetrySource } from './types';
@@ -817,6 +818,467 @@ describe('TelemetryChips', () => {
         .element(surface.getByText(/This works when the printer is/))
         .toBeVisible();
       expect(surface.getByText(/unloads it before/).elements()).toHaveLength(0);
+    });
+  });
+
+  // An extension that knows spools draws its own picker in the popover. The
+  // chip learns a type and a colour from it and nothing about the spool.
+  describe('with a filament picker', () => {
+    const MATERIAL = '/material_package_instance/package/material/abbreviation';
+    const orange = { type: 'PETG', color: '#FF8000' };
+    /** An empty head on a printer whose load and change take a colour. */
+    const colored = {
+      ...filament,
+      capabilities: [
+        ...filament.capabilities,
+        'core.command.load_filament#color',
+        'core.command.change_filament',
+        'core.command.change_filament#filament',
+        'core.command.change_filament#color',
+      ],
+      state: { ...filament.state, [`/tools/0${MATERIAL}`]: '' },
+    };
+    const openFilament = async () => {
+      await page
+        .getByRole('button', { name: 'Material Load / unload' })
+        .click();
+
+      return openSurface();
+    };
+
+    it('loads the type and the colour picked into an empty head', async () => {
+      const onCommand = vi.fn();
+      await render(FilamentPickerProbe, {
+        props: {
+          telemetry: silent,
+          device: colored,
+          commands: { onCommand },
+          pick: orange,
+        },
+      });
+
+      const surface = await openFilament();
+      await expect
+        .element(surface.getByRole('button', { name: 'PETG' }))
+        .not.toBeInTheDocument();
+      const row = surface.getByRole('button', { name: 'Orange spool' });
+      expect(row.element().getAttribute('data-tool')).toBe('0');
+      expect(row.element().getAttribute('data-action')).toBe('load');
+      await row.click();
+
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith(
+        'core.command.load_filament',
+        { filament: 'PETG', color: '#FF8000' },
+      );
+      await expect.element(row).not.toBeInTheDocument();
+    });
+
+    it('changes a loaded head to the type and the colour picked', async () => {
+      const onCommand = vi.fn();
+      await render(FilamentPickerProbe, {
+        props: {
+          telemetry: silent,
+          device: {
+            ...colored,
+            state: { ...colored.state, [`/tools/0${MATERIAL}`]: 'PLA' },
+          },
+          commands: { onCommand },
+          pick: orange,
+        },
+      });
+
+      const row = (await openFilament()).getByRole('button', {
+        name: 'Orange spool',
+      });
+      // The picker words its button after what the pick starts.
+      expect(row.element().getAttribute('data-action')).toBe('change');
+      await row.click();
+
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith(
+        'core.command.change_filament',
+        { filament: 'PETG', color: '#FF8000' },
+      );
+    });
+
+    // The printer refuses a load whose colour it cannot read, so a colour
+    // goes out only as #RRGGBB and only where the verb takes one.
+    it.each([
+      ['a spool with no colour', colored, { type: 'PETG' }],
+      ['a colour in another form', colored, { type: 'PETG', color: 'orange' }],
+      ['a colour with opacity', colored, { type: 'PETG', color: '#FF800080' }],
+      ['a verb that takes no colour', filament, orange],
+    ])('sends no colour for %s', async (_name, printer, pick) => {
+      const onCommand = vi.fn();
+      await render(FilamentPickerProbe, {
+        props: {
+          telemetry: silent,
+          device: {
+            ...printer,
+            state: { ...printer.state, [`/tools/0${MATERIAL}`]: '' },
+          },
+          commands: { onCommand },
+          pick,
+        },
+      });
+
+      await (
+        await openFilament()
+      )
+        .getByRole('button', { name: 'Orange spool' })
+        .click();
+
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith(
+        'core.command.load_filament',
+        { filament: 'PETG' },
+      );
+    });
+
+    // A spool of a material with no type loads as the printer's own pick.
+    it('names no type for a pick that has none', async () => {
+      const onCommand = vi.fn();
+      await render(FilamentPickerProbe, {
+        props: {
+          telemetry: silent,
+          device: colored,
+          commands: { onCommand },
+          pick: { type: '', color: '#FF8000' },
+        },
+      });
+
+      await (
+        await openFilament()
+      )
+        .getByRole('button', { name: 'Orange spool' })
+        .click();
+
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith(
+        'core.command.load_filament',
+        { color: '#FF8000' },
+      );
+    });
+
+    it('names the MMU slot to the picker and loads the colour into it', async () => {
+      const onCommand = vi.fn();
+      await render(FilamentPickerProbe, {
+        props: {
+          telemetry: silent,
+          device: {
+            ...colored,
+            capabilities: [
+              ...colored.capabilities,
+              'core.command.load_filament#slot',
+            ],
+            tools: {
+              tool_count: 1,
+              tools: {
+                '0': { active: true, feeder: { slot_count: 3 } },
+                '0.0': { active: true },
+                '0.1': { active: false },
+                '0.2': { active: false },
+              },
+            },
+          },
+          commands: { onCommand },
+          pick: orange,
+        },
+      });
+
+      const surface = await openFilament();
+      await surface.getByRole('radio', { name: 'Slot 3' }).click();
+      const row = surface.getByRole('button', { name: 'Orange spool' });
+      expect(row.element().getAttribute('data-tool')).toBe('0.2');
+      await row.click();
+
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith(
+        'core.command.load_filament',
+        { filament: 'PETG', color: '#FF8000', slot: '2' },
+      );
+    });
+
+    /** Two empty heads, the second one in use. */
+    const twoHeads = {
+      ...colored,
+      capabilities: [
+        ...colored.capabilities,
+        'core.command.load_filament#tool',
+        'core.command.change_filament#tool',
+        'core.command.unload_filament#tool',
+      ],
+      state: {
+        ...colored.state,
+        '/tools/1/active': true,
+        [`/tools/1${MATERIAL}`]: '',
+      },
+    };
+
+    it('names the head of a tool changer to the picker and loads into it', async () => {
+      const onCommand = vi.fn();
+      await render(FilamentPickerProbe, {
+        props: {
+          telemetry: silent,
+          device: twoHeads,
+          commands: { onCommand },
+          pick: orange,
+        },
+      });
+
+      const surface = await openFilament();
+      const row = surface.getByRole('button', { name: 'Orange spool' });
+      expect(row.element().getAttribute('data-tool')).toBe('1');
+      await surface.getByRole('radio', { name: 'Tool 1' }).click();
+      expect(row.element().getAttribute('data-tool')).toBe('0');
+      await row.click();
+
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith(
+        'core.command.load_filament',
+        { filament: 'PETG', color: '#FF8000', tool: '0' },
+      );
+    });
+
+    /** A write the test ends when it wants to. */
+    const held = () => {
+      let end = (): void => undefined;
+      const write = new Promise<void>((resolve) => {
+        end = resolve;
+      });
+
+      return { write, end };
+    };
+
+    // The picker keeps the choice with a request of its own before it hands
+    // the pick over. A second load sent meanwhile would take the choice.
+    it('holds its own buttons while the picker writes', async () => {
+      const onCommand = vi.fn();
+      const onoutcome = vi.fn();
+      const { write, end } = held();
+      await render(FilamentPickerProbe, {
+        props: {
+          telemetry: silent,
+          device: twoHeads,
+          commands: { onCommand },
+          pick: orange,
+          write,
+          onoutcome,
+        },
+      });
+
+      const surface = await openFilament();
+      await surface.getByRole('button', { name: 'Orange spool' }).click();
+
+      await expect
+        .element(surface.getByRole('button', { name: 'Let the printer pick' }))
+        .toBeDisabled();
+      await expect
+        .element(surface.getByRole('button', { name: 'Unload filament' }))
+        .toBeDisabled();
+      await expect
+        .element(surface.getByRole('radio', { name: 'Tool 1' }))
+        .toBeDisabled();
+      expect(onCommand).not.toHaveBeenCalled();
+
+      end();
+
+      await vi.waitFor(() => {
+        expect(onoutcome).toHaveBeenCalledExactlyOnceWith({ kind: 'accepted' });
+      });
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith(
+        'core.command.load_filament',
+        { filament: 'PETG', color: '#FF8000', tool: '1' },
+      );
+    });
+
+    // The printer leaves standby during the write, and the list of types
+    // takes the picker's place in the open menu. A picker that is gone never
+    // says that its write ended, so its hold ends with it.
+    it('ends the hold of a picker that left the open menu', async () => {
+      const props = {
+        telemetry: silent,
+        device: twoHeads,
+        commands: { onCommand: vi.fn() },
+        pick: orange,
+        write: held().write,
+      };
+      const { rerender } = await render(FilamentPickerProbe, { props });
+
+      // The menu's heading changes with the printer's state, so the menu is
+      // not found by it here.
+      await openFilament();
+      const spool = page.getByRole('button', { name: 'Orange spool' });
+      const head = page.getByRole('radio', { name: 'Tool 1' });
+      await spool.click();
+      await expect.element(head).toBeDisabled();
+
+      await rerender({
+        ...props,
+        device: {
+          ...twoHeads,
+          state: { ...twoHeads.state, '/state': 'BUSY' },
+        },
+      });
+      await expect.element(spool).not.toBeInTheDocument();
+      await expect.element(head).toBeEnabled();
+
+      await rerender(props);
+      await expect.element(spool).toBeVisible();
+      await expect.element(head).toBeEnabled();
+      await expect
+        .element(page.getByRole('button', { name: 'Let the printer pick' }))
+        .toBeEnabled();
+    });
+
+    // The pick belongs to the printer and the head the picker was drawn for.
+    // The page keeps this component over a switch of printer, and a printer
+    // changes its head on its own.
+    it.each([
+      [
+        'the page shows another printer',
+        { device: { ...twoHeads, id: 'printer-2' } },
+      ],
+      [
+        'the printer takes another head',
+        {
+          device: {
+            ...twoHeads,
+            state: {
+              ...twoHeads.state,
+              '/tools/0/active': true,
+              '/tools/1/active': false,
+            },
+          },
+        },
+      ],
+      ['the menu is shut', undefined],
+    ])('sends no pick that comes after %s', async (_name, change) => {
+      const onCommand = vi.fn();
+      const onoutcome = vi.fn();
+      const { write, end } = held();
+      const props = {
+        telemetry: silent,
+        device: twoHeads,
+        commands: { onCommand },
+        pick: orange,
+        write,
+        onoutcome,
+      };
+      const { rerender } = await render(FilamentPickerProbe, { props });
+
+      await (
+        await openFilament()
+      )
+        .getByRole('button', { name: 'Orange spool' })
+        .click();
+      if (change === undefined) await userEvent.keyboard('{Escape}');
+      else await rerender({ ...props, ...change });
+      end();
+
+      await vi.waitFor(() => {
+        expect(onoutcome).toHaveBeenCalledExactlyOnceWith({ kind: 'unsent' });
+      });
+      expect(onCommand).not.toHaveBeenCalled();
+    });
+
+    // What became of the load goes back to the picker, which cancels the
+    // choice it kept when the printer refused.
+    it('answers the picker what became of the load', async () => {
+      const refused = { kind: 'refused', fault: { code: 'PRINTER_BUSY' } };
+      const onoutcome = vi.fn();
+      await render(FilamentPickerProbe, {
+        props: {
+          telemetry: silent,
+          device: colored,
+          commands: { onCommand: vi.fn().mockResolvedValue(refused) },
+          pick: orange,
+          onoutcome,
+        },
+      });
+
+      await (
+        await openFilament()
+      )
+        .getByRole('button', { name: 'Orange spool' })
+        .click();
+
+      await vi.waitFor(() => {
+        expect(onoutcome).toHaveBeenCalledExactlyOnceWith(refused);
+      });
+    });
+
+    it('lets the picker shut the popover and send nothing', async () => {
+      const onCommand = vi.fn();
+      await render(FilamentPickerProbe, {
+        props: {
+          telemetry: silent,
+          device: colored,
+          commands: { onCommand },
+          pick: orange,
+        },
+      });
+
+      const close = (await openFilament()).getByRole('button', {
+        name: 'Close the picker',
+      });
+      await close.click();
+
+      await expect.element(close).not.toBeInTheDocument();
+      expect(onCommand).not.toHaveBeenCalled();
+    });
+
+    // The extension has nothing for this head, so it draws the list of types
+    // it was handed, and a type alone carries no colour.
+    it('keeps the list of types for a picker with nothing to offer', async () => {
+      const onCommand = vi.fn();
+      await render(FilamentPickerProbe, {
+        props: { telemetry: silent, device: colored, commands: { onCommand } },
+      });
+
+      await (
+        await openFilament()
+      )
+        .getByRole('button', { name: 'PETG' })
+        .click();
+
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith(
+        'core.command.load_filament',
+        { filament: 'PETG' },
+      );
+    });
+
+    // A pick is sent at once, so no picker is drawn where nothing can be
+    // sent, and none where the verb takes no type to send.
+    it.each([
+      [
+        'a busy printer',
+        { ...colored, state: { ...colored.state, '/state': 'BUSY' } },
+      ],
+      [
+        'a verb that takes no type',
+        {
+          ...colored,
+          capabilities: [
+            'core.command.load_filament',
+            'core.command.load_filament#color',
+          ],
+        },
+      ],
+    ])('draws no picker for %s', async (_name, printer) => {
+      await render(FilamentPickerProbe, {
+        props: {
+          telemetry: silent,
+          device: printer,
+          commands: { onCommand: vi.fn() },
+          pick: orange,
+        },
+      });
+
+      const surface = await openFilament();
+      await expect
+        .element(
+          surface.getByRole('button', { name: /Load filament|PETG/ }).first(),
+        )
+        .toBeVisible();
+      await expect
+        .element(surface.getByRole('button', { name: 'Orange spool' }))
+        .not.toBeInTheDocument();
     });
   });
 

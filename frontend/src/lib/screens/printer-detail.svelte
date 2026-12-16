@@ -46,6 +46,7 @@
     CommandLog,
     type DropAction,
     DropChoice,
+    type FilamentPickerRequest,
     isPrinterDetailTab,
     PrinterControlsPanel,
     PrinterDetailScreen,
@@ -98,6 +99,15 @@
           toolId?: string;
           fallback: Snippet;
         }>
+      | undefined,
+  );
+  // Absent on a Materials that draws no picker for a load, and then the
+  // Filament menu keeps its list of filament types.
+  const MaterialsFilamentPicker = $derived(
+    slots?.registry.component(materialsNamespace, 'filament-picker') as
+      | Component<
+          FilamentPickerRequest & { deviceId: string; fallback: Snippet }
+        >
       | undefined,
   );
   // A deep link to a module tab never mounts the Status panel, so its own
@@ -1052,6 +1062,24 @@
   {/if}
 {/snippet}
 
+<!-- Materials draws its spools where the Filament menu lists filament types.
+     It hands back a type and a colour, and the menu sends the load. -->
+{#snippet materialsFilamentPicker(
+  request: FilamentPickerRequest,
+  fallback: Snippet,
+)}
+  {#if MaterialsFilamentPicker}
+    <svelte:boundary>
+      <div data-module={materialsNamespace} class="contents">
+        <MaterialsFilamentPicker {deviceId} {...request} {fallback} />
+      </div>
+      {#snippet failed()}
+        {@render fallback()}
+      {/snippet}
+    </svelte:boundary>
+  {/if}
+{/snippet}
+
 <!-- Asked for a kept file before the storage's file of its name is replaced. -->
 <ReplaceQuestion
   name={keptTaken?.name}
@@ -1067,6 +1095,7 @@
 
 <PrinterDetailScreen
   filamentPositions={MaterialsPositions ? materialHeader : undefined}
+  filamentPicker={MaterialsFilamentPicker ? materialsFilamentPicker : undefined}
   {deviceId}
   {device}
   {telemetry}

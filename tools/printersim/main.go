@@ -159,7 +159,7 @@ func parse() options {
 		"how long a filament load or unload takes with -tagged, -mmu or -filament, zero for the simulator's default of 2s",
 	)
 	flag.DurationVar(&opts.duration, "duration", 0, "stop after this long, zero to run until interrupted")
-	flag.BoolVar(&opts.verbose, "v", false, "log every session and refusal")
+	flag.BoolVar(&opts.verbose, "v", false, "log every session, every refusal and every G-code line received")
 	flag.BoolVar(&opts.list, "models", false, "list the models the capability profiles cover and exit")
 	flag.BoolVar(&opts.tagged, "tagged", false,
 		"report tools in the tree shape of firmware 8 and load a spool with an OpenPrintTag in tool 0, "+

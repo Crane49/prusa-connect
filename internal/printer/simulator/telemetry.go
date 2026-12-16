@@ -708,8 +708,10 @@ func (p *Printer) jobDataLocked() map[string]any {
 
 // finishFilament answers each G frame whose load or unload ended with
 // FINISHED, and then volunteers an INFO, because the material changed. The
-// firmware sends INFO whenever the material of a tool changes.
+// firmware sends INFO whenever the material of a tool changes, so a change
+// that emptied its head volunteers one too.
 func (p *Printer) finishFilament(conn *websocket.Conn) error {
+	emptied := p.takeFilamentEmptied()
 	done := p.takeFilamentDone()
 
 	for _, id := range done {
@@ -720,7 +722,7 @@ func (p *Printer) finishFilament(conn *websocket.Conn) error {
 		}
 	}
 
-	if len(done) > 0 {
+	if len(done) > 0 || emptied {
 		p.volunteerInfo()
 	}
 

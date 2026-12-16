@@ -37,6 +37,9 @@ type Fleet interface {
 	// Choose keeps a choice for the tool until the load it names finishes,
 	// and answers false when that load is not running.
 	Choose(deviceID string, tool connectorapi.ToolID, c printers.Pending) bool
+	// ChooseNext keeps a choice for the tool until the printer's next load
+	// finishes, and answers why it keeps nothing.
+	ChooseNext(deviceID string, tool connectorapi.ToolID, c printers.Pending) assign.Reason
 	// Dismiss forgets the choice kept for the tool.
 	Dismiss(deviceID string, tool connectorapi.ToolID)
 }
@@ -429,9 +432,24 @@ func refuseTool(w http.ResponseWriter, p printers.Printer, reason assign.Reason)
 
 // assignRequest names a material or a spool, one of the two.
 type assignRequest struct {
-	AfterLoad    *string `json:"after_load,omitempty"`
-	MaterialUUID string  `json:"material_uuid,omitempty"`
-	SpoolID      *int64  `json:"spool_id,omitempty"`
+	AfterLoad *string `json:"after_load,omitempty"`
+	// NextLoad keeps the choice for the load the person is about to send.
+	NextLoad     bool   `json:"next_load,omitempty"`
+	MaterialUUID string `json:"material_uuid,omitempty"`
+	SpoolID      *int64 `json:"spool_id,omitempty"`
+}
+
+// problem says what is wrong with the body, and nothing for a body the
+// handler can act on.
+func (b assignRequest) problem() string {
+	switch {
+	case (strings.TrimSpace(b.MaterialUUID) == "") == (b.SpoolID == nil):
+		return "the body names a material_uuid or a spool_id, and only one of the two"
+	case b.NextLoad && b.AfterLoad != nil:
+		return "the body names after_load or next_load, and never both"
+	}
+
+	return ""
 }
 
 // errChosen stops the write of a choice the follower keeps until its load finishes.
@@ -463,9 +481,22 @@ func (s *server) afterLoad(p *printers.Printer, tool connectorapi.ToolID, c prin
 	return nil
 }
 
+// nextLoad keeps the choice for the load the printer starts next, and answers
+// errChosen. A printer that can start none, or a tool whose load the follower
+// cannot see end, answers the refusal.
+func (s *server) nextLoad(device string, tool connectorapi.ToolID, c printers.Pending) error {
+	if reason := s.fleet.ChooseNext(device, tool, c); reason != assign.Allowed {
+		return refusalError(reason)
+	}
+
+	return errChosen
+}
+
 // assign puts a material or a spool on a tool, once the rules allow it. With
 // after_load, a choice made while that load runs is kept and answered 202,
-// and the follower assigns it when the load finishes. An assign written now
+// and the follower assigns it when the load finishes. With next_load, the
+// choice is kept the same way for the load the printer starts next, which the
+// person sends with the filament's type and colour. An assign written now
 // drops any choice kept for the tool, inside the store's transaction, so the
 // follower never writes an older choice over it.
 func (s *server) assign(w http.ResponseWriter, r *http.Request, by string, p printers.Printer, tool connectorapi.Tool) {
@@ -477,8 +508,8 @@ func (s *server) assign(w http.ResponseWriter, r *http.Request, by string, p pri
 		return
 	}
 
-	if (strings.TrimSpace(body.MaterialUUID) == "") == (body.SpoolID == nil) {
-		refuse(w, InvalidQuery, "the body names a material_uuid or a spool_id, and only one of the two", nil)
+	if problem := body.problem(); problem != "" {
+		refuse(w, InvalidQuery, problem, nil)
 
 		return
 	}
@@ -494,11 +525,16 @@ func (s *server) assign(w http.ResponseWriter, r *http.Request, by string, p pri
 		DeviceID: p.ID, ToolID: string(tool.ID), MaterialUUID: body.MaterialUUID, SpoolID: body.SpoolID,
 		By: stock.ByPerson,
 	}, func(a stock.Assignment) error {
-		if body.AfterLoad != nil {
-			chosen = printers.Pending{
-				MaterialUUID: body.MaterialUUID, SpoolID: body.SpoolID, Name: a.MaterialName, By: by,
-				LoadID: *body.AfterLoad, State: printers.Waiting,
-			}
+		chosen = printers.Pending{
+			MaterialUUID: body.MaterialUUID, SpoolID: body.SpoolID, Name: a.MaterialName, By: by,
+			State: printers.Waiting,
+		}
+
+		switch {
+		case body.NextLoad:
+			return s.nextLoad(p.ID, tool.ID, chosen)
+		case body.AfterLoad != nil:
+			chosen.LoadID = *body.AfterLoad
 
 			return s.afterLoad(&p, tool.ID, chosen, a)
 		}

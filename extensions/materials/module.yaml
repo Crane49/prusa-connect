@@ -15,7 +15,7 @@ name: materials
 # which is what a module with a process needs. The browser half is declared
 # beside it, as `service.assets`.
 kind: sink
-version: 0.3.6
+version: 0.4.0
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 # What a marketplace card prints beside the name: the title a person reads,
 # one sentence about this module, and who answers for it. The install copies
@@ -133,6 +133,10 @@ ui:
   library: ">=0.0.1 <1.0.0"
   exports:
     - name: printer-positions
+    # The spools in the Filament menu of a printer's page. A core after
+    # 0.1.0-beta.4 draws it. An earlier core does not ask for it and keeps its
+    # list of filament types, so `require.core` above stays as it is.
+    - name: filament-picker
   contributes:
     # The whole of what this bundle may register. A registration the block
     # does not declare is refused at run time and the app drops this module.

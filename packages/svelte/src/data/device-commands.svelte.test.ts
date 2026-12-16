@@ -444,7 +444,10 @@ describe('DeviceCommands, a command still open after the send', () => {
       timers: instant,
     });
 
-    await store.send('core.command.load_filament');
+    // The load may still run, so the caller must not read this as a refusal.
+    await expect(
+      store.send('core.command.load_filament'),
+    ).resolves.toMatchObject({ kind: 'refused', unknown: true });
 
     // Twelve minutes of reads, two seconds apart, and the first one.
     expect(calls.reads).toBe(361);
@@ -485,8 +488,188 @@ describe('DeviceCommands, a command still open after the send', () => {
     expect(store.last).toMatchObject({
       ok: false,
       code: 'core.printer/TIMEOUT',
-      unknown: false,
     });
+  });
+
+  // A server that keeps no command record has none to read, so the fault of
+  // the send is all anybody gets. The server gave these refusals itself, and
+  // the printer never got the command.
+  it.each([
+    ['core.printer/COMMAND_QUEUE_FULL', 409],
+    ['core.validation/ARGUMENT_OUT_OF_RANGE', 422],
+  ])(
+    'answers the refusal %s with its reason when the server keeps no command record',
+    async (code, status) => {
+      const { client, calls } = stubClient({
+        refuse: new StubApiError(code, status, { command_id: 'c-1' }),
+        records: [
+          new StubApiError('core.resource/HISTORY_NOT_CONFIGURED', 501),
+        ],
+      });
+      const store = createDeviceCommands(client, 'printer-1', {
+        timers: instant,
+      });
+
+      const outcome = await store.send('core.command.load_filament');
+
+      expect(outcome).toMatchObject({ kind: 'refused', fault: { code } });
+      expect(outcome.unknown).toBeUndefined();
+      expect(calls.reads).toBe(1);
+      expect(store.last).toMatchObject({
+        ok: false,
+        code,
+        reason: `stub refusal ${code}`,
+        unknown: false,
+      });
+    },
+  );
+
+  // The server opened the command a failed send names, so the printer may
+  // still run it. A record that is kept and that nobody could read says
+  // nothing against that, whatever fault the send ended with.
+  it.each([
+    ['failed', [new StubApiError('core.internal/UNEXPECTED', 500)], 1],
+    ['found no record', [new StubApiError('core.resource/NOT_FOUND', 404)], 21],
+  ])(
+    'says the outcome is unknown when the read of an opened command %s',
+    async (_, records, reads) => {
+      const { client, calls } = stubClient({
+        refuse: new StubApiError('core.printer/COMMAND_REFUSED', 409, {
+          command_id: 'c-1',
+        }),
+        records,
+      });
+      const store = createDeviceCommands(client, 'printer-1', {
+        timers: instant,
+      });
+
+      await expect(
+        store.send('core.command.load_filament'),
+      ).resolves.toMatchObject({
+        kind: 'refused',
+        unknown: true,
+        fault: { code: 'core.printer/COMMAND_REFUSED' },
+      });
+      expect(calls.reads).toBe(reads);
+      expect(store.last).toMatchObject({
+        ok: false,
+        code: 'core.printer/COMMAND_REFUSED',
+        unknown: true,
+      });
+    },
+  );
+
+  // A record that was read says the server keeps one, whatever a later read
+  // answers. It is still open, so nobody saw how the command ended.
+  it('says the outcome is unknown when a record still open can no longer be read', async () => {
+    const { client, calls } = stubClient({
+      refuse: new StubApiError('core.printer/COMMAND_REFUSED', 409, {
+        command_id: 'c-1',
+      }),
+      records: [
+        record({ ok: false }),
+        new StubApiError('core.resource/HISTORY_NOT_CONFIGURED', 501),
+      ],
+    });
+    const store = createDeviceCommands(client, 'printer-1', {
+      timers: instant,
+    });
+
+    await expect(
+      store.send('core.command.load_filament'),
+    ).resolves.toMatchObject({ kind: 'refused', unknown: true });
+    expect(calls.reads).toBe(2);
+    expect(store.last).toMatchObject({ ok: false, unknown: true });
+  });
+
+  it('says the outcome is unknown when the read of an opened command is stopped', async () => {
+    const { client } = stubClient({
+      refuse: new StubApiError('core.printer/COMMAND_REFUSED', 409, {
+        command_id: 'c-1',
+      }),
+    });
+    let reading = false;
+    const store = createDeviceCommands(
+      {
+        ...client,
+        // A read that ends only when the page stops it.
+        getCommand: (_request, signal) =>
+          new Promise((_resolve, reject) => {
+            reading = true;
+            signal?.addEventListener('abort', () => {
+              reject(new DOMException('stopped', 'AbortError'));
+            });
+          }),
+      },
+      'printer-1',
+      { timers: instant },
+    );
+
+    const sent = store.send('core.command.load_filament');
+    await vi.waitFor(() => {
+      expect(reading).toBe(true);
+    });
+    store.abort();
+
+    await expect(sent).resolves.toMatchObject({
+      kind: 'refused',
+      unknown: true,
+    });
+    expect(store.last).toMatchObject({ ok: false, unknown: true });
+  });
+
+  // Another request under the same key runs the command, and its record is
+  // the only thing that says how it ended.
+  it('says the outcome is unknown when the record of a running command could not be read', async () => {
+    const { client } = stubClient({
+      duplicate: true,
+      records: [new StubApiError('core.resource/HISTORY_NOT_CONFIGURED', 501)],
+    });
+    const store = createDeviceCommands(client, 'printer-1', {
+      timers: instant,
+    });
+
+    await expect(store.send('core.command.pause')).resolves.toMatchObject({
+      kind: 'refused',
+      unknown: true,
+    });
+    expect(store.last).toMatchObject({ ok: false, unknown: true });
+  });
+
+  // A refusal the server gave before it opened a command names none, and
+  // the printer never got it.
+  it('answers a plain refusal for a failed send that names no command', async () => {
+    const { client, calls } = stubClient({
+      refuse: new StubApiError('core.authz/FORBIDDEN', 403),
+    });
+    const store = createDeviceCommands(client, 'printer-1');
+
+    const outcome = await store.send('core.command.pause');
+
+    expect(outcome.kind).toBe('refused');
+    expect(outcome.unknown).toBeUndefined();
+    expect(calls.reads).toBe(0);
+    expect(store.last).toMatchObject({ ok: false, unknown: false });
+  });
+
+  // The printer got the command and gave no answer the server could use, so
+  // it may have run it. A server that keeps no command record leaves the
+  // fault as the only thing that says so.
+  it('says the outcome is unknown when the printer did not answer and no record is kept', async () => {
+    const { client } = stubClient({
+      refuse: new StubApiError('core.printer/COMMAND_UNANSWERED', 409, {
+        command_id: 'c-1',
+      }),
+      records: [new StubApiError('core.resource/HISTORY_NOT_CONFIGURED', 501)],
+    });
+    const store = createDeviceCommands(client, 'printer-1', {
+      timers: instant,
+    });
+
+    await expect(
+      store.send('core.command.load_filament'),
+    ).resolves.toMatchObject({ kind: 'refused', unknown: true });
+    expect(store.last).toMatchObject({ ok: false, unknown: true });
   });
 
   it('says the outcome is unknown when no answer arrived', async () => {
@@ -495,7 +678,10 @@ describe('DeviceCommands, a command still open after the send', () => {
     const { client, calls } = stubClient({ refuse: lost });
     const store = createDeviceCommands(client, 'printer-1');
 
-    await store.send('core.command.pause');
+    await expect(store.send('core.command.pause')).resolves.toMatchObject({
+      kind: 'refused',
+      unknown: true,
+    });
 
     expect(calls.reads).toBe(0);
     expect(store.last?.unknown).toBe(true);
@@ -520,7 +706,11 @@ describe('DeviceCommands, a command still open after the send', () => {
     });
     store.abort();
 
-    await sent;
+    // The command is still open, and the printer may finish it.
+    await expect(sent).resolves.toMatchObject({
+      kind: 'refused',
+      unknown: true,
+    });
     expect(calls.reads).toBe(1);
     expect(store.sending).toBe(false);
   });

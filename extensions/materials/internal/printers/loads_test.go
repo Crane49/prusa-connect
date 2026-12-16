@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/busapi"
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
@@ -264,14 +265,52 @@ func TestACancelledChoiceIsNotAssigned(t *testing.T) {
 
 // A new subscription may have missed the end of the load, so the follower
 // forgets every choice.
-func TestAResubscribeForgetsTheChoice(t *testing.T) {
+// The stream was not read for a time, and the load may have ended in it. The
+// choice cannot be judged, and its page must say so.
+func TestAResyncInterruptsTheChoiceOfARunningLoad(t *testing.T) {
 	l := startLoading(t, "IDLE")
 	l.state(t, "IDLE", "BUSY")
 	l.choose(t)
 	l.bus.send(t, busapi.Window{Resync: true})
 
-	if _, ok := l.load().Pending("0"); ok {
-		t.Fatal("the choice outlived a resync")
+	if p := l.pending(t); p.State != Discarded || p.Reason != assign.LoadInterrupted {
+		t.Fatalf("a resync left the choice %+v", p)
+	}
+
+	if id := l.load().ForTool("0"); id != "" {
+		t.Fatalf("the load %s outlived a resync", id)
+	}
+
+	// The load the resync cut short ends, and assigns nothing.
+	l.report(t, "PLA")
+	l.state(t, "BUSY", "IDLE")
+
+	if p := l.pending(t); p.State != Discarded {
+		t.Fatalf("the load that ended after the resync left the choice %+v", p)
+	}
+
+	if got := l.assignments(t, "p1")["0"]; got.By == stock.ByPerson {
+		t.Fatalf("the tool holds %+v", got)
+	}
+}
+
+// A choice kept for the next load is told the same, and the load that starts
+// after the resync does not take it.
+func TestAResyncInterruptsAChoiceBeforeALoad(t *testing.T) {
+	l := startLoading(t, "IDLE")
+	l.next(t)
+	l.bus.send(t, busapi.Window{Resync: true})
+
+	if p := l.pending(t); p.State != Discarded || p.Reason != assign.LoadInterrupted {
+		t.Fatalf("a resync left the choice %+v", p)
+	}
+
+	l.state(t, "IDLE", "BUSY")
+	l.report(t, "PLA")
+	l.state(t, "BUSY", "IDLE")
+
+	if got := l.assignments(t, "p1")["0"]; got.By == stock.ByPerson {
+		t.Fatalf("the tool holds %+v", got)
 	}
 }
 
@@ -576,5 +615,154 @@ func TestAnAssignedChoiceStaysUntilTheNextLoad(t *testing.T) {
 
 	if p, ok := l.load().Pending("0"); ok {
 		t.Fatalf("the next load kept %+v", p)
+	}
+}
+
+// next keeps the material for tool 0 until the printer's next load.
+func (l *loading) next(t *testing.T) {
+	t.Helper()
+
+	if reason := l.follower.ChooseNext("p1", "0", Pending{MaterialUUID: l.material.UUID, By: "alice"}); reason != "" {
+		t.Fatalf("the follower refused a choice before the load: %s", reason)
+	}
+}
+
+// A person picks a spool, and the page then sends the load with its type and
+// colour. The choice waits for that load and goes on the tool at its end.
+func TestAChoiceBeforeALoadIsAssignedWhenThatLoadFinishes(t *testing.T) {
+	l := startLoading(t, "IDLE")
+	l.next(t)
+
+	if p := l.pending(t); p.State != Waiting || p.LoadID != "" {
+		t.Fatalf("a choice before the load is kept as %+v", p)
+	}
+
+	l.state(t, "IDLE", "BUSY")
+
+	if p := l.pending(t); p.State != Waiting || p.LoadID == "" || p.LoadID != l.load().ForTool("0") {
+		t.Fatalf("the load that started took the choice as %+v", p)
+	}
+
+	l.report(t, "PLA")
+	l.state(t, "BUSY", "IDLE")
+
+	if p := l.pending(t); p.State != Assigned {
+		t.Fatalf("the finished load left the choice %+v", p)
+	}
+
+	if got := l.assignments(t, "p1")["0"]; got.By != stock.ByPerson || got.MaterialUUID != l.material.UUID {
+		t.Fatalf("the tool holds %+v", got)
+	}
+}
+
+// A choice made right after a load finished sits beside that load. It is
+// for the next one, so the finished one must not settle it.
+func TestAChoiceBeforeALoadWaitsBesideAFinishedOne(t *testing.T) {
+	l := startLoaded(t, "IDLE", "PLA")
+	l.state(t, "IDLE", "BUSY")
+	l.state(t, "BUSY", "IDLE")
+	l.next(t)
+	l.report(t, "PLA")
+
+	if p := l.pending(t); p.State != Waiting {
+		t.Fatalf("the load that finished before the choice settled it: %+v", p)
+	}
+
+	// The change the person sends unloads first, then loads.
+	l.state(t, "IDLE", "BUSY")
+	l.report(t, "")
+	l.report(t, "PLA")
+	l.state(t, "BUSY", "IDLE")
+
+	if p := l.pending(t); p.State != Assigned {
+		t.Fatalf("the change left the choice %+v", p)
+	}
+}
+
+// A load the printer refused never starts. The choice must not wait for a
+// load somebody starts later with another filament.
+func TestAChoiceBeforeALoadLapsesWhenNoLoadStarts(t *testing.T) {
+	l := startLoading(t, "IDLE")
+	now := time.Now()
+	l.follower.now = func() time.Time { return now }
+	l.next(t)
+
+	now = now.Add(NextLoadWait - time.Second)
+
+	if p := l.pending(t); p.State != Waiting {
+		t.Fatalf("the choice lapsed early: %+v", p)
+	}
+
+	now = now.Add(time.Second)
+
+	if p := l.pending(t); p.State != Discarded || p.Reason != assign.NotStarted {
+		t.Fatalf("a choice no load took is kept as %+v", p)
+	}
+
+	l.state(t, "IDLE", "BUSY")
+
+	if p, ok := l.load().Pending("0"); ok {
+		t.Fatalf("a later load took the lapsed choice: %+v", p)
+	}
+
+	l.report(t, "PLA")
+	l.state(t, "BUSY", "IDLE")
+
+	if got := l.assignments(t, "p1")["0"]; got.By == stock.ByPerson {
+		t.Fatalf("the lapsed choice was written: %+v", got)
+	}
+}
+
+func TestAChoiceBeforeALoadNeedsAPrinterThatCanStartOne(t *testing.T) {
+	for state, want := range map[string]assign.Reason{
+		"PRINTING": assign.WhilePrinting, "PAUSED": assign.WhilePrinting,
+		"BUSY": assign.WhileBusy, "ATTENTION": assign.WhileBusy,
+	} {
+		l := startLoading(t, state)
+		if got := l.follower.ChooseNext("p1", "0", Pending{MaterialUUID: l.material.UUID}); got != want {
+			t.Errorf("%s: the follower answered %q, want %q", state, got, want)
+		}
+
+		if p, ok := l.load().Pending("0"); ok {
+			t.Errorf("%s: the follower kept %+v", state, p)
+		}
+	}
+
+	l := startLoading(t, "IDLE")
+	if got := l.follower.ChooseNext("p9", "0", Pending{}); got != assign.LoadInterrupted {
+		t.Errorf("a printer nobody follows answered %q", got)
+	}
+
+	if got := l.follower.ChooseNext("p1", "7", Pending{}); got != assign.LoadInterrupted {
+		t.Errorf("a tool the printer lacks answered %q", got)
+	}
+}
+
+// A print that starts in place of the load, or a printer that disconnects,
+// ends the wait. The follower saw every state, so it knows that no load
+// started, and the choice must not say that a load was interrupted.
+func TestAChoiceBeforeALoadSaysNoLoadStartedWhenTheWaitEnds(t *testing.T) {
+	for name, end := range map[string]func(t *testing.T, l *loading){
+		"the printer starts printing": func(t *testing.T, l *loading) {
+			l.state(t, "IDLE", "PRINTING")
+		},
+		"the printer disconnects": func(t *testing.T, l *loading) {
+			p := printer("p1", map[connectorapi.ToolID]tool{"0": pla("")})
+			p.Connected = false
+			l.fleet.set(p)
+			l.bus.send(t, busapi.Window{Events: []json.RawMessage{encode(event.Envelope{
+				Type: event.TypeDevicePresenceChanged, Subject: "device:p1", Class: event.ClassState,
+			})}})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := startLoading(t, "IDLE")
+			l.next(t)
+			end(t, l)
+
+			if p := l.pending(t); p.State != Discarded || p.Reason != assign.NotStarted {
+				t.Fatalf("the choice is left as %+v", p)
+			}
+		})
 	}
 }

@@ -63,6 +63,7 @@
     panels,
     moduleTabs,
     filamentPositions,
+    filamentPicker,
     actions,
     prompt,
     belowHeader,
@@ -289,7 +290,7 @@
 
 {#snippet meta()}
   {#if device && !retired}
-    <TelemetryChips {telemetry} {device} {commands} />
+    <TelemetryChips {telemetry} {device} {commands} {filamentPicker} />
     {#key device.id}
       {@const shown = device}
       {#snippet defaultPositions()}

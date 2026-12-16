@@ -75,6 +75,9 @@ const (
 	SpoolArchived Reason = "spool-archived"
 	// ChoiceGone is a material or a spool deleted meanwhile.
 	ChoiceGone Reason = "not-found"
+	// NotStarted is a choice made before a load that the printer never
+	// started.
+	NotStarted Reason = "not-started"
 )
 
 // Tool is what the rules need to know of one printer tool.

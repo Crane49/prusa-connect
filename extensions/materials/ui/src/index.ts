@@ -14,7 +14,7 @@ import { holdHost } from './host';
 import { holdList, MaterialList } from './list.svelte';
 import { MaterialPage } from './material-page';
 import { MaterialsPage } from './materials-page';
-import { PrinterMaterial } from './printer-material';
+import { LoadPicker, PrinterMaterial } from './printer-material';
 import './styles.css';
 
 export default defineModule((host) => {
@@ -44,4 +44,5 @@ export default defineModule((host) => {
   host.register.settings('locations', LocationsSettings);
   host.register.deviceTab('tools', PrinterMaterial);
   host.register.component('printer-positions', PrinterMaterial);
+  host.register.component('filament-picker', LoadPicker);
 });

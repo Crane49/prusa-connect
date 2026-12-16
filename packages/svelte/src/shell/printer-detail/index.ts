@@ -64,6 +64,8 @@ export {
   isPrinterDetailTab,
   PRINTER_DETAIL_TABS,
   type CommandPort,
+  type FilamentPick,
+  type FilamentPickerRequest,
   type PrinterDetailScreenProps,
   type PrinterFleetLinks,
   type PrinterDetailTabId,

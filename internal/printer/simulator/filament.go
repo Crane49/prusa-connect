@@ -142,6 +142,10 @@ type filamentOp struct {
 	end   time.Time
 	// target is the nozzle temperature it heats to.
 	target float64
+	// emptyAt is when a change has unloaded the old filament and the head
+	// holds none until the load ends. Zero for a load or an unload, and once
+	// the head was emptied.
+	emptyAt time.Time
 }
 
 // filamentSlot is one tool that holds filament: its tree id, the head it sits
@@ -407,7 +411,8 @@ func (p *Printer) feed(from, to int) {
 // simulated person picks PLA. O<number> is the colour, 0xrrggbb in decimal.
 //
 // M1600 unloads the head T names, or the first, and loads it as M701 does,
-// in one run that takes as long as the two. On an empty head it does nothing
+// in one run that takes as long as the two. The head holds no filament
+// between the unload and the end of the load. On an empty head it does nothing
 // unless U1 or U2 asks for the type to unload. The simulator runs no M1600 on
 // an MMU, which this host never sends one.
 func (p *Printer) startFilament(id uint32, line string) bool {
@@ -447,7 +452,10 @@ func (p *Printer) startFilament(id uint32, line string) bool {
 		material = op.load.Material
 	}
 
+	// The firmware clears the filament type once the unload half of a change
+	// is done (Pause::unload_process), so the head reports none until the load.
 	if change {
+		op.emptyAt = op.start.Add(duration)
 		duration *= 2
 	}
 
@@ -537,7 +545,17 @@ func numberParameter(parameters string, letter byte) (int, bool) {
 // FINISHED. The caller holds the lock.
 func (p *Printer) finishFilamentLocked() {
 	op := p.filamentOp
-	if op == nil || time.Now().Before(op.end) {
+	if op == nil {
+		return
+	}
+
+	if !op.emptyAt.IsZero() && !time.Now().Before(op.emptyAt) {
+		_ = p.putSpool(op.tool, Spool{})
+		op.emptyAt = time.Time{}
+		p.filamentEmptied = true
+	}
+
+	if time.Now().Before(op.end) {
 		return
 	}
 
@@ -568,6 +586,20 @@ func (p *Printer) takeFilamentDone() []uint32 {
 	p.filamentDone = nil
 
 	return done
+}
+
+// takeFilamentEmptied reports whether a change emptied its head since the
+// last call.
+func (p *Printer) takeFilamentEmptied() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.endBusyLocked()
+
+	emptied := p.filamentEmptied
+	p.filamentEmptied = false
+
+	return emptied
 }
 
 // filamentRunning reports whether a load or unload holds the printer. The

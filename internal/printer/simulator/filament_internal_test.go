@@ -3,6 +3,8 @@ package simulator
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -435,7 +437,8 @@ func (p *Printer) colorOf(t *testing.T, id string) string {
 }
 
 // M1600 unloads the head T names and loads the named filament in one run that
-// takes as long as an unload and a load. O is the colour as 0xrrggbb in
+// takes as long as an unload and a load. The head holds no filament between
+// the two. O is the colour as 0xrrggbb in
 // decimal, which INFO reports as #rrggbb, as src/connect/render.cpp writes it.
 func TestM1600ChangesTheFilamentOfTheHeadTNames(t *testing.T) {
 	t.Parallel()
@@ -458,10 +461,25 @@ func TestM1600ChangesTheFilamentOfTheHeadTNames(t *testing.T) {
 				t.Fatalf("%s: %s started %+v, want a change of head %s", model, line, p.filamentOp, head)
 			}
 
-			time.Sleep(2 * time.Second)
+			time.Sleep(time.Second)
+
+			if spool, _ := p.Spool(head); spool.Material != "PETG" {
+				t.Errorf("%s: during the unload head %s holds %+v, want PETG", model, head, spool)
+			}
+
+			time.Sleep(time.Second)
 
 			if !p.filamentRunning() {
 				t.Errorf("%s: the change ended after the time of one load", model)
+			}
+
+			// The firmware clears the filament type once the unload is done.
+			if spool, _ := p.Spool(head); spool.Material != "" {
+				t.Errorf("%s: between the unload and the load head %s holds %+v, want none", model, head, spool)
+			}
+
+			if !p.takeFilamentEmptied() || p.takeFilamentEmptied() {
+				t.Errorf("%s: the emptied head owes one INFO, and one only", model)
 			}
 
 			time.Sleep(2 * time.Second)
@@ -550,4 +568,29 @@ func TestM701TakesTheColourO(t *testing.T) {
 			t.Errorf("after M701 with no O INFO reports the colour %q, want none", got)
 		}
 	})
+}
+
+// A person who tests a command reads the line the server made of it in the
+// simulator's log, so the line is written whole and only at the debug level.
+func TestTheLogHoldsTheGCodeLineAtTheDebugLevel(t *testing.T) {
+	t.Parallel()
+
+	const line = `M1600 S"PLA" O16744448 U1`
+
+	for _, level := range []slog.Level{slog.LevelDebug, slog.LevelInfo} {
+		var out strings.Builder
+
+		want := level == slog.LevelDebug
+
+		p := newTreePrinter(t, "COREONE", false)
+		p.log = slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: level}))
+		p.logGCode(t.Context(), []byte(line))
+
+		if got := strings.Contains(out.String(), `gcode="M1600 S\"PLA\" O16744448 U1"`); got != want {
+			t.Errorf("at %s the log is %q, line written %v, want %v", level, out.String(), got, want)
+		}
+	}
+
+	// A printer built with no logger writes nothing and does not stop.
+	newTreePrinter(t, "COREONE", false).logGCode(t.Context(), []byte(line))
 }

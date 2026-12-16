@@ -23,6 +23,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 
+	"github.com/prusa3d/materials/internal/assign"
 	"github.com/prusa3d/materials/internal/dbtest"
 	"github.com/prusa3d/materials/internal/importer"
 	"github.com/prusa3d/materials/internal/opt"
@@ -68,6 +69,15 @@ func (f fleet) Choose(id string, tool connectorapi.ToolID, c printers.Pending) b
 	f[id] = p
 
 	return kept
+}
+
+func (f fleet) ChooseNext(id string, tool connectorapi.ToolID, c printers.Pending) assign.Reason {
+	p := f[id]
+	load, reason := p.ChooseNext(tool, c, time.Now().Add(printers.NextLoadWait))
+	p.Load = load
+	f[id] = p
+
+	return reason
 }
 
 func (f fleet) Dismiss(id string, tool connectorapi.ToolID) {
@@ -943,6 +953,75 @@ func TestAChoiceDuringALoadWaitsForItsEnd(t *testing.T) {
 	}
 }
 
+// A person picks a spool for the load they are about to send. The printer is
+// in standby, so no load_id names that load yet.
+func TestAChoiceBeforeALoadWaitsForTheNextOne(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil)
+	h.seed(t, 0)
+	h.fleet["d1"] = printer("d1", "IDLE", new(""))
+
+	const body = `{"material_uuid":"m-1","next_load":true}`
+
+	status, answer := h.send(t, "user:alice", http.MethodPut, "/printers/d1/tools/0", body)
+	if status != http.StatusAccepted || answer["state"] != "waiting" || answer["load_id"] != "" ||
+		answer["material_uuid"] != "m-1" || answer["material_name"] != "PLA" {
+		t.Fatalf("a choice before the load answered %d %v", status, answer)
+	}
+
+	if len(h.mustAssignments(t, "d1")) != 0 {
+		t.Fatal("a choice before the load was written")
+	}
+
+	if kept, ok := h.fleet["d1"].Load.Pending("0"); !ok || kept.By != "user:alice" || kept.State != printers.Waiting {
+		t.Fatalf("the fleet keeps %+v", kept)
+	}
+
+	_, tools := h.send(t, "user:alice", http.MethodGet, "/printers/d1/tools", "")
+	if pending := tools["tools"].([]any)[0].(map[string]any)["pending"]; pending == nil ||
+		pending.(map[string]any)["state"] != "waiting" {
+		t.Fatalf("the tools show %v", tools)
+	}
+
+	if status, _ = h.send(t, "user:alice", http.MethodPut, "/printers/d1/tools/0",
+		`{"material_uuid":"m-1","next_load":true,"after_load":"first"}`); status != http.StatusBadRequest {
+		t.Errorf("a choice for two loads answered %d", status)
+	}
+
+	if status, _ = h.send(t, "user:alice", http.MethodPut, "/printers/d1/tools/0",
+		`{"material_uuid":"no-such","next_load":true}`); status != http.StatusNotFound {
+		t.Errorf("a material nobody has answered %d", status)
+	}
+
+	for _, tc := range []struct {
+		state     string
+		connected bool
+		material  *string
+		reason    string
+	}{
+		{"PRINTING", true, new(""), "printing"},
+		{"PAUSED", true, new(""), "printing"},
+		{"BUSY", true, new(""), "busy"},
+		{"IDLE", false, new(""), "busy"},
+		{"IDLE", true, nil, "load-interrupted"},
+	} {
+		p := printer("d1", tc.state, tc.material)
+		p.Connected = tc.connected
+		h.fleet["d1"] = p
+
+		status, answer = h.send(t, "user:alice", http.MethodPut, "/printers/d1/tools/0", body)
+		if params, _ := answer["params"].(map[string]any); status != http.StatusConflict ||
+			params["reason"] != tc.reason {
+			t.Errorf("%s connected=%t: got %d %v, want reason %s", tc.state, tc.connected, status, answer, tc.reason)
+		}
+
+		if _, kept := h.fleet["d1"].Load.Pending("0"); kept {
+			t.Errorf("%s connected=%t: a refused choice was kept", tc.state, tc.connected)
+		}
+	}
+}
+
 // The follower writes a choice once the load finished, a moment after. An
 // assign a person makes in that moment drops the older choice, so the
 // follower does not write it over the newer one.
@@ -1709,6 +1788,9 @@ func (unlisted) Listed() bool                            { return false }
 func (unlisted) Printers() []printers.Printer            { return nil }
 func (unlisted) Choose(string, connectorapi.ToolID, printers.Pending) bool {
 	return false
+}
+func (unlisted) ChooseNext(string, connectorapi.ToolID, printers.Pending) assign.Reason {
+	return assign.LoadInterrupted
 }
 func (unlisted) Dismiss(string, connectorapi.ToolID) {}
 

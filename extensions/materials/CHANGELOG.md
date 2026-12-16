@@ -7,6 +7,23 @@ Write the entry in the same change as the code. One bullet per behaviour a
 person outside this repository can observe: a route, a setting, a screen, a
 refusal. Name the route and the setting key, never a function or a file.
 
+## 0.4.0 - 2026-12-14
+
+### Added
+
+- `PUT /printers/{device}/tools/{tool}` takes `next_load: true` on a printer in standby. Materials keeps the choice, answers 202, and assigns it when the load the printer starts next finishes, by the rules of a choice made during a load.
+- The Filament menu of a printer's page lists the materials and spools in stock. Picking one and pressing Load or Change sends Load filament or Change filament with its type and colour, and Materials assigns the choice when the load ends.
+- Materials exports that picker as the component `filament-picker`, and the next Prusa Connect release after 0.1.0-beta.4 draws it. An older Prusa Connect keeps its list of filament types.
+- When the printer refuses that load, or the menu does not send it, the page cancels the choice with `DELETE /printers/{device}/tools/{tool}/pending` and says that no load started. It also says when that cancel fails, and it keeps the choice when it did not see how the load ended.
+- `GET /materials` and `GET /materials/{uuid}` answer a material's `abbreviation`, and leave it out for a material that has none.
+- A material type longer than seven characters, or with a character other than a letter, a digit, a dash or an underscore, is not sent with the load. The material's abbreviation is sent in its place when it fits.
+- When neither the type nor the abbreviation fits, the load names no type. The printer then reads the spool's NFC tag or asks for the type on its screen. The picker says so once such a material is picked.
+- A choice made with `next_load` has an empty `load_id` until the printer starts the load. A printer that starts none within two minutes, or that disconnects or starts a print first, discards it with the new reason `not-started`.
+
+### Changed
+
+- A choice that waits for a load is no longer lost when Materials reads the printers again after a gap in the core's event stream. It is discarded with the reason `load-interrupted`, so the tool's tile says the printer did not finish.
+
 ## 0.3.6 - 2026-12-11
 
 ### Fixed

@@ -67,6 +67,8 @@ type Follower struct {
 	loads    map[string]Load
 	// listed is true once a listing of the printers was read.
 	listed bool
+	// now is the clock a choice made before a load runs out on.
+	now func() time.Time
 
 	// cursor is where the stream resumes. Only Run touches it.
 	cursor string
@@ -76,7 +78,7 @@ type Follower struct {
 func New(devices Devices, subscribe Subscribe, store *stock.Store, log *slog.Logger) *Follower {
 	return &Follower{
 		devices: devices, subscribe: subscribe, store: store, log: log,
-		printers: map[string]deviceapi.Device{}, loads: map[string]Load{},
+		printers: map[string]deviceapi.Device{}, loads: map[string]Load{}, now: time.Now,
 	}
 }
 
@@ -92,7 +94,7 @@ func (f *Follower) Printer(id string) (Printer, bool) {
 	}
 
 	p := printerOf(d)
-	p.Load = f.loads[id]
+	p.Load = f.loads[id].lapsed(f.now())
 	return p, true
 }
 
@@ -165,7 +167,7 @@ func (f *Follower) Run(ctx context.Context) error {
 		}
 
 		f.mu.Lock()
-		clear(f.loads)
+		f.endLoads()
 		f.mu.Unlock()
 
 		if read {
@@ -210,7 +212,7 @@ func (f *Follower) reload(ctx context.Context) error {
 	}
 
 	f.mu.Lock()
-	clear(f.loads)
+	f.endLoads()
 	f.printers, f.listed = listed, true
 	f.mu.Unlock()
 

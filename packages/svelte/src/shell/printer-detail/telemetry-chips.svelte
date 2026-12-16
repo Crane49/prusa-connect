@@ -30,7 +30,6 @@
     ChamberIcon,
     HeatbedIcon,
     NozzleIcon,
-    PopoverContent,
     PopoverDescription,
     PopoverHeader,
     PopoverTitle,
@@ -62,17 +61,30 @@
   import { slotLabel, toolLabel } from '../printers/tool-label';
   import { toolRowsOf } from './tool-rows';
   import NozzleEditor from './controls/nozzle-editor.svelte';
-  import type { CommandPort, TelemetrySource } from './types';
+  import FilamentPopover from './filament-popover.svelte';
+  import type { SendOutcome } from '../../data';
+  import type {
+    CommandPort,
+    FilamentPick,
+    FilamentPickerRequest,
+    TelemetrySource,
+  } from './types';
 
   let {
     telemetry,
     device,
     commands,
+    filamentPicker,
   }: {
     telemetry: TelemetrySource;
     device: Device;
     /** Absent, every chip is a reading and nothing here can be set. */
     commands?: CommandPort | undefined;
+    /**
+     * An installed extension's picker, drawn in place of the list of filament
+     * types. It is handed that list to draw when it has nothing to offer.
+     */
+    filamentPicker?: Snippet<[FilamentPickerRequest, Snippet]> | undefined;
   } = $props();
 
   // What a chip adds to `Badge`'s outline.
@@ -112,6 +124,8 @@
 
   /** A head or an MMU slot a load goes to, and the argument it is sent as. */
   interface FilamentTarget {
+    /** The head or the slot, as the printer's tool tree names it. */
+    id: string;
     label: string;
     argument: 'slot' | 'tool';
     value: string;
@@ -130,6 +144,7 @@
             const live = telemetry.value(`/tools/${row.id}/active`);
 
             return {
+              id: row.id,
               label: slotLabel(value),
               argument: 'slot',
               value,
@@ -142,6 +157,7 @@
   const headTargets = $derived<FilamentTarget[]>(
     tools.length > 1 && declaresArgument(device, VERBS.loadFilament, 'tool')
       ? tools.map((tool) => ({
+          id: toolArgument(tool.index),
           label: toolLabel(tool.index),
           argument: 'tool',
           value: toolArgument(tool.index),
@@ -198,17 +214,29 @@
     [load, unload, change].some((verb) => verb.kind !== 'absent'),
   );
 
-  /** What a load sends: the type, if any, and the target, if any. */
+  /** What a load sends: the type and the colour, if any, and the target, if any. */
   const loadArguments = (
     filamentType?: string,
+    color?: string,
   ): Record<string, string> | undefined => {
     const args = {
       ...(filamentType === undefined ? {} : { filament: filamentType }),
+      ...(color === undefined ? {} : { color }),
       ...targetArgument,
     };
 
     return Object.keys(args).length === 0 ? undefined : args;
   };
+
+  // The printer takes the colour of a filament only with the command that
+  // loads it. A picker hands it over as #RRGGBB, the one form the verb takes,
+  // and anything else would make the printer refuse the whole load.
+  const COLOR = /^#[\da-f]{6}$/i;
+  const colored = $derived(declaresArgument(device, fillVerb, 'color'));
+  // A picker is offered only where a pick can be sent at once.
+  const picking = $derived(
+    filamentPicker !== undefined && typed && !blocked(fill, busy),
+  );
 
   // An unload takes a head and never a slot: the head holds the filament of
   // one slot at a time.
@@ -230,10 +258,62 @@
     commands?.pending === undefined ? undefined : RUNNING[commands.pending],
   );
 
-  const sendFilament = (verb: string, args?: Record<string, string>): void => {
-    filamentOpen = false;
-    void commands?.onCommand(verb, args);
+  // The printer and the head the open menu is for.
+  const drawn = $derived(
+    filamentOpen ? `${device.id} ${target?.id ?? ''}` : undefined,
+  );
+
+  // An extension's picker writes the choice before it hands the pick over.
+  // The menu's own buttons wait for that, so no second load goes out and the
+  // head is not switched under the choice. The hold is for the picker on
+  // screen. A picker that is gone never ends its hold, so the hold ends when
+  // the menu shuts and when the picker leaves the open menu.
+  let writer = $state<string>();
+  const writing = $derived(writer !== undefined && writer === drawn);
+  const endHoldWithPicker = () => (): void => {
+    writer = undefined;
   };
+
+  const shutFilament = (): void => {
+    filamentOpen = false;
+    writer = undefined;
+  };
+
+  const sendFilament = (
+    verb: string,
+    args?: Record<string, string>,
+  ): Promise<SendOutcome> => {
+    shutFilament();
+    const sent = commands?.onCommand(verb, args);
+
+    // A port that answers nothing has taken the verb.
+    return sent instanceof Promise
+      ? sent
+      : Promise.resolve({ kind: commands ? 'accepted' : 'unsent' });
+  };
+
+  /**
+   * What sends a pick for the printer and the head the picker is drawn for.
+   * The picker answers after a request of its own, and the reader may be on
+   * another printer or another head by then. Such a pick is not sent.
+   */
+  const pickFor =
+    (at: string | undefined) =>
+    (pick: FilamentPick): Promise<SendOutcome> => {
+      if (at === undefined || drawn !== at) {
+        return Promise.resolve({ kind: 'unsent' });
+      }
+
+      return sendFilament(
+        fillVerb,
+        loadArguments(
+          pick.type === '' ? undefined : pick.type,
+          colored && pick.color !== undefined && COLOR.test(pick.color)
+            ? pick.color
+            : undefined,
+        ),
+      );
+    };
 
   const celsius = (value: number | undefined): string =>
     value === undefined
@@ -368,6 +448,28 @@
   {:else}
     {material}
   {/if}
+{/snippet}
+
+{#snippet filamentTypes()}
+  <div class="grid grid-cols-3 gap-2">
+    {#each PREHEAT_PRESETS as preset (preset.material)}
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={blocked(fill, busy)}
+        onclick={() => {
+          void sendFilament(fillVerb, loadArguments(preset.material));
+        }}
+      >
+        {preset.material}
+      </Button>
+    {/each}
+  </div>
+{/snippet}
+
+<!-- The type list as a picker draws it, inside the picker's edge-to-edge box. -->
+{#snippet paddedTypes()}
+  <div class="p-4">{@render filamentTypes()}</div>
 {/snippet}
 
 {#snippet nozzleIcon()}
@@ -510,7 +612,15 @@
           {@render materialText()}
         </Badge>
       {:else}
-        <Popover bind:open={filamentOpen}>
+        <Popover
+          bind:open={
+            () => filamentOpen,
+            (open) => {
+              if (open) filamentOpen = true;
+              else shutFilament();
+            }
+          }
+        >
           <PopoverTrigger>
             {#snippet child({ props: trigger })}
               <Badge variant="outline" size="md" numeric>
@@ -534,7 +644,14 @@
               </Badge>
             {/snippet}
           </PopoverTrigger>
-          <PopoverContent class="flex flex-col gap-3">
+          <!-- An extension's picker needs the width a position chip gives
+               it, and more once it opens its details beside the list. -->
+          <FilamentPopover
+            data-part="filament-menu"
+            sized={picking}
+            collisionPadding={8}
+            class="flex flex-col gap-3"
+          >
             <PopoverHeader>
               <PopoverTitle
                 >{t(
@@ -568,6 +685,7 @@
                     : 'printerDetail.filament.tool',
                 )}
                 class="flex-wrap justify-start"
+                disabled={writing}
                 value={target?.value ?? ''}
                 onValueChange={(next: string) => {
                   if (next !== '') picked = { device: device.id, value: next };
@@ -587,7 +705,7 @@
                 size="sm"
                 disabled={blocked(fill, busy)}
                 onclick={() => {
-                  sendFilament(fillVerb, loadArguments());
+                  void sendFilament(fillVerb, loadArguments());
                 }}
               >
                 {t(
@@ -604,41 +722,51 @@
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={blocked(fill, busy)}
+                disabled={blocked(fill, busy) || writing}
                 onclick={() => {
-                  sendFilament(fillVerb, loadArguments());
+                  void sendFilament(fillVerb, loadArguments());
                 }}
               >
                 {t('printerDetail.filament.loadFromPrinter')}
               </Button>
-              <div class="grid grid-cols-3 gap-2">
-                {#each PREHEAT_PRESETS as preset (preset.material)}
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={blocked(fill, busy)}
-                    onclick={() => {
-                      sendFilament(fillVerb, loadArguments(preset.material));
-                    }}
-                  >
-                    {preset.material}
-                  </Button>
-                {/each}
-              </div>
+              {#if picking && filamentPicker}
+                <!-- The picker runs from edge to edge, as it does under a
+                     position chip, and its own list scrolls. -->
+                <div
+                  data-picker-slot
+                  class="-mx-4 flex min-h-0 flex-col border-y border-border"
+                  {@attach endHoldWithPicker}
+                >
+                  {@render filamentPicker(
+                    {
+                      toolId: target?.id ?? '0',
+                      action: changing ? 'change' : 'load',
+                      onpick: pickFor(drawn),
+                      onbusy: (busy) => {
+                        writer = busy ? drawn : undefined;
+                      },
+                      onclose: shutFilament,
+                    },
+                    paddedTypes,
+                  )}
+                </div>
+              {:else}
+                {@render filamentTypes()}
+              {/if}
             {/if}
             {#if unload.kind !== 'absent'}
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={blocked(unload, busy)}
+                disabled={blocked(unload, busy) || writing}
                 onclick={() => {
-                  sendFilament(VERBS.unloadFilament, unloadArguments);
+                  void sendFilament(VERBS.unloadFilament, unloadArguments);
                 }}
               >
                 {t('printerDetail.filament.unload')}
               </Button>
             {/if}
-          </PopoverContent>
+          </FilamentPopover>
         </Popover>
       {/if}
     </dd>

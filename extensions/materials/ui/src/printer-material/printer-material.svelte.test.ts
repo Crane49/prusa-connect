@@ -1,12 +1,15 @@
 import type { Device, ReadonlyFleet } from '@prusa/connect-ui/domain';
+import { toast, Toaster } from '@prusa/connect-ui/primitives';
 import { createRawSnippet } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 import setup from '../index';
+import type { LoadOutcome } from './load-pick';
+import LoadPicker from './load-picker.svelte';
 import PrinterMaterial from './printer-material.svelte';
-import { type Answer, type Stub, stubHost } from '../test/host';
+import { type Answer, gate, type Stub, stubHost } from '../test/host';
 
 // The Tools tab of the printer page, over the module's own setup, as
 // the app mounts it in the device-tab slot.
@@ -1255,5 +1258,591 @@ describe('the material section', () => {
         await expect.element(button).toBeDisabled();
       }
     }
+  });
+
+  // The app's Filament menu draws this where it lists filament types. The
+  // app sends the load, so the picker keeps the choice and hands over a type
+  // and a colour.
+  describe('the picker of the Filament menu', () => {
+    const empty = (extra: Record<string, unknown> = {}) =>
+      tool('0', { reported: reported({ abbreviation: '' }), ...extra });
+    const kept: Answer = {
+      status: 202,
+      body: {
+        load_id: '',
+        material_uuid: 'a',
+        material_name: 'PLA a',
+        state: 'waiting',
+      },
+    };
+    const mount = async (
+      options: {
+        toolId?: string;
+        action?: 'load' | 'change';
+        outcome?: LoadOutcome;
+      } = {},
+    ) => {
+      const picks: unknown[] = [];
+      const busy: boolean[] = [];
+      let closed = 0;
+      const props = {
+        deviceId: 'core',
+        toolId: options.toolId ?? '0',
+        ...(options.action === undefined ? {} : { action: options.action }),
+        onpick: (pick: unknown) => {
+          picks.push(pick);
+
+          return Promise.resolve<LoadOutcome>(
+            options.outcome ?? { kind: 'accepted' },
+          );
+        },
+        onbusy: (writing: boolean) => busy.push(writing),
+        onclose: () => {
+          closed += 1;
+        },
+        fallback: createRawSnippet(() => ({
+          render: () => '<p>The list of filament types</p>',
+        })),
+      };
+      const { rerender } = await render(LoadPicker, props);
+
+      return {
+        picks,
+        busy,
+        closed: () => closed,
+        /** The app's menu moves to another head of the printer. */
+        moveTo: (toolId: string) => rerender({ ...props, toolId }),
+      };
+    };
+    const cancelled = (stub: Stub) =>
+      stub.calls.filter((c) => c.method === 'DELETE').map((c) => c.url);
+    const types = () => page.getByText('The list of filament types');
+    /** The tools with a choice kept for the next load of tool 0. */
+    const next = (extra: Record<string, unknown>) =>
+      printer(
+        [
+          empty({
+            pending: {
+              load_id: '',
+              material_uuid: 'b',
+              material_name: 'PLA b',
+              ...extra,
+            },
+          }),
+        ],
+        { load_finished: true },
+      );
+
+    it('keeps the spool for the next load, then hands over its type and colour', async () => {
+      const stub = started({
+        [TOOLS]: [printer([empty()])],
+        [`${M}/materials/a/spools`]: [
+          { status: 200, body: { spools: [spool(7)], total: 1 } },
+        ],
+        [`${TOOLS}/0`]: [kept],
+      });
+      const { picks, busy } = await mount();
+
+      await expect
+        .element(
+          page.getByRole('button', { name: 'Use what the printer reports' }),
+        )
+        .not.toBeInTheDocument();
+      const load = page.getByRole('button', { name: 'Load', exact: true });
+      await expect.element(load).toBeDisabled();
+      await page.getByRole('button', { name: /^PLA a/ }).click();
+      await page.getByRole('combobox', { name: 'Spool', exact: true }).click();
+      await page.getByRole('option', { name: /Spool #7/ }).click();
+      expect(picks).toEqual([]);
+      await load.click();
+
+      await expect
+        .poll(() => picks)
+        .toEqual([{ type: 'PLA', color: '#ff0000' }]);
+      expect(sent(stub, 'PUT')).toEqual([{ spool_id: 7, next_load: true }]);
+      // The app holds its own load buttons while the choice is kept.
+      expect(busy).toEqual([true, false]);
+      expect(cancelled(stub)).toEqual([]);
+    });
+
+    // A spool made from a tag keeps the tag's colour, which may differ from
+    // its material's. The printer is told the colour of the filament loaded.
+    it('hands over the colour of the spool, not of its material', async () => {
+      started({
+        [TOOLS]: [printer([empty()])],
+        [`${M}/materials/a/spools`]: [
+          {
+            status: 200,
+            body: {
+              spools: [spool(7, { color_rgba: '#00ff00ff' })],
+              total: 1,
+            },
+          },
+        ],
+        [`${TOOLS}/0`]: [kept],
+      });
+      const { picks } = await mount();
+
+      await page.getByRole('button', { name: /^PLA a/ }).click();
+      await page.getByRole('combobox', { name: 'Spool', exact: true }).click();
+      await page.getByRole('option', { name: /Spool #7/ }).click();
+      await page.getByRole('button', { name: 'Load', exact: true }).click();
+
+      await expect
+        .poll(() => picks)
+        .toEqual([{ type: 'PLA', color: '#00ff00' }]);
+    });
+
+    // A printer takes a filament name of seven characters at most.
+    const silk = (extra: Record<string, unknown> = {}): Answer => ({
+      status: 200,
+      body: {
+        rows: [{ ...row('b', 0), type: 'PLA-Silk', ...extra }, row('a', 2)],
+        total: 2,
+        stock_g: 800,
+        stock_spools: 2,
+      },
+    });
+    const asks = () =>
+      page.getByText(
+        "The printer gets no type name for this material, so it reads the spool's NFC tag or asks for the type on its screen.",
+      );
+
+    it('hands over the abbreviation of a material whose type the printer cannot take', async () => {
+      started({
+        [TOOLS]: [printer([empty()])],
+        [`${M}/materials`]: [silk({ abbreviation: 'SILK' })],
+        [`${TOOLS}/0`]: [kept],
+      });
+      const { picks } = await mount();
+
+      await page.getByRole('button', { name: /^PLA b/ }).click();
+      await expect
+        .element(page.getByRole('button', { name: 'Load', exact: true }))
+        .toBeEnabled();
+      await expect.element(asks()).not.toBeInTheDocument();
+      await page.getByRole('button', { name: 'Load', exact: true }).click();
+
+      await expect
+        .poll(() => picks)
+        .toEqual([{ type: 'SILK', color: '#ff0000' }]);
+    });
+
+    // A spool has no abbreviation of its own, so its material's is handed over.
+    it('hands over the abbreviation of the material of a picked spool', async () => {
+      started({
+        [TOOLS]: [printer([empty()])],
+        [`${M}/materials`]: [
+          {
+            status: 200,
+            body: {
+              rows: [
+                { ...row('a', 2), type: 'PLA-Silk', abbreviation: 'SILK' },
+              ],
+              total: 1,
+              stock_g: 800,
+              stock_spools: 2,
+            },
+          },
+        ],
+        [`${M}/materials/a/spools`]: [
+          {
+            status: 200,
+            body: { spools: [spool(7, { type: 'PLA-Silk' })], total: 1 },
+          },
+        ],
+        [`${TOOLS}/0`]: [kept],
+      });
+      const { picks } = await mount();
+
+      await page.getByRole('button', { name: /^PLA a/ }).click();
+      await page.getByRole('combobox', { name: 'Spool', exact: true }).click();
+      await page.getByRole('option', { name: /Spool #7/ }).click();
+      await expect.element(asks()).not.toBeInTheDocument();
+      await page.getByRole('button', { name: 'Load', exact: true }).click();
+
+      await expect
+        .poll(() => picks)
+        .toEqual([{ type: 'SILK', color: '#ff0000' }]);
+    });
+
+    it('says the printer will ask for the type when no name of the material fits', async () => {
+      started({
+        [TOOLS]: [printer([empty()])],
+        [`${M}/materials`]: [silk()],
+        [`${TOOLS}/0`]: [kept],
+      });
+      const { picks } = await mount();
+      const load = page.getByRole('button', { name: 'Load', exact: true });
+
+      await expect.element(asks()).not.toBeInTheDocument();
+      await page.getByRole('button', { name: /^PLA b/ }).click();
+      await expect.element(asks()).toBeVisible();
+      await expect
+        .element(load)
+        .toHaveAccessibleDescription(/asks for the type/);
+      await load.click();
+
+      await expect.poll(() => picks).toEqual([{ type: '', color: '#ff0000' }]);
+
+      // A material the printer takes by its type says nothing.
+      await page.getByRole('button', { name: /^PLA a/ }).click();
+      await expect.element(asks()).not.toBeInTheDocument();
+    });
+
+    // The app's menu says Change filament over a head that holds some.
+    it('words its button after a change', async () => {
+      started({ [TOOLS]: [printer([empty()])], [`${TOOLS}/0`]: [kept] });
+      const { picks } = await mount({ action: 'change' });
+
+      await page.getByRole('button', { name: /^PLA b/ }).click();
+      await page.getByRole('button', { name: 'Change', exact: true }).click();
+
+      await expect.poll(() => picks).toHaveLength(1);
+    });
+
+    it('keeps a material with no spool, on the MMU slot it was asked for', async () => {
+      const stub = started({
+        [TOOLS]: [
+          printer([
+            tool('0'),
+            tool('0.0', { reported: reported() }),
+            tool('0.1', { reported: reported({ abbreviation: '' }) }),
+          ]),
+        ],
+        [`${TOOLS}/0.1`]: [kept],
+      });
+      const { picks } = await mount({ toolId: '0.1' });
+
+      await page.getByRole('button', { name: /^PLA b/ }).click();
+      await page.getByRole('button', { name: 'Load', exact: true }).click();
+
+      await expect
+        .poll(() => picks)
+        .toEqual([{ type: 'PLA', color: '#ff0000' }]);
+      expect(sent(stub, 'PUT')).toEqual([
+        { material_uuid: 'b', next_load: true },
+      ]);
+    });
+
+    // The app must not load a spool the module did not keep: the load would
+    // end with nothing to assign.
+    it('hands over nothing when the module refuses the choice', async () => {
+      started({
+        [TOOLS]: [printer([empty()])],
+        [`${TOOLS}/0`]: [
+          refused(409, 'materials/TOOL_REFUSED', {
+            reason: 'busy',
+            state: 'BUSY',
+          }),
+        ],
+      });
+      const { picks } = await mount();
+
+      await page.getByRole('button', { name: /^PLA b/ }).click();
+      await page.getByRole('button', { name: 'Load', exact: true }).click();
+
+      await expect
+        .element(
+          page.getByText(
+            'Not available while the printer is changing filament',
+          ),
+        )
+        .toBeVisible();
+      expect(picks).toEqual([]);
+    });
+
+    // The printer refused the load, or the app did not send it. The choice
+    // would wait for the next busy period of the printer, which is somebody
+    // else's load, so it is cancelled and the person is told. A printer that
+    // refuses because it is busy has started that period already.
+    it.each([
+      ['refused', ''],
+      ['unsent', ''],
+      ['refused', 'l1'],
+    ] as const)(
+      'cancels the choice when the load is %s and the choice names the load %j',
+      async (kind, loadId) => {
+        const stub = started({
+          [TOOLS]: [
+            printer([empty()]),
+            next({ state: 'waiting', load_id: loadId }),
+          ],
+          [`${TOOLS}/0`]: [kept],
+        });
+        await render(Toaster);
+        const { picks } = await mount({ outcome: { kind } });
+
+        await page.getByRole('button', { name: /^PLA b/ }).click();
+        await page.getByRole('button', { name: 'Load', exact: true }).click();
+
+        await expect
+          .poll(() => cancelled(stub))
+          .toEqual([`${TOOLS}/0/pending`]);
+        expect(picks).toHaveLength(1);
+        await expect
+          .element(
+            page.getByText(
+              'The printer started no load, so Materials did not assign the selection.',
+            ),
+          )
+          .toBeVisible();
+      },
+    );
+
+    // Nobody saw how the load ended: the person left the printer's page, or
+    // no answer arrived. The printer may still run it, and it may not have
+    // turned busy yet, so the choice stays whether or not it names a load.
+    // Nothing is said: the app has said that the outcome is unknown. A choice
+    // whose load never starts is discarded after two minutes.
+    it.each(['l1', ''])(
+      'keeps the choice that names the load %j when nobody saw how the load ended',
+      async (loadId) => {
+        const stub = started({
+          [TOOLS]: [
+            printer([empty()]),
+            next({ state: 'waiting', load_id: loadId }),
+          ],
+          [`${TOOLS}/0`]: [kept],
+        });
+        // A message of an earlier test may still be on the page, so the
+        // call is watched and the page is not read.
+        const said = vi.spyOn(toast, 'error');
+        onTestFinished(() => {
+          said.mockRestore();
+        });
+        const { picks } = await mount({
+          outcome: { kind: 'refused', unknown: true },
+        });
+
+        await page.getByRole('button', { name: /^PLA b/ }).click();
+        await page.getByRole('button', { name: 'Load', exact: true }).click();
+
+        await expect.poll(() => picks).toHaveLength(1);
+        // A cancel and a message would follow the pick at once.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(cancelled(stub)).toEqual([]);
+        expect(said).not.toHaveBeenCalled();
+      },
+    );
+
+    // The menu shut before it sent the load, so a fault kept in the picker
+    // would be shown to nobody. The choice still waits, and the person must
+    // know that the next load takes it.
+    it.each([
+      [
+        'the cancel fails',
+        { [`${TOOLS}/0/pending`]: [refused(503, 'core.module/UNAVAILABLE')] },
+        [`${TOOLS}/0/pending`],
+      ],
+      [
+        'the tools cannot be read',
+        {
+          [TOOLS]: [
+            printer([empty()]),
+            refused(503, 'core.module/UNAVAILABLE'),
+          ],
+        },
+        [],
+      ],
+    ])(
+      'says that the choice still waits when the load is refused and %s',
+      async (_name, routed, cancels) => {
+        const stub = started({
+          [TOOLS]: [printer([empty()]), next({ state: 'waiting' })],
+          [`${TOOLS}/0`]: [kept],
+          ...routed,
+        });
+        await render(Toaster);
+        await mount({ outcome: { kind: 'refused' } });
+
+        await page.getByRole('button', { name: /^PLA b/ }).click();
+        await page.getByRole('button', { name: 'Load', exact: true }).click();
+
+        await expect
+          .element(
+            page.getByText(
+              'Materials could not cancel the selection. The next load that ends on this tool may take it.',
+            ),
+          )
+          .toBeVisible();
+        expect(cancelled(stub)).toEqual(cancels);
+      },
+    );
+
+    // A load that ends refused may still have run: a person cancelled it at
+    // the printer. The rules have read the tool, and their answer stays.
+    it.each([
+      ['a choice the rules assigned', { state: 'assigned', load_id: 'l1' }],
+      [
+        'a choice the rules discarded',
+        { state: 'discarded', load_id: 'l1', reason: 'not-loaded' },
+      ],
+    ])('leaves %s when the load is refused', async (_name, pending) => {
+      const stub = started({
+        [TOOLS]: [printer([empty()]), next(pending)],
+        [`${TOOLS}/0`]: [kept],
+      });
+      const { picks } = await mount({ outcome: { kind: 'refused' } });
+
+      await page.getByRole('button', { name: /^PLA b/ }).click();
+      await page.getByRole('button', { name: 'Load', exact: true }).click();
+
+      await expect
+        .poll(
+          () =>
+            stub.calls.filter(
+              (c) => c.method === 'GET' && c.url.endsWith(TOOLS),
+            ).length,
+        )
+        .toBe(2);
+      expect(picks).toHaveLength(1);
+      expect(cancelled(stub)).toEqual([]);
+    });
+
+    // The choice is kept with a request, and the app's menu may show another
+    // head by the time it answers. The load would go to that head.
+    it('sends no load for a choice kept after the menu moved on', async () => {
+      const held = gate();
+      const stub = started({
+        [TOOLS]: [
+          printer([empty(), tool('1', { reported: reported() })]),
+          next({ state: 'waiting' }),
+        ],
+        [`${TOOLS}/0`]: [{ ...kept, held: held.held }],
+      });
+      const { picks, busy, moveTo } = await mount();
+
+      await page.getByRole('button', { name: /^PLA b/ }).click();
+      await page.getByRole('button', { name: 'Load', exact: true }).click();
+      await expect.poll(() => sent(stub, 'PUT')).toHaveLength(1);
+      await moveTo('1');
+      held.open();
+
+      await expect.poll(() => cancelled(stub)).toEqual([`${TOOLS}/0/pending`]);
+      expect(picks).toEqual([]);
+      expect(busy).toEqual([true]);
+    });
+
+    // A choice for a load that has not started names no load. It waits for
+    // one, however long ago the last load finished, so the tools are not read
+    // again and again for it.
+    it('shows the choice waiting on the tile and reads the tools once', async () => {
+      const stub = started({ [TOOLS]: [next({ state: 'waiting' })] });
+      await draw(stub);
+
+      await expect
+        .element(page.getByText('Selected for this load: PLA b'))
+        .toBeVisible();
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      expect(
+        stub.calls.filter((c) => c.method === 'GET' && c.url.endsWith(TOOLS)),
+      ).toHaveLength(1);
+    });
+
+    it('says the printer started no load', async () => {
+      const stub = started({
+        [TOOLS]: [next({ state: 'discarded', reason: 'not-started' })],
+      });
+      await draw(stub);
+
+      await expect
+        .element(
+          page.getByText(
+            'The printer started no load, so Materials did not assign the selection.',
+          ),
+        )
+        .toBeVisible();
+    });
+
+    it('shuts the menu on Cancel', async () => {
+      const stub = started({ [TOOLS]: [printer([empty()])] });
+      const { closed } = await mount();
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+      expect(closed()).toBe(1);
+      expect(sent(stub, 'PUT')).toEqual([]);
+    });
+
+    // The tools may answer before the core says whether the person may
+    // change the stock. The list of types drawn for that moment would be
+    // replaced by the spools under the cursor, and a click there would send a
+    // load with no colour.
+    it('draws nothing to click until the core says who may write', async () => {
+      const access = gate();
+      const stub = stubHost([{ status: 200, body: {} }], {
+        mayOperateAfter: access.held,
+        routed: {
+          [TOOLS]: [printer([empty()])],
+          [`${M}/materials`]: [{ status: 200, body: { rows: [], total: 0 } }],
+        },
+      });
+      void setup(stub.host);
+      await mount();
+
+      await expect
+        .poll(() => stub.calls.filter((c) => c.url.endsWith(TOOLS)).length)
+        .toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await expect.element(types()).not.toBeInTheDocument();
+      access.open();
+
+      await expect
+        .element(page.getByRole('button', { name: 'Load', exact: true }))
+        .toBeVisible();
+      await expect.element(types()).not.toBeInTheDocument();
+    });
+
+    // Where the module can keep no choice, the app's own list is drawn.
+    it.each([
+      ['a tool that reports no material', printer([tool('0')]), true],
+      [
+        'a printer that is printing',
+        printer([empty({ assign: 'printing' })], { state: 'PRINTING' }),
+        true,
+      ],
+      [
+        'a paused print',
+        printer([empty({ assign: 'printing' })], { state: 'PAUSED' }),
+        true,
+      ],
+      [
+        'a printer that is not connected',
+        printer([empty()], { connected: false }),
+        true,
+      ],
+      [
+        'a person who may not operate the printer',
+        printer([empty()], { may_operate: false }),
+        true,
+      ],
+      ['a person who may not change the stock', printer([empty()]), false],
+      ['a tool the printer does not have', printer([tool('1')]), true],
+      [
+        'a printer the module does not know',
+        refused(404, 'materials/NOT_FOUND'),
+        true,
+      ],
+      ['a read that failed', refused(503, 'core.module/UNAVAILABLE'), true],
+    ])(
+      'draws the list of filament types for %s',
+      async (_name, answer, mayOperate) => {
+        const stub = stubHost([{ status: 200, body: {} }], {
+          mayOperate,
+          routed: {
+            [TOOLS]: [answer],
+            [`${M}/materials`]: [{ status: 200, body: { rows: [], total: 0 } }],
+          },
+        });
+        void setup(stub.host);
+        await mount();
+
+        await expect.element(types()).toBeVisible();
+        await expect
+          .element(page.getByRole('button', { name: 'Load', exact: true }))
+          .not.toBeInTheDocument();
+      },
+    );
   });
 });
