@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -39,6 +40,11 @@ type fakeFleet struct {
 	failed  error
 	// accepts is the time each print and each send was given to be accepted.
 	accepts []time.Duration
+	// folderErr is what Folder answers, and folderSlow makes it wait for its
+	// context to end first. folders records each target asked about.
+	folderErr  error
+	folderSlow bool
+	folders    []string
 }
 
 type printed struct {
@@ -88,6 +94,21 @@ func (f *fakeFleet) Send(
 	f.landed = append(f.landed, printed{principal: principal, id: id, storage: storage, source: source, target: target})
 
 	return nil
+}
+
+func (f *fakeFleet) Folder(ctx context.Context, _, _, target string) error {
+	f.mu.Lock()
+	f.folders = append(f.folders, target)
+	err, slow := f.folderErr, f.folderSlow
+	f.mu.Unlock()
+
+	if slow {
+		<-ctx.Done()
+
+		return ctx.Err()
+	}
+
+	return err
 }
 
 type fakeAccess struct {
@@ -166,7 +187,7 @@ func newRig(t *testing.T) *rig {
 
 	service := link.New(link.Options{
 		Fleet: r.fleet, Access: fakeAccess{allowed: true}, Files: r.files,
-		Data: r.data, Version: "0.1.0",
+		Data: r.data, Version: "0.1.0", FolderWait: 50 * time.Millisecond,
 	})
 
 	r.handler = routes.New(routes.Host{
@@ -229,8 +250,8 @@ func TestTheVersionIsWhatPrusaSlicerTakesForPrusaLink(t *testing.T) {
 		t.Fatalf("version %v: PrusaSlicer needs api and a text that starts with PrusaLink", body)
 	}
 
-	if caps, _ := body["capabilities"].(map[string]any); caps["upload-by-put"] != true {
-		t.Fatalf("capabilities %v, want upload-by-put", body["capabilities"])
+	if caps, _ := body["capabilities"].(map[string]any); caps["upload-by-put"] != false {
+		t.Fatalf("capabilities %v, want upload-by-put false", body["capabilities"])
 	}
 
 	if body["hostname"] != "Workshop MK4" {
@@ -595,14 +616,166 @@ func TestAFormWithPrintFalseLandsTheFile(t *testing.T) {
 	}
 }
 
-func TestAFormWithAFolderIsRefused(t *testing.T) {
+// A form goes into the folder it names, with or without a print, and a
+// folder a Windows slicer writes with backslashes or one with a space and an
+// accent lands as written.
+func TestAFormLandsInItsFolder(t *testing.T) {
+	for _, tc := range []struct{ field, want string }{
+		{"plast/petg", "/usb/plast/petg/benchy.gcode"},
+		{"plast\\petg", "/usb/plast/petg/benchy.gcode"},
+		{"/plast/petg/", "/usb/plast/petg/benchy.gcode"},
+		{"Můj plast", "/usb/Můj plast/benchy.gcode"},
+	} {
+		for _, start := range []string{"true", "false"} {
+			t.Run(tc.field+" "+start, func(t *testing.T) {
+				r := newRig(t)
+				body, contentType := formBody(t, start, tc.field, "benchy.gcode", "G28\n")
+				r.stage(body)
+
+				rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+				if rec.Code != http.StatusCreated {
+					t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+				}
+
+				sent := append(r.fleet.printed, r.fleet.landed...)
+				if len(sent) != 1 || sent[0].target != tc.want || (start == "true") != (len(r.fleet.printed) == 1) {
+					t.Fatalf("printed %v, landed %v, want %s", r.fleet.printed, r.fleet.landed, tc.want)
+				}
+
+				if len(r.fleet.folders) != 1 || r.fleet.folders[0] != path.Dir(tc.want) {
+					t.Fatalf("asked about %v, want %s", r.fleet.folders, path.Dir(tc.want))
+				}
+			})
+		}
+	}
+}
+
+// A folder the printer cannot hold is refused before anything is read.
+func TestAFormWithABadFolderIsRefused(t *testing.T) {
+	for _, folder := range []string{
+		"a//b", ".", "..", "a/../b", "a:b", "a.", "a ", "a\x07b",
+		strings.Repeat("a", 249), strings.Repeat("a/", 520),
+	} {
+		t.Run(folder, func(t *testing.T) {
+			r := newRig(t)
+			body, contentType := formBody(t, "true", folder, "benchy.gcode", "G28\n")
+			r.stage(body)
+
+			rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+			if rec.Code != http.StatusBadRequest || len(r.fleet.printed) != 0 || len(r.fleet.folders) != 0 {
+				t.Fatalf("status %d, printed %v, asked %v", rec.Code, r.fleet.printed, r.fleet.folders)
+			}
+		})
+	}
+}
+
+func TestATargetOverTheCoresLimitIsRefused(t *testing.T) {
 	r := newRig(t)
-	body, contentType := formBody(t, "true", "parts", "benchy.gcode", "G28\n")
+	// Each segment is within its bound and the whole target is not.
+	folder := strings.Repeat(strings.Repeat("a", 200)+"/", 4) + strings.Repeat("b", 200)
+	body, contentType := formBody(t, "true", folder, strings.Repeat("n", 100)+".gcode", "G28\n")
 	r.stage(body)
 
 	rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
-	if rec.Code != http.StatusBadRequest || len(r.fleet.printed) != 0 {
-		t.Fatalf("status %d, printed %v", rec.Code, r.fleet.printed)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+	}
+}
+
+// A folder the printer did not open is a conflict that names it, and leaves
+// nothing behind: nothing sent, nothing in the print folder, incoming/ or the
+// Save to storage folder.
+func TestAFolderThatDidNotOpenIsAConflictAndLeavesNothing(t *testing.T) {
+	r := newRig(t)
+	r.keep(`{"storage": "local", "folder": "prints"}`)
+	r.fleet.folderErr = link.ErrNoFolder
+
+	for _, start := range []string{"true", "false"} {
+		body, contentType := formBody(t, start, "plast", "benchy.gcode", "G28\n")
+		r.stage(body)
+
+		rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+		}
+
+		want := "The printer could not open the folder plast on its USB drive. " +
+			"Create it there first, or leave the folder empty."
+		if got, _ := decode(t, rec)["message"].(string); got != want {
+			t.Fatalf("message %q, want %q", got, want)
+		}
+	}
+
+	if len(r.fleet.printed)+len(r.fleet.landed) != 0 || len(r.files.written) != 0 {
+		t.Fatalf("printed %v, landed %v, written %v", r.fleet.printed, r.fleet.landed, r.files.written)
+	}
+
+	for _, folder := range []string{"print", "incoming"} {
+		if entries, _ := os.ReadDir(filepath.Join(r.data, folder)); len(entries) != 0 {
+			t.Fatalf("%s/ keeps %d entries", folder, len(entries))
+		}
+	}
+}
+
+// A read the printer did not finish, or one that outlasts the wait, does not
+// say the folder is missing, so the file is sent.
+func TestAFolderReadThatDoesNotFinishLetsTheFileGo(t *testing.T) {
+	for name, set := range map[string]func(*fakeFleet){
+		"unread": func(f *fakeFleet) { f.folderErr = link.ErrFolderUnread },
+		"slow":   func(f *fakeFleet) { f.folderSlow = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			set(r.fleet)
+
+			body, contentType := formBody(t, "false", "plast", "benchy.gcode", "G28\n")
+			r.stage(body)
+
+			rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+			if rec.Code != http.StatusCreated || len(r.fleet.landed) != 1 ||
+				r.fleet.landed[0].target != "/usb/plast/benchy.gcode" {
+				t.Fatalf("status %d, landed %v, body %s", rec.Code, r.fleet.landed, rec.Body)
+			}
+		})
+	}
+}
+
+// The folder check keeps the answers of the other refusals.
+func TestAFolderCheckKeepsTheRefusalsOfTheDoor(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code int
+	}{
+		{link.ErrBusy, http.StatusConflict},
+		{link.ErrNotReady, http.StatusConflict},
+		{link.ErrDenied, http.StatusForbidden},
+	} {
+		t.Run(tc.err.Error(), func(t *testing.T) {
+			r := newRig(t)
+			r.fleet.folderErr = tc.err
+
+			body, contentType := formBody(t, "false", "plast", "benchy.gcode", "G28\n")
+			r.stage(body)
+
+			rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+			if rec.Code != tc.code || len(r.fleet.landed) != 0 {
+				t.Fatalf("status %d, landed %v", rec.Code, r.fleet.landed)
+			}
+		})
+	}
+}
+
+// An upload with no folder never asks the printer about one.
+func TestAnUploadWithNoFolderAsksNothing(t *testing.T) {
+	r := newRig(t)
+	r.fleet.folderErr = link.ErrNoFolder
+
+	body, contentType := formBody(t, "true", "", "benchy.gcode", "G28\n")
+	r.stage(body)
+
+	rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+	if rec.Code != http.StatusCreated || len(r.fleet.folders) != 0 {
+		t.Fatalf("status %d, asked %v", rec.Code, r.fleet.folders)
 	}
 }
 

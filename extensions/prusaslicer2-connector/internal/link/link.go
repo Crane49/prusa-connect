@@ -46,6 +46,19 @@ const (
 	forbiddenNameChars = "\\/:*?\"<>|"
 )
 
+// The bounds a folder is held to. Each segment is a name on the USB drive, so
+// it is held to the same bytes as a file name, and the whole target is held
+// to the longest path the core takes.
+const (
+	maxTargetBytes = 1024
+	usbRoot        = "/usb"
+)
+
+// folderWait is how long an upload waits for the printer to say whether a
+// folder exists. A printer that is slow to read a large folder is not told
+// the folder is missing: the file is sent and waits its turn behind the read.
+const folderWait = 15 * time.Second
+
 // printExtensions are the file extensions a Prusa printer prints.
 //
 //nolint:gochecknoglobals // a fixed set, read-only.
@@ -84,6 +97,10 @@ type Fleet interface {
 	Print(ctx context.Context, principal, id, storage, source, target string, accept time.Duration) error
 	// Send is Print without the start: the file only lands on the printer.
 	Send(ctx context.Context, principal, id, storage, source, target string, accept time.Duration) error
+	// Folder asks whether the printer holds the folder at target, such as
+	// /usb/models. nil means it does. ErrNoFolder means it did not open as a
+	// folder, and ErrFolderUnread means the read did not finish.
+	Folder(ctx context.Context, principal, id, target string) error
 }
 
 // Access answers whether a person may print on a printer.
@@ -100,6 +117,12 @@ var (
 	ErrPrintRefused = errors.New("link: the printer refused to start the print")
 	ErrBusy         = errors.New("link: the printer or the server is busy")
 	ErrNoStorage    = errors.New("link: no such storage")
+	// ErrNoFolder is a folder the printer did not open as a folder. The host
+	// gives no cause for a failed listing, so this covers a folder that is
+	// missing and any other failure to read it.
+	ErrNoFolder = errors.New("link: the printer could not open the folder")
+	// ErrFolderUnread is a folder read that did not finish.
+	ErrFolderUnread = errors.New("link: the printer did not finish reading the folder")
 	// ErrCannotAsk is an Access the operator did not let the module ask. The
 	// print itself is then the check.
 	ErrCannotAsk = errors.New("link: the module may not ask whether a person may print")
@@ -119,6 +142,8 @@ type Options struct {
 	Version string
 	// Now is the clock. Nil is time.Now.
 	Now func() time.Time
+	// FolderWait is how long a folder check may take. Zero is folderWait.
+	FolderWait time.Duration
 }
 
 // Service answers the PrusaLink requests.
@@ -129,6 +154,8 @@ type Service struct {
 	data    string
 	version string
 	now     func() time.Time
+	// folderWait bounds a folder check.
+	folderWait time.Duration
 
 	next atomic.Uint64
 	// keepMu guards keepFile.
@@ -145,15 +172,21 @@ func New(opts Options) *Service {
 		now = time.Now
 	}
 
+	wait := opts.FolderWait
+	if wait <= 0 {
+		wait = folderWait
+	}
+
 	return &Service{
 		fleet: opts.Fleet, access: opts.Access, files: opts.Files,
-		data: opts.Data, version: opts.Version, now: now,
+		data: opts.Data, version: opts.Version, now: now, folderWait: wait,
 	}
 }
 
 // Version answers GET api/version. PrusaSlicer reads api and text, and from
-// capabilities whether it may send the file with PUT. The printer is read
-// first, so a wrong address or a credential that cannot see the printer fails
+// capabilities whether it may send the file with PUT. It is told no, so the
+// slicer sends a form, which carries the folder in a field and not in the
+// address. The printer is read first, so a wrong address or a credential that cannot see the printer fails
 // the slicer's connection test.
 func (s *Service) Version(w http.ResponseWriter, r *http.Request, principal, printerID string) {
 	printer, err := s.fleet.Printer(r.Context(), principal, printerID)
@@ -172,7 +205,7 @@ func (s *Service) Version(w http.ResponseWriter, r *http.Request, principal, pri
 		"text":     "PrusaLink",
 		"hostname": printer.Name,
 		"capabilities": map[string]any{
-			"upload-by-put": true,
+			"upload-by-put": false,
 		},
 	})
 }
@@ -208,6 +241,9 @@ type Upload struct {
 	Storage   string
 	// Name is the file's name, with no folder.
 	Name string
+	// Folder is the folder on the printer's USB drive the file goes into,
+	// with / between segments and none at either end. Empty is the root.
+	Folder string
 	// File is the body, relative to the data folder.
 	File string
 	// Print reports Print-After-Upload, or print=true in a form.
@@ -238,9 +274,9 @@ func (s *Service) Put(w http.ResponseWriter, r *http.Request, upload Upload) {
 	s.finish(r.Context(), w, upload)
 }
 
-// Post answers POST api/files/{storage}, the form PrusaSlicer 2.5 and older
-// send: the file in the part named file, the folder in path and print=true to
-// start it.
+// Post answers POST api/files/{storage}, the form PrusaSlicer sends when the
+// version answer says it may not use PUT: the file in the part named file,
+// the folder in path and print=true to start it.
 func (s *Service) Post(w http.ResponseWriter, r *http.Request, upload Upload) {
 	upload.began = s.now()
 
@@ -260,14 +296,9 @@ func (s *Service) Post(w http.ResponseWriter, r *http.Request, upload Upload) {
 	}
 	defer s.discard(posted.file)
 
-	if posted.folder != "" {
-		badRequest("A folder is not supported. Leave the folder in the upload dialog empty.").Write(w)
-
-		return
-	}
-
 	upload.File = posted.file
 	upload.Name = posted.name
+	upload.Folder = posted.folder
 	upload.Print = posted.print
 
 	s.finish(r.Context(), w, upload)
@@ -294,7 +325,19 @@ func (s *Service) finish(ctx context.Context, w http.ResponseWriter, upload Uplo
 		return
 	}
 
+	if bad, refused := checkFolder(upload.Folder, upload.Name); refused {
+		bad.Write(w)
+
+		return
+	}
+
 	if err = s.deliver(ctx, upload, printer); err != nil {
+		if errors.Is(err, ErrNoFolder) {
+			noFolder(upload.Printer, upload.Folder, err).Write(w)
+
+			return
+		}
+
 		refusal(upload.Printer, err).Write(w)
 
 		return
@@ -315,6 +358,12 @@ func (s *Service) deliver(ctx context.Context, upload Upload, printer Printer) e
 
 	if upload.Print && !printableStates[printer.State] {
 		return fmt.Errorf("%w: it is %s", ErrNotReady, strings.ToLower(printer.State))
+	}
+
+	target := path.Join(usbRoot, upload.Folder, upload.Name)
+
+	if err := s.checkTarget(ctx, upload); err != nil {
+		return err
 	}
 
 	body := filepath.Join(s.data, filepath.FromSlash(upload.File))
@@ -355,7 +404,7 @@ func (s *Service) deliver(ctx context.Context, upload Upload, printer Printer) e
 		send = s.fleet.Print
 	}
 
-	err = send(ctx, upload.Principal, upload.Printer, "", source, "/usb/"+upload.Name, s.acceptLeft(upload.began))
+	err = send(ctx, upload.Principal, upload.Printer, "", source, target, s.acceptLeft(upload.began))
 	if refusedBeforeTransfer(err) {
 		_ = os.RemoveAll(filepath.Dir(kept))
 	}
@@ -380,6 +429,30 @@ func (s *Service) acceptLeft(began time.Time) time.Duration {
 	}
 
 	return max(answerGoal-s.now().Sub(began), answerFloor)
+}
+
+// checkTarget asks the printer for the folder of an upload. An upload with no
+// folder asks nothing. A read that outlasts folderWait, or that did not
+// finish, lets the file go: the send waits behind the read, and the printer
+// refuses it if the folder is not there.
+func (s *Service) checkTarget(ctx context.Context, upload Upload) error {
+	if upload.Folder == "" {
+		return nil
+	}
+
+	asked, cancel := context.WithTimeout(ctx, s.folderWait)
+	defer cancel()
+
+	err := s.fleet.Folder(asked, upload.Principal, upload.Printer, path.Join(usbRoot, upload.Folder))
+
+	switch {
+	case err == nil, errors.Is(err, ErrFolderUnread):
+		return nil
+	case ctx.Err() == nil && asked.Err() != nil:
+		return nil
+	}
+
+	return err
 }
 
 // refusedBeforeTransfer reports a print the host refused before the printer
@@ -434,6 +507,34 @@ func checkName(name string) (Reply, bool) {
 		return badRequest("The file name holds a character a printer does not accept."), true
 	case len(name) > maxFileNameBytes:
 		return badRequest("The file name is too long."), true
+	}
+
+	return Reply{}, false
+}
+
+// checkFolder holds a folder to what a printer's USB drive keeps: each
+// segment is a name that checkName would take for a file, without the
+// extension rule, and does not end in a dot or a space, which FAT drops.
+func checkFolder(folder, name string) (Reply, bool) {
+	if folder == "" {
+		return Reply{}, false
+	}
+
+	if len(usbRoot)+1+len(folder)+1+len(name) > maxTargetBytes {
+		return badRequest("The folder is too long."), true
+	}
+
+	for segment := range strings.SplitSeq(folder, "/") {
+		switch {
+		case segment == "" || segment == "." || segment == "..":
+			return badRequest("The folder holds an empty segment, a . or a .."), true
+		case strings.ContainsAny(segment, forbiddenNameChars) || hidesCharacters(segment):
+			return badRequest("The folder holds a character a printer does not accept."), true
+		case strings.HasSuffix(segment, ".") || strings.HasSuffix(segment, " "):
+			return badRequest("A folder name must not end in a dot or a space."), true
+		case len(segment) > maxFileNameBytes:
+			return badRequest("A folder name is too long."), true
+		}
 	}
 
 	return Reply{}, false

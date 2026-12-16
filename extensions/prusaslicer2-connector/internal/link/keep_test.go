@@ -262,3 +262,27 @@ func TestAFailedCheckIsNoRefusalOfThePerson(t *testing.T) {
 		t.Fatalf("message %q speaks of an upload", msg)
 	}
 }
+
+// With Save to storage on, the server's copy is flat in the storage folder and
+// the printer gets the file in the slicer's folder.
+func TestAKeptFormUploadSavesFlatAndSendsToTheFolder(t *testing.T) {
+	r := newRig(t)
+	r.keep(`{"storage": "local", "folder": "prints"}`)
+
+	body, contentType := formBody(t, "false", "plast/petg", "benchy.gcode", "G28\n")
+	r.stage(body)
+
+	rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status %d %s", rec.Code, rec.Body)
+	}
+
+	if r.files.written[alice+" local/prints/benchy.gcode"] != "G28\n" || len(r.files.written) != 1 {
+		t.Fatalf("written %v", r.files.written)
+	}
+
+	if len(r.fleet.landed) != 1 || r.fleet.landed[0].source != "prints/benchy.gcode" ||
+		r.fleet.landed[0].target != "/usb/plast/petg/benchy.gcode" {
+		t.Fatalf("landed %v", r.fleet.landed)
+	}
+}

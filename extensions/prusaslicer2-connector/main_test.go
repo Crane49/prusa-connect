@@ -218,3 +218,83 @@ func TestASettingsBlockFrom010StillStartsTheModule(t *testing.T) {
 		t.Fatalf("read the 0.1.0 block: %v", err)
 	}
 }
+
+// folderReader answers each files call from a list and records the calls.
+type folderReader struct {
+	answers []folderAnswer
+	asked   []deviceapi.FilesParams
+}
+
+type folderAnswer struct {
+	body json.RawMessage
+	err  error
+}
+
+func (f *folderReader) Call(_ context.Context, _ wirerpc.Method, params any) (json.RawMessage, error) {
+	f.asked = append(f.asked, params.(deviceapi.FilesParams))
+
+	answer := f.answers[0]
+	f.answers = f.answers[1:]
+
+	return answer.body, answer.err
+}
+
+const (
+	heldFolder = `{"entry":{"path":"usb/plast","name":"plast","folder":true}}`
+	heldFile   = `{"entry":{"path":"usb/plast","name":"plast","folder":false}}`
+	heldNone   = `{}`
+)
+
+// What the server holds of a folder decides without a second call, and
+// otherwise the live answer does.
+func TestAFolderIsKnownFromWhatTheServerHoldsOrFromTheLiveRead(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		answers []folderAnswer
+		want    error
+		calls   int
+	}{
+		{"held", []folderAnswer{{body: json.RawMessage(heldFolder)}}, nil, 1},
+		{"held file", []folderAnswer{{body: json.RawMessage(heldFile)}}, link.ErrNoFolder, 1},
+		{"live folder", []folderAnswer{{body: json.RawMessage(heldNone)}, {body: json.RawMessage(heldFolder)}}, nil, 2},
+		{"live file", []folderAnswer{{body: json.RawMessage(heldNone)}, {body: json.RawMessage(heldFile)}}, link.ErrNoFolder, 2},
+		{"live nothing", []folderAnswer{{body: json.RawMessage(heldNone)}, {body: json.RawMessage(heldNone)}},
+			link.ErrNoFolder, 2},
+		{"no code", []folderAnswer{{body: json.RawMessage(heldNone)}, {err: &wirerpc.Error{Message: "not found"}}},
+			link.ErrNoFolder, 2},
+		{"unfinished", []folderAnswer{
+			{body: json.RawMessage(heldNone)},
+			{err: &wirerpc.Error{Code: deviceapi.CodeListingUnfinished, Message: "slow"}},
+		}, link.ErrFolderUnread, 2},
+		{"busy", []folderAnswer{{body: json.RawMessage(heldNone)}, {err: deviceapi.ErrBusy}}, link.ErrBusy, 2},
+		{"not ready", []folderAnswer{{body: json.RawMessage(heldNone)}, {err: deviceapi.ErrNotReady}}, link.ErrNotReady, 2},
+		{"denied", []folderAnswer{{body: json.RawMessage(heldNone)}, {err: deviceapi.ErrDenied}}, link.ErrDenied, 2},
+		{"no device", []folderAnswer{{body: json.RawMessage(heldNone)}, {err: deviceapi.ErrNoDevice}}, link.ErrNoPrinter, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			conn := &folderReader{answers: tc.answers}
+
+			err := fleet{devices: deviceapi.NewClient(conn)}.Folder(t.Context(), "user:alice", "mk4-01", "/usb/plast")
+			if tc.want == nil && err != nil || tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+
+			if len(conn.asked) != tc.calls {
+				t.Fatalf("%d calls, want %d", len(conn.asked), tc.calls)
+			}
+
+			first := conn.asked[0]
+			if !first.Cached || first.Path != "usb/plast" || first.Limit != 1 || first.Principal != "user:alice" {
+				t.Errorf("first call %+v", first)
+			}
+
+			if tc.calls == 2 && conn.asked[1].Cached {
+				t.Errorf("second call %+v, want a live read", conn.asked[1])
+			}
+		})
+	}
+}

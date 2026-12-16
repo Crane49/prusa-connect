@@ -135,6 +135,19 @@ func refusal(printer string, err error) Reply {
 	}
 }
 
+// noFolder is the reply for a folder the printer did not open. The host gives
+// no cause for a failed listing, so the text does not say the folder is
+// missing. The cause goes where the operator reads it.
+func noFolder(printer, folder string, cause error) Reply {
+	fmt.Fprintf(os.Stderr, "a PrusaSlicer upload for printer %s found no folder %s: %v\n", printer, folder, cause)
+
+	return Reply{
+		status: http.StatusConflict, title: "Conflict",
+		message: "The printer could not open the folder " + folder + " on its USB drive. " +
+			"Create it there first, or leave the folder empty.",
+	}
+}
+
 // pageRefusal is the reply to the printer's card for its own routes, keep
 // and seen. It speaks to a person on the page and not to PrusaSlicer.
 func pageRefusal(printer string, err error) Reply {

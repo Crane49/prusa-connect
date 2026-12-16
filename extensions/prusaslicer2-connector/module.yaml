@@ -14,8 +14,8 @@ license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 contract_major: 1
 openapi: openapi.json
 
-# The wire methods the module calls: the printer, the print and the send of a
-# file that only lands, as the person who sends the file, and whether that
+# The wire methods the module calls: the printer, whether it holds the folder
+# of an upload, the print and the send of a file that only lands, as the person who sends the file, and whether that
 # person may operate the printer. A printer whose Save to storage is on has
 # each upload written into a storage of this server first, as that person,
 # under a name no file there holds yet.
@@ -29,6 +29,7 @@ require:
   core-device.get: "*"
   core-device.print: "*"
   core-device.send: "*"
+  core-device.files: "*"
   core-access.check: "*"
   core-storage.stat: "*"
   core-storage.write: "*"

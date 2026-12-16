@@ -337,6 +337,13 @@ func (s *Service) deliverKept(ctx context.Context, upload Upload, keep Keep, bod
 		send = s.fleet.Print
 	}
 
-	return send(ctx, upload.Principal, upload.Printer, keep.Storage, target, "/usb/"+upload.Name,
-		s.acceptLeft(upload.began))
+	return send(
+		ctx,
+		upload.Principal,
+		upload.Printer,
+		keep.Storage,
+		target,
+		path.Join(usbRoot, upload.Folder, upload.Name),
+		s.acceptLeft(upload.began),
+	)
 }
