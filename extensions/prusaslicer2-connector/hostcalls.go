@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/accessapi"
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
@@ -76,8 +77,12 @@ func stateOf(device deviceapi.Device) string {
 	return strings.ToUpper(state)
 }
 
-func (f fleet) Print(ctx context.Context, principal, id, storage, source, target string) error {
-	_, err := f.devices.Print(ctx, deviceapi.PrintParams(transfer(principal, id, storage, source, target)))
+// Print sends the file and starts it, and answers once the printer has taken
+// the file, waiting for it for at most accept.
+func (f fleet) Print(
+	ctx context.Context, principal, id, storage, source, target string, accept time.Duration,
+) error {
+	_, err := f.devices.Print(ctx, deviceapi.PrintParams(transfer(principal, id, storage, source, target, accept)))
 	if err != nil {
 		return deviceRefusal(err)
 	}
@@ -85,9 +90,12 @@ func (f fleet) Print(ctx context.Context, principal, id, storage, source, target
 	return nil
 }
 
-// Send lands the file without starting it.
-func (f fleet) Send(ctx context.Context, principal, id, storage, source, target string) error {
-	_, err := f.devices.Send(ctx, transfer(principal, id, storage, source, target))
+// Send lands the file without starting it, and answers once the printer has
+// taken it, waiting for it for at most accept.
+func (f fleet) Send(
+	ctx context.Context, principal, id, storage, source, target string, accept time.Duration,
+) error {
+	_, err := f.devices.Send(ctx, transfer(principal, id, storage, source, target, accept))
 	if err != nil {
 		return deviceRefusal(err)
 	}
@@ -97,8 +105,10 @@ func (f fleet) Send(ctx context.Context, principal, id, storage, source, target 
 
 // transfer is one file sent to a printer. A file from the print folder is
 // deleted there by the host once it landed, so nothing waits for the sweep.
-// A file from a storage of this server stays there.
-func transfer(principal, id, storage, source, target string) deviceapi.SendParams {
+// A file from a storage of this server stays there. The call waits for the
+// printer to take the file for at most accept, and the host stops the transfer
+// at that bound.
+func transfer(principal, id, storage, source, target string, accept time.Duration) deviceapi.SendParams {
 	params := deviceapi.SendParams{
 		Principal: principal,
 		ID:        id,
@@ -106,6 +116,8 @@ func transfer(principal, id, storage, source, target string) deviceapi.SendParam
 		Source:    source,
 		Path:      target,
 		KeepBoth:  true,
+
+		AcceptWithinMS: accept.Milliseconds(),
 	}
 
 	if storage == "" {

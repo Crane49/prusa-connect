@@ -37,6 +37,8 @@ type fakeFleet struct {
 	printed []printed
 	landed  []printed
 	failed  error
+	// accepts is the time each print and each send was given to be accepted.
+	accepts []time.Duration
 }
 
 type printed struct {
@@ -51,9 +53,13 @@ func (f *fakeFleet) Printer(_ context.Context, _, id string) (link.Printer, erro
 	return f.printer, nil
 }
 
-func (f *fakeFleet) Print(_ context.Context, principal, id, storage, source, target string) error {
+func (f *fakeFleet) Print(
+	_ context.Context, principal, id, storage, source, target string, accept time.Duration,
+) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	f.accepts = append(f.accepts, accept)
 
 	if f.failed != nil {
 		return f.failed
@@ -67,9 +73,13 @@ func (f *fakeFleet) Print(_ context.Context, principal, id, storage, source, tar
 	return nil
 }
 
-func (f *fakeFleet) Send(_ context.Context, principal, id, storage, source, target string) error {
+func (f *fakeFleet) Send(
+	_ context.Context, principal, id, storage, source, target string, accept time.Duration,
+) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	f.accepts = append(f.accepts, accept)
 
 	if f.failed != nil {
 		return f.failed
@@ -724,5 +734,107 @@ func TestAPutToABusyPrinterIsAConflict(t *testing.T) {
 
 	if !strings.Contains(rec.Body.String(), "busy") {
 		t.Errorf("body %s, want it to mention the printer is busy", rec.Body)
+	}
+}
+
+// clockedFiles is a storage whose write takes as long as the clock is moved
+// by, as one that is slow to write.
+type clockedFiles struct {
+	fakeFiles
+
+	clock *struct {
+		mu  sync.Mutex
+		now time.Time
+	}
+	takes time.Duration
+}
+
+func (f *clockedFiles) Write(ctx context.Context, principal, storage, file string, size int64, body io.Reader) error {
+	f.clock.mu.Lock()
+	f.clock.now = f.clock.now.Add(f.takes)
+	f.clock.mu.Unlock()
+
+	return f.fakeFiles.Write(ctx, principal, storage, file, size, body)
+}
+
+// serve answers one request and returns the status.
+func serve(handler http.Handler, req *http.Request) int {
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	return rec.Code
+}
+
+// The printer is given what is left of 55 s once the upload's own work is
+// done, and never less than 10 s, so the answer to PrusaSlicer aims to come
+// before a proxy that cuts a request at 60 s.
+func TestAnUploadPassesTheTimeItHasLeft(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		write time.Duration
+		keep  bool
+		want  time.Duration
+	}{
+		"no work before the printer":        {want: 55 * time.Second},
+		"a storage write of 20 s":           {write: 20 * time.Second, keep: true, want: 35 * time.Second},
+		"a storage write that takes 50 s":   {write: 50 * time.Second, keep: true, want: 10 * time.Second},
+		"a storage write that takes 100 s":  {write: 100 * time.Second, keep: true, want: 10 * time.Second},
+		"a write of a second leaves 54 s":   {write: time.Second, keep: true, want: 54 * time.Second},
+		"a kept upload that writes nothing": {keep: true, want: 55 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			clock := &struct {
+				mu  sync.Mutex
+				now time.Time
+			}{now: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+
+			fleet := &fakeFleet{printer: link.Printer{ID: printer, Name: "Workshop MK4", Model: "MK4", State: "IDLE"}}
+			files := &clockedFiles{clock: clock, takes: tc.write}
+			data := t.TempDir()
+
+			service := link.New(link.Options{
+				Fleet: fleet, Access: fakeAccess{allowed: true}, Files: files, Data: data, Version: "0.1.0",
+				Now: func() time.Time {
+					clock.mu.Lock()
+					defer clock.mu.Unlock()
+
+					return clock.now
+				},
+			})
+
+			handler := routes.New(routes.Host{
+				Principal: func(*http.Request) string { return alice },
+				BodyFile:  func(*http.Request) string { return "staged/BODY" },
+			}, func() *link.Service { return service })
+
+			if err := os.MkdirAll(filepath.Join(data, "staged"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(data, "staged", "BODY"), []byte("G28\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if tc.keep {
+				keep := httptest.NewRequest(http.MethodPut, keepPath, strings.NewReader(`{"storage": "local"}`))
+				if code := serve(handler, keep); code != http.StatusOK {
+					t.Fatalf("Save to storage was refused with %d", code)
+				}
+			}
+
+			req := httptest.NewRequest(http.MethodPut, "/printers/"+printer+"/api/v1/files/local/a.gcode", nil)
+			req.Header.Set("Print-After-Upload", "?1")
+
+			if code := serve(handler, req); code != http.StatusCreated {
+				t.Fatalf("the upload answered %d", code)
+			}
+
+			if len(fleet.accepts) != 1 || fleet.accepts[0] != tc.want {
+				t.Fatalf("the printer was given %v, want %v", fleet.accepts, tc.want)
+			}
+		})
 	}
 }

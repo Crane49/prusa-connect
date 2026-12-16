@@ -82,7 +82,11 @@ func refusal(printer string, err error) Reply {
 			message: "The printer already holds files of this name. Rename the file in the upload dialog.",
 		}
 	case errors.Is(err, ErrPrintRefused):
-		return Reply{status: http.StatusConflict, title: "Conflict", message: "The printer refused to start the print."}
+		return Reply{
+			status: http.StatusConflict, title: "Conflict",
+			message: "The printer refused the file or did not start the print. " +
+				"Check its screen and the free space on its USB drive.",
+		}
 	case errors.Is(err, ErrBusy):
 		return Reply{
 			status: http.StatusConflict, title: "Conflict",

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/accessapi"
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
@@ -148,7 +149,7 @@ func TestAPrintAsksTheHostToKeepBothFiles(t *testing.T) {
 	conn := &recorder{body: json.RawMessage(`{"transfer_id":"t1","path":"/usb/a[1].gcode"}`)}
 
 	err := fleet{devices: deviceapi.NewClient(conn)}.
-		Print(t.Context(), "user:alice", "mk4-01", "", "1-x/a.gcode", "/usb/a.gcode")
+		Print(t.Context(), "user:alice", "mk4-01", "", "1-x/a.gcode", "/usb/a.gcode", 55*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +159,8 @@ func TestAPrintAsksTheHostToKeepBothFiles(t *testing.T) {
 	}
 
 	sent, ok := conn.params[0].(deviceapi.PrintParams)
-	if !ok || !sent.KeepBoth || sent.Storage != deviceapi.ModuleDataStorage || sent.Path != "/usb/a.gcode" {
+	if !ok || !sent.KeepBoth || sent.Storage != deviceapi.ModuleDataStorage || sent.Path != "/usb/a.gcode" ||
+		sent.AcceptWithinMS != 55000 {
 		t.Fatalf("sent %#v", conn.params[0])
 	}
 }
@@ -171,7 +173,7 @@ func TestAnUploadAsksTheHostToLandTheFileAndGiveItAway(t *testing.T) {
 	conn := &recorder{body: json.RawMessage(`{"transfer_id":"t1","path":"/usb/a[1].gcode"}`)}
 
 	err := fleet{devices: deviceapi.NewClient(conn)}.
-		Send(t.Context(), "user:alice", "mk4-01", "", "1-x/a.gcode", "/usb/a.gcode")
+		Send(t.Context(), "user:alice", "mk4-01", "", "1-x/a.gcode", "/usb/a.gcode", 55*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +184,7 @@ func TestAnUploadAsksTheHostToLandTheFileAndGiveItAway(t *testing.T) {
 
 	sent, ok := conn.params[0].(deviceapi.SendParams)
 	if !ok || !sent.KeepBoth || !sent.DeleteSource || sent.Storage != deviceapi.ModuleDataStorage ||
-		sent.Path != "/usb/a.gcode" {
+		sent.Path != "/usb/a.gcode" || sent.AcceptWithinMS != 55000 {
 		t.Fatalf("sent %#v", conn.params[0])
 	}
 }
@@ -194,7 +196,7 @@ func TestAKeptUploadLeavesTheFileInItsStorage(t *testing.T) {
 	conn := &recorder{body: json.RawMessage(`{"transfer_id":"t1","path":"/usb/a.gcode"}`)}
 
 	err := fleet{devices: deviceapi.NewClient(conn)}.
-		Send(t.Context(), "user:alice", "mk4-01", "local", "prints/a.gcode", "/usb/a.gcode")
+		Send(t.Context(), "user:alice", "mk4-01", "local", "prints/a.gcode", "/usb/a.gcode", 55*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

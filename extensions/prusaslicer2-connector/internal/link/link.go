@@ -77,9 +77,13 @@ type Fleet interface {
 	// printer holds a file there.
 	// storage is the storage of this server source is in, and empty for the
 	// print folder, which the host deletes the file from once it landed.
-	Print(ctx context.Context, principal, id, storage, source, target string) error
+	//
+	// It returns once the printer has taken the file. accept is the longest
+	// it waits for that. At the bound the host stops the transfer, nothing
+	// prints, and the answer is ErrBusy.
+	Print(ctx context.Context, principal, id, storage, source, target string, accept time.Duration) error
 	// Send is Print without the start: the file only lands on the printer.
-	Send(ctx context.Context, principal, id, storage, source, target string) error
+	Send(ctx context.Context, principal, id, storage, source, target string, accept time.Duration) error
 }
 
 // Access answers whether a person may print on a printer.
@@ -208,12 +212,18 @@ type Upload struct {
 	File string
 	// Print reports Print-After-Upload, or print=true in a form.
 	Print bool
+
+	// began is when the request reached this module, which the time the
+	// printer is given to answer is counted from.
+	began time.Time
 }
 
 // Put answers PUT api/v1/files/{storage}/{name}. The host wrote the body to
 // bodyFile, relative to the data folder. When the operator did not approve
 // the staged route, bodyFile is empty and the body is on the request.
 func (s *Service) Put(w http.ResponseWriter, r *http.Request, upload Upload) {
+	upload.began = s.now()
+
 	file, err := s.bodyOf(r, upload.File)
 	if err != nil {
 		refusal(upload.Printer, err).Write(w)
@@ -232,6 +242,8 @@ func (s *Service) Put(w http.ResponseWriter, r *http.Request, upload Upload) {
 // send: the file in the part named file, the folder in path and print=true to
 // start it.
 func (s *Service) Post(w http.ResponseWriter, r *http.Request, upload Upload) {
+	upload.began = s.now()
+
 	body, err := s.bodyOf(r, upload.File)
 	if err != nil {
 		refusal(upload.Printer, err).Write(w)
@@ -343,12 +355,31 @@ func (s *Service) deliver(ctx context.Context, upload Upload, printer Printer) e
 		send = s.fleet.Print
 	}
 
-	err = send(ctx, upload.Principal, upload.Printer, "", source, "/usb/"+upload.Name)
+	err = send(ctx, upload.Principal, upload.Printer, "", source, "/usb/"+upload.Name, s.acceptLeft(upload.began))
 	if refusedBeforeTransfer(err) {
 		_ = os.RemoveAll(filepath.Dir(kept))
 	}
 
 	return err
+}
+
+// The time one upload aims to take to answer PrusaSlicer, and the least a
+// printer is given when the work before it used most of that. A proxy in front
+// of this server commonly cuts a request at 60 s, so the answer aims to come
+// before that.
+const (
+	answerGoal  = 55 * time.Second
+	answerFloor = 10 * time.Second
+)
+
+// acceptLeft is how long the printer has to take the file: what is left of the
+// goal since the request began, and never less than the floor.
+func (s *Service) acceptLeft(began time.Time) time.Duration {
+	if began.IsZero() {
+		return answerGoal
+	}
+
+	return max(answerGoal-s.now().Sub(began), answerFloor)
 }
 
 // refusedBeforeTransfer reports a print the host refused before the printer

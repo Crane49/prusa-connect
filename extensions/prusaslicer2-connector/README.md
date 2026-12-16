@@ -72,6 +72,34 @@ the printer keeps the file it has. So a printer that holds a file of that
 name already gets the new one under a numbered name, such as
 `benchy[1].gcode`. The core picks it, as for a copy from this server's pages.
 
+The answer comes once the printer has taken the file, so a 201 means the
+printer accepted it. The module waits for that for what is left of 55 s since
+the request began, and never less than 10 s. The printer may refuse the file,
+for example for want of room, or not answer in that time. The answer is then
+a 409 with a text, and the core stops the transfer so nothing prints. A try
+after that is safe. A failure after the printer took the file, such as the
+transfer breaking, is not in the answer. The printer's own screen shows it.
+
+A file the printer already holds from this server opens no transfer, so there
+is nothing for it to accept. The call then waits for the start command, which
+cannot be taken back, and it may outlast the 55 s.
+
+The wait also ends when the request that carries it ends, as far as the server
+notices. A request that PrusaSlicer drops, or that the route's own time limit
+cuts, stops a file the printer has not accepted yet, so nothing prints behind
+an error. A file the printer accepted goes on.
+
+Two cases leave an upload that shows an error while the print starts:
+
+- a proxy in front of the server that cuts a request in under 60 s. It keeps
+  its own connection to this server open, so the server never sees the request
+  end
+- another open request of the same person to this connector, such as a second
+  upload, which keeps the wait alive until it ends too
+
+A server that does not know `accept_within_ms` answers at once, when the
+transfer has opened, as before, so the 201 then says less.
+
 A print the core refuses before the printer starts reading the file leaves
 nothing behind. After any other failure, such as PrusaSlicer going away
 mid-call, the printer may be reading the file, so it stays until the sweep.
@@ -83,7 +111,7 @@ A refusal is JSON with a `title` and a `message`, and PrusaSlicer shows both:
 | 400 | the name holds a character a printer refuses, the form names a folder, or the file is empty |
 | 403 | the key lacks the operate scope, or its person may not operate the printer or write into the Save to storage storage |
 | 404 | no such printer or storage |
-| 409 | the printer is not ready to print, refused the file, or the printer or the server is busy |
+| 409 | the printer is not ready to print, refused the file, did not answer in time, or the printer or the server is busy |
 | 409 | the Save to storage folder holds every free name |
 | 415 | the file is not `.gcode` or `.bgcode` |
 | 503 | the module is starting, the Save to storage storage is gone, or the module failed and logged why |
@@ -97,7 +125,8 @@ and stays.
 
 The file goes to the printer's USB drive the way Upload and Print sends it,
 under a numbered name beside a file of that name, and nothing starts. The
-printer may be busy, as with PrusaLink. The core removes the file from the
+printer may be busy, as with PrusaLink. The answer waits for the printer to
+take the file, as for Upload and Print. The core removes the file from the
 print folder once it landed.
 
 ### Last seen
