@@ -101,10 +101,23 @@ with `BAD_REQUEST` and a reason that asks for the approval.
   prints it with `delete_source`, so the server deletes the file once the
   print has settled
   ([ADR-20261123-vvb](../../docs/decisions/20261123-vvb-the-core-deletes-a-file-a-module-hands-it.md)).
-  A file whose send failed stays, and the module removes it after a day. It
-  sweeps when it starts and every hour.
+  A print the host refuses removes its file at once. A file whose send failed
+  in any other way, such as the slicer going away while the call waits, stays,
+  and the module removes it after a day. It sweeps when it starts and every
+  hour.
 - A file the printer already holds is printed under a free name, such as
   `benchy[1].bgcode`, and the reply to step 8 names that file.
+- Step 8 answers once the printer has taken the file, and waits for that for
+  up to 55 seconds from the start of the request, and never less than 10. A
+  printer that refuses the file or does not answer in time gets a `400` with
+  `BAD_REQUEST` and a reason, and nothing prints.
+  A file the printer already holds from this server opens no transfer. The
+  call then waits for the start command, which cannot be taken back, and it
+  may outlast the 55 seconds. The wait ends when the slicer's request ends, as
+  far as the server notices. A file the printer has not accepted by then is
+  stopped. Two cases keep the wait alive. One is a proxy that cut the request
+  and kept its own connection to the server open. The other is another open
+  request of the same person to this module.
 - The cloud pushes each printer's state to the slicer over MQTT. This module
   runs no broker. With Prusa Connect (local), PrusaSlicer reads the printer
   list again every 30 seconds and takes the state from there. A broker would

@@ -3,6 +3,12 @@
 What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host.
 
+## 0.1.5 - 2026-12-16
+
+### Fixed
+
+- A print now answers once the printer has taken the file. When the printer refuses it or does not answer in time, PrusaSlicer gets a 400 that says so, and nothing prints, where it showed the print as started.
+
 ## 0.1.4 - 2026-12-10
 
 ### Fixed
