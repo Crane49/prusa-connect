@@ -758,7 +758,7 @@ fractal-up: ## (docker) start the Fractal test tree to click through by hand, wi
 	@echo "      $(FRACTAL_MANUAL) exec fractal-router-hq fence denied"
 
 fractal-down: ## (docker) stop the tree fractal-up started and remove everything it held
-	@$(FRACTAL_MANUAL) --profile later down --volumes --remove-orphans --timeout 1
+	@$(FRACTAL_MANUAL) --profile '*' down --volumes --remove-orphans --timeout 1
 
 # This walks the first-run wizard to the sign-in at a real OpenID Connect
 # provider, through the restart, and signs people in and out at Keycloak,

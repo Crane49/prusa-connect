@@ -199,10 +199,11 @@ add-printer)
 	case $server in http*) die "add-printer starts a printer in the tree, so it takes a server's name" ;; esac
 	model=${2:-MK4S}
 	serial=${3:-$(printf '%s' "$server" | tr '[:lower:]' '[:upper:]')-$(date +%H%M%S)}
-	# The service of the server's first printer, for its image and its
-	# network; the arguments replace what it runs.
+	# The printer service of the server's site, which every site has and
+	# which runs nothing until it is given these arguments. Each server of
+	# the tree is in a site named after it.
 	docker compose -p "$PROJECT" -f "$ROOT/docker-compose.fractal.yml" run -d --rm --no-deps \
-		"fractal-$server-printer-1" \
+		"fractal-printer-in-$server" \
 		-url "http://fractal-$server:8080" -model "$model" -serial "$serial" -cameras=false
 	echo "started $model $serial-0000 on $server. Approve it on $(base "$server")/printers/add or: conctl.sh approve-printers $server"
 	;;
