@@ -852,6 +852,49 @@ describe('PrinterStatusPanel', () => {
     );
   });
 
+  // On a phone the card is about 300px wide. The name column may not shrink
+  // below its floor, so the message or the button that follows it moves to a
+  // line of its own and never draws over the name's tail.
+  describe.each<[string, boolean, string]>([
+    ['says the file is gone', false, 'The file is no longer on the printer.'],
+    ['offers Print again', true, 'Print again'],
+  ])('on a phone, when the card %s', (_, held, label) => {
+    it('keeps the line after the name clear of the name', async () => {
+      const { container } = await render(PrinterStatusPanel, {
+        props: props({
+          device: device('IDLE', {
+            job: {
+              display_name: 'Benchy_Raindrop_Drop_1.gcode',
+              id: '01a1bfd0-4754-7436-92fa-fc0be5462f87',
+              device_job_id: '333',
+              path: '/usb/Benchy_Raindrop_Drop_1.gcode',
+              progress: 0,
+              running: false,
+              state: 'IDLE',
+              time_remaining_ms: 0,
+            },
+          }),
+          history,
+          files: { checkHeld: () => Promise.resolve(), holds: () => held },
+        }),
+      });
+      // The panel's width on a 320px screen.
+      container.style.inlineSize = '298px';
+
+      const name = container.querySelector('[data-slot="clipped-name"]');
+      const tail = name?.lastElementChild;
+      const after = held
+        ? page.getByRole('button', { name: /Print again/ })
+        : page.getByText(label);
+      await expect.element(after).toBeVisible();
+      if (tail === null || tail === undefined) throw new Error('no name drawn');
+      const a = tail.getBoundingClientRect();
+      const b = after.element().getBoundingClientRect();
+
+      expect(a.right <= b.left + 0.5 || b.top >= a.bottom - 0.5).toBe(true);
+    });
+  });
+
   // Only a print that was stopped or failed can name a partial file the
   // printer removed on its own, so only those have it read the folder again.
   it('names the prints that were stopped or failed for a fresh read', async () => {
