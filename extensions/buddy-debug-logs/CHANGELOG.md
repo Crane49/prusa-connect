@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.1.14 - 2026-12-16
+
+### Changed
+
+- The lint tools use semver 7.8.6, which fixes CVE-2026-137201. The page itself does not change.
+
 ## 0.1.13 - 2026-12-11
 
 ### Changed
