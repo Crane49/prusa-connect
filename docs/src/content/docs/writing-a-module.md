@@ -1696,6 +1696,62 @@ err := busapi.Subscribe(ctx, conn, busapi.SubscribeParams{
 })
 ```
 
+## Waiting for a command to end
+
+`deviceapi.Client.Command` answers when the printer takes the command. A printer takes a G-code command at once and goes on running it, so the answer to a move comes before the move has ended. A failure the printer reports after it took the command reaches no caller.
+
+`CommandUntilEnd` sends the same command and answers when the printer reports that it ended. `WaitMS` bounds the wait, from 1 to 60000 milliseconds (`deviceapi.MaxWaitMS`), and counts from the moment the printer takes the command:
+
+```go
+result, err := fleet.CommandUntilEnd(ctx, deviceapi.CommandUntilEndParams{
+	CommandParams: deviceapi.CommandParams{
+		ID: printer, Verb: "core.command.send_gcode", Args: map[string]string{"gcode": "G28"},
+	},
+	WaitMS: 30_000,
+})
+
+switch {
+case errors.Is(err, deviceapi.ErrNotServed), errors.Is(err, deviceapi.ErrEndNotReported):
+	// Nothing was sent. Send it with Command and read the printer's state.
+case errors.Is(err, deviceapi.ErrCommandFailed):
+	// The printer took it and failed. Read its state before you try again.
+case err != nil:
+	// Refused before it reached the printer, as Command is.
+case result.Running:
+	// The wait ran out. The printer may still be running it: do not send it again.
+case !result.OK:
+	// The printer refused it, and nothing ran.
+}
+```
+
+A wait that runs out answers `Running`. The printer took the command and may still be running it, so the module reads the printer's state and does not send it again. A printer that drops its connection while it runs the command answers the same. The context bounds the whole call, so give it the wait and the time the command may wait behind others for the printer. A call made inside a route is also bounded by the route's time limit: see [a route that takes longer](#a-route-that-takes-longer).
+
+A host older than the method does not serve it, and the call answers `ErrNotServed` with nothing sent. That is how a module finds out whether its host waits for a command's end. A module that cannot work without it names the method in `require`, and the install refuses an older core:
+
+```yaml
+require:
+  core-device.command_until_end: "*"
+```
+
+A printer whose driver cannot say when a command ends answers `ErrEndNotReported`, and nothing is sent. The xBuddy driver says it for every verb. See [ADR-20261123-t4r](../../../decisions/20261123-t4r-a-caller-may-wait-for-a-command-to-end.md).
+
+## Stopping a transfer
+
+`Print` and `Send` answer a `TransferID` when the server sends the file to the printer. `StopTransfer` ends that transfer by its id. It takes `operate` on the printer, as the HTTP route `POST /api/v1/devices/{device_id}/transfers/{transfer_id}/stop` does:
+
+```go
+err := fleet.StopTransfer(ctx, deviceapi.StopTransferParams{ID: printer, TransferID: started.TransferID})
+
+switch {
+case errors.Is(err, deviceapi.ErrNoTransfer):
+	// The transfer ended before the stop, or no record names it.
+case errors.Is(err, deviceapi.ErrNotServed):
+	// The host is older than the method, and nothing was sent.
+}
+```
+
+The id keeps the stop safe. The printer's own `core.command.stop_transfer` names no transfer, so it ends whatever the printer is fetching, another caller's upload included. The server stops only the transfer the id names, also one an earlier run of the server left open. Keep the id where a restart of the module finds it. The settled transfer follows on `device.transfer.settled`.
+
 ## Reading what a fleet printed
 
 `device.jobs` answers the print on the bed and the one before it. `device.job_history` answers the rest: a page of the prints that have ended, newest first, on one device or on every device the caller may see.
@@ -1720,7 +1776,9 @@ The same range is on the HTTP route, `GET /api/v1/devices/{device_id}/jobs/histo
 
 It takes the two permissions the HTTP print route takes: `operate` on the printer, and `read_storage` on the storage kind when a storage is named. A module's own print is held to its `permissions:` list on both. So an instance installed with `operate` alone prints what a machine already holds, and reads no file out of a storage.
 
-The call answers when the transfer has started, not when the print has begun. A file of a few hundred megabytes takes minutes to reach a printer. The server goes on relaying it after the call has answered, and sends the start command itself when the last byte has arrived. The answer carries `transfer_id`, and a module follows the rest with `device.transfer.settled` and `device.command.settled` on the event stream. A print of a file the printer already holds moves nothing, so that one answers with `command_id` instead.
+The call answers when the transfer has started, not when the print has begun. A file of a few hundred megabytes takes minutes to reach a printer. The server goes on relaying it after the call has answered, and sends the start command itself when the last byte has arrived. The answer carries `transfer_id` and `command_id`, the id the start command will be sent under, and a module follows the rest with `device.transfer.settled` and `device.command.settled` on the event stream. A print of a file the printer already holds moves nothing, so that one answers with `command_id` alone.
+
+The start command is settled exactly once however the print ends. A file that never arrived settles it with `status` `failed` and the transfer's `fault_code`. A server shut down before the start was sent settles it `failed` with `core.printer/SESSION_ENDED`. In both cases nothing was started, so the module may ask again once the printer is clear. A server that stopped without a shutdown settles it as `server_restarted` with `outcome_unknown` true when it starts again. The server never starts the print late, so the module reads the printer's jobs before it asks again.
 
 A module whose data directory was granted can print a file it keeps itself. It writes the file under `print/` in that directory and names the storage `deviceapi.ModuleDataStorage`, which is `module:data`, with `source` relative to `print/`. The server reads that folder for this module's prints and for nothing else, and takes the same two permissions. A module without a data directory is refused with `deviceapi.ErrDenied`.
 
@@ -1733,6 +1791,8 @@ started, err := fleet.Print(ctx, deviceapi.PrintParams{
     Path:      "usb/bracket.bgcode",
 })
 ```
+
+A print may carry `start_args`, further arguments of the printer's start command beside the path, such as `tool_mapping` on a multi-tool Prusa printer. The printer's capabilities say which it takes: an argument named `x` is listed as `core.command.start_print#x`. One the printer does not list is refused with `deviceapi.ErrArgument` before anything is sent. So is a value the printer's driver refuses, such as a `tool_mapping` out of shape. A print with start arguments is sent as its own method, `device.print_with_start_args`, and `Print` picks it. A server older than start arguments would drop them from `device.print` and start the file without them. It does not serve the new method, so the call is `deviceapi.ErrNotServed` and nothing is sent. A module that cannot print without them names `core-device.print_with_start_args: "*"` under `require`.
 
 A storage this server does not declare and a file it does not hold are one refusal, `deviceapi.ErrNoFile`. A module cannot read the list of storages out of the refusals it collects. A source that climbs out of its storage is `deviceapi.ErrInvalidQuery`, and it reaches neither the storage nor the printer. A path where the printer already holds a file or a folder is `deviceapi.ErrNameTaken`, and nothing is sent. The exception is a copy this server sent there itself from the same, unchanged file, which the printer starts with no transfer. A module may print the file again under another name.
 
@@ -2159,7 +2219,7 @@ storage and deletes it from `print/` (ADR-20261123-vvb).
 ### A request header the module reads
 
 The host passes a module only the request headers every module gets:
-`Accept`, `Accept-Language`, `Content-Language`, `Content-Type`, the
+`Accept`, `Accept-Encoding`, `Accept-Language`, `Content-Language`, `Content-Type`, the
 `If-*` headers of a conditional request, `Range` and `User-Agent`. A module
 that speaks a protocol with headers of its own lists each one under
 `routes.headers` in its manifest, with a reason the operator reads. It may
@@ -2268,14 +2328,34 @@ The digest proves the file is the one that was installed. It says nothing about 
 | one event routing key | 128 bytes |
 | emissions in flight for one instance | 8, and the excess is refused |
 | start budget | 30 seconds |
+| one route call | 10 seconds, or what the route names under `x-timeout-seconds`, at most 50 |
 
 A store refusal arrives as a typed error the sdk names, which is what `statusFor` above maps onto statuses.
 
+### A route that takes longer
+
+A route call that runs past its time limit answers 504 with `RESOURCE_TIMEOUT`. The limit is 10 seconds. A route that waits on something slow, such as a printer that finishes a move, names a longer limit on its operation in the OpenAPI fragment, in whole seconds:
+
+```json
+"/moves": {
+  "post": {
+    "operationId": "move",
+    "summary": "Move the bed and wait until it stops",
+    "description": "Answers when the printer reports that the move ended.",
+    "x-timeout-seconds": 40
+  }
+}
+```
+
+The value is from 1 to 50 (`routesapi.MaxRouteTimeout`). The HTTP server stops writing an answer 60 seconds after it read the request, and the rest is for writing the answer. `routesapi.Describe` refuses any other value, and so does the host. The limit holds for that method on that path, for a request through the mount and for a call from another module alike. A `{parameter}` segment matches any one segment, and a path with more fixed segments wins over one with fewer. Every other route keeps 10 seconds. A long call holds one of the instance's 8 concurrent call slots until it answers, so name a limit only on a route that waits. A host older than this rule ignores the member and keeps 10 seconds. See [ADR-20261123-3cy](../../../decisions/20261123-3cy-a-module-route-may-name-a-longer-time-limit.md).
+
 ### The headers a route sees
 
-The host passes a route only the headers it needs to answer: `Accept`, `Accept-Language`, `Content-Language`, `Content-Type`, the `If-*` conditions, `Range` and `User-Agent`. It also passes the headers the operator granted the module ([A request header the module reads](#a-request-header-the-module-reads)). The person's `Cookie` and `Authorization` never reach the module, so a module cannot call the server as that person. `routesapi.PrincipalOf` says who is calling. A call from another module passes only the headers every module gets, never the ones the operator granted.
+The host passes a route only the headers it needs to answer: `Accept`, `Accept-Encoding`, `Accept-Language`, `Content-Language`, `Content-Type`, the `If-*` conditions, `Range` and `User-Agent`. It also passes the headers the operator granted the module ([A request header the module reads](#a-request-header-the-module-reads)). The person's `Cookie` and `Authorization` never reach the module, so a module cannot call the server as that person. `routesapi.PrincipalOf` says who is calling. A call from another module passes only the headers every module gets, never the ones the operator granted.
 
-An answer reaches the person with these headers only: `Accept-Ranges`, `Cache-Control`, `Content-Disposition`, `Content-Language`, `Content-Range`, `Content-Type`, `ETag`, `Expires`, `Last-Modified`, `Retry-After`, `Vary` and `X-Content-Type-Options`. The host drops every other header. A cookie, a redirect and the security headers of the server's origin are the server's to set. These include the content security policy, HSTS, CORS and framing.
+An answer reaches the person with these headers only: `Accept-Ranges`, `Cache-Control`, `Content-Disposition`, `Content-Encoding`, `Content-Language`, `Content-Range`, `Content-Type`, `ETag`, `Expires`, `Last-Modified`, `Retry-After`, `Vary` and `X-Content-Type-Options`. The host drops every other header. A cookie, a redirect and the security headers of the server's origin are the server's to set. These include the content security policy, HSTS, CORS and framing.
+
+A route may compress a large answer. Read `Accept-Encoding`, and when it names `gzip`, write the body through `compress/gzip` and set `Content-Encoding: gzip`. Set `Vary: Accept-Encoding` on every answer of that route, compressed or not, and give each form its own `ETag`. The host sends the bytes on as the module wrote them. It never compresses an answer itself, and it counts `Content-Length` from the bytes it sends. A route that does not compress needs no change. See [ADR-20261109-qvy](../../../decisions/20261109-qvy-a-module-route-may-compress-its-answer.md).
 
 ### More room for records
 

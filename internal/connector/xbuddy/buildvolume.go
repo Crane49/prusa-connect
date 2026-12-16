@@ -25,7 +25,12 @@ type buildVolume struct {
 // Configuration_COREONEL.h. An INDX bed differs from the plain model's, and
 // the firmware keeps a strip of it for the nozzle cleaner and the tool dock,
 // so those rows are an upper bound rather than the area a slicer would use.
-// A model with no row reports no volume.
+// The Prusa Pro HT90's bed is round, 150.1 mm in radius in its public slicer
+// profile, and 405 mm high: its row is the square around that circle, so a
+// part the circle holds is never refused, and a part in a corner of the square
+// is one the slicer refuses before a file exists. A model with no row reports
+// no volume, and a model an alias row files under another (the XL+ under the
+// XL) reports that model's.
 //
 //nolint:gochecknoglobals,mnd // a fixed table, transcribed and read-only.
 var buildVolumes = map[string]buildVolume{
@@ -40,6 +45,7 @@ var buildVolumes = map[string]buildVolume{
 	"CoreOne":  {x: 250, y: 220, z: 270},
 	"CoreOneL": {x: 300, y: 300, z: 330},
 	"IX":       {x: 260, y: 260, z: 175},
+	"HT90":     {x: 300, y: 300, z: 405},
 
 	"CoreOne_INDX":  {x: 250, y: 205.5, z: 275},
 	"CoreOneL_INDX": {x: 301, y: 270, z: 330},

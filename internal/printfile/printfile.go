@@ -55,9 +55,16 @@ const (
 	// are skipped.
 	MaxMetadataTotalBytes = 1 << 20
 
-	// headBytes is how much of a text G-code file is read from the start. The
-	// thumbnail and the header comments are inside it.
+	// headBytes is how much of a text G-code file is read from the start, and
+	// the size of each further chunk read for the checks. The thumbnail and
+	// the header comments are inside it, unless the pictures are large.
 	headBytes = 256 << 10
+
+	// maxHeadBytes bounds how far the start of a text G-code file is read to
+	// find the first G-code lines, which the firmware checks the printer
+	// against. They come after the pictures, and a slicer that writes four
+	// pictures of a detailed model writes a megabyte or more of base64.
+	maxHeadBytes = 4 << 20
 
 	// tailBytes is how much of a text G-code file is read from the end, where
 	// the slicer writes what the print used and which settings produced it.
@@ -187,7 +194,8 @@ const (
 //
 // One call decodes at most one picture and reads at most MaxMetadataTotalBytes
 // of settings, whatever the file holds. For a text G-code file it reads
-// headBytes from the start and tailBytes from the end; for a binary container
+// headBytes from the start, on to maxHeadBytes while the first G-code lines
+// are still ahead, and tailBytes from the end; for a binary container
 // it reads the block headers and the blocks it chose; for a project it opens
 // one zip entry.
 func Read(ctx context.Context, r io.ReaderAt, size int64) Preview {

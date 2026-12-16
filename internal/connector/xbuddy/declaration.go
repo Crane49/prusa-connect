@@ -36,6 +36,7 @@ func dialect() connectorapi.Dialect {
 			Ask:  string(ModeToken),
 		},
 		States: states(),
+		Models: declaredModels(),
 	}
 }
 

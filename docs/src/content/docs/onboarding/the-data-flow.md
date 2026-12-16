@@ -342,7 +342,7 @@ The command path assumes a printer already exists. It arrives like this.
         the socket goes under the session and the read loop starts
 ```
 
-`register` (`internal/app/devices.go:992`) matters more than it looks. The
+`register` (`internal/app/devices.go:808`) matters more than it looks. The
 graph's first grant deliberately writes nothing on any printer, so a printer is
 invisible until whatever registered it says where it belongs. Without the `org`
 tuple, a printer that dialled in successfully would be visible to nobody.

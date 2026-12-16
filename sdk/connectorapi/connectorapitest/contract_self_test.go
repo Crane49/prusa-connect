@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 )
@@ -263,6 +264,13 @@ func (s *fakeSession) Do(ctx context.Context, cmd connectorapi.Command) (connect
 	}
 
 	return connectorapi.Result{OK: true}, nil
+}
+
+// DoUntilEnd answers as Do does: every command this fake takes ends at once.
+func (s *fakeSession) DoUntilEnd(
+	ctx context.Context, cmd connectorapi.Command, _ time.Duration,
+) (connectorapi.Result, error) {
+	return s.Do(ctx, cmd)
 }
 
 func (s *fakeSession) State() <-chan connectorapi.StatePatch { return s.patches }

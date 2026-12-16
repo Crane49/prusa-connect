@@ -334,6 +334,9 @@ func (s *Session) flyAsk(ctx context.Context, ask *storagesAsk, bound time.Durat
 	defer cancel()
 
 	_, ask.err = s.Do(asked, connectorapi.Command{Verb: connectorapi.VerbSendInfo})
+	if ask.err == nil {
+		s.probeFolderStorages(asked)
+	}
 
 	s.mu.Lock()
 	s.asking = nil

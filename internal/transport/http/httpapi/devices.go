@@ -571,6 +571,12 @@ func (DeviceState) Schema(huma.Registry) *huma.Schema {
 	}
 }
 
+// MaxAwaitEnd is the longest a caller may ask to wait for a command's end
+// (PrinterCommand.AwaitEndMS). It is the longest the xBuddy driver holds a
+// printer's queue for a command it accepted, so a longer wait would watch for
+// an end nothing reports. The request timeout bounds it as well.
+const MaxAwaitEnd = 60 * time.Second
+
 // PrinterCommand is one request for a printer to do something.
 type PrinterCommand struct {
 	Verb string            `json:"verb"           doc:"The capability key to invoke. It must be one the printer's capability set lists."   maxLength:"63" minLength:"1"`
@@ -580,6 +586,10 @@ type PrinterCommand struct {
 	// this tag is 460 characters, so grouping it with the fields above pads
 	// their tags out to its width to line the columns up.
 	Key string `json:"key,omitempty" doc:"The caller's idempotency key, scoped to this printer. While a command sent under this key is still running, a second request carrying it is not sent to the printer again: it is answered with the first one's command_id and duplicate true. An empty key is not deduplicated. It is not remembered across a restart of this server, and it is not a queue: a command that must survive an outage is desired state, reconciled when the printer reconnects." maxLength:"128"`
+
+	// AwaitEndMS asks to be answered when the printer reports that the
+	// command ended, and not when it accepted it. See MaxAwaitEnd.
+	AwaitEndMS int `json:"await_end_ms,omitempty" doc:"Answer when the printer reports that the command ended, waiting at most this many milliseconds once the printer accepted it. Absent or 0 answers when the printer accepts the command, as before. A printer that ends a G-code command later than it accepts it is then answered by that end: a success is ok true, a failure is a problem document with core.printer/COMMAND_FAILED. A wait that runs out, or one this server's request timeout cuts short, answers ok true and running true: the printer may still be carrying the command out, so do not send it again; read the printer's state instead. A printer whose driver cannot say when a command ends refuses with core.printer/COMMAND_END_NOT_REPORTED, and nothing is sent." maximum:"60000" minimum:"0"`
 }
 
 // PrinterResult is what the printer made of a command.
@@ -636,6 +646,11 @@ type PrinterResult struct {
 	// its retry hint and what to do about it. A printer that refused and sent
 	// no word of its own carries the code and no machine reason at all, which
 	// is why the code and not the reason is the field to read.
+	// Running says the caller asked to wait for the command's end and the
+	// wait ran out first. The printer accepted the command and may still be
+	// carrying it out.
+	Running bool `json:"running,omitempty" doc:"True when the request asked to wait for the command's end (await_end_ms) and the wait ran out before the printer reported it. The printer accepted the command and may still be carrying it out, so do not send it again: read the printer's state to learn when it is done."`
+
 	FaultCode string `json:"fault_code,omitempty" doc:"The registered code of the refusal, absent on a command the printer accepted. It is this API's vocabulary rather than the machine's, so it is what a client branches on: read it with the error reference, which publishes each code's retry hint. core.printer/COMMAND_REFUSED is a refusal the printer gave a reason for, carried in machine_reason; core.printer/COMMAND_REFUSED_WITHOUT_REASON is one it gave no word for at all, and carries no machine reason."`
 
 	MachineReason string `json:"machine_reason,omitempty" doc:"Why the printer refused, in the printer's own words, passed through as it spelled them. It is the machine's vocabulary rather than this API's: no list of values is published, a firmware may send one this server has never seen, and it is meant to be shown to a person rather than branched on. Absent on a command the printer accepted, and absent for a printer whose dialect has no such word: a printer that refused and said nothing carries fault_code and no reason. To branch on the refusal, read fault_code beside it."`

@@ -26,6 +26,9 @@ var codedRefusals = []struct {
 	{CodePrintRefused, ErrPrintRefused},
 	{CodePrintFailed, ErrPrintFailed},
 	{CodeListingUnfinished, ErrListingUnfinished},
+	{CodeCommandFailed, ErrCommandFailed},
+	{CodeEndNotReported, ErrEndNotReported},
+	{CodeNoTransfer, ErrNoTransfer},
 }
 
 // remote carries the host's own message under this contract's sentinel, so a

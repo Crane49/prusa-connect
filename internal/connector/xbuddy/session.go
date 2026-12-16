@@ -267,6 +267,9 @@ type Session struct {
 	// filesChanged carries the file changes the printer volunteers. See
 	// Session.FilesChanged.
 	filesChanged chan connectorapi.FileChange
+	// folderStorages is whether each folder the machine's storage layout
+	// reports as a storage listed when last asked. See storagelayout.go.
+	folderStorages map[string]bool
 	// asking is the SEND_INFO in flight, nil when there is none. See
 	// Session.askStorages.
 	asking *storagesAsk
@@ -335,6 +338,11 @@ type call struct {
 	// on the ACCEPTED of a verb marked settlesOnFinish. It is nil when the
 	// host did not ask.
 	started *lane.Started
+	// run is the hold an ACCEPTED for this G-code command started, and nil
+	// until then. It is written under Session.mu before the call is settled,
+	// so a caller that took the result reads it without the lock. See
+	// Session.awaitEnd.
+	run *running
 
 	// result carries exactly one outcome and is buffered, so whoever settles
 	// the call never blocks on a caller that has already given up.
@@ -408,6 +416,7 @@ func newSession(cfg settings) *Session {
 		changed:         make(chan struct{}, 1),
 		storagesChanged: make(chan struct{}, 1),
 		filesChanged:    make(chan connectorapi.FileChange, filesChangedDepth),
+		folderStorages:  map[string]bool{},
 		done:            make(chan struct{}),
 		ready:           make(chan struct{}),
 		inflight:        make(map[uint32]*call),
@@ -498,7 +507,8 @@ func (s *Session) noteChange() {
 	}
 }
 
-// Do sends one command and waits for the event that answers it.
+// do sends one command and waits for the event that answers it. Do calls it
+// with no wait for the end, and DoUntilEnd with one: see gcodeend.go.
 //
 // The arguments were validated against Capabilities and the defaults filled in
 // before this was reached, so nothing here re-checks a value this
@@ -516,7 +526,9 @@ func (s *Session) noteChange() {
 // and reported as carried out about half the time it was answered first. That
 // is an outcome nobody was waiting for, on a machine the caller had given up
 // on. connectorapitest's cancellation clause is what caught it.
-func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorapi.Result, error) {
+func (s *Session) do(
+	ctx context.Context, cmd connectorapi.Command, untilEnd *time.Duration,
+) (connectorapi.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return connectorapi.Result{}, fmt.Errorf("xbuddy: %s %w: %w", cmd.Verb, errNotSent, err)
 	}
@@ -596,6 +608,8 @@ func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 
 			pending.refuseUnwritten()
 		case answer := <-pending.result:
+			answer = s.awaitEnd(ctx, pending, answer, untilEnd)
+
 			// A verb that moved the print is followed by a request for what the
 			// print now is. The firmware volunteers nothing after PAUSE_PRINT,
 			// RESUME_PRINT or STOP_PRINT, so this is the only thing that keeps
@@ -861,6 +875,7 @@ func (s *Session) settleAnswer(id uint32, name string, settled func(*call) outco
 	s.mu.Lock()
 
 	if s.running != nil && s.running.id == id && name != eventAccepted {
+		s.running.end = settled(&call{id: id, verb: s.running.verb, dropped: s.running.dropped})
 		close(s.running.over)
 		s.running = nil
 	}
@@ -890,7 +905,8 @@ func (s *Session) settleAnswer(id uint32, name string, settled func(*call) outco
 	}
 
 	if waiting && pending.gcode && name == eventAccepted {
-		s.running = &running{id: id, over: make(chan struct{})}
+		s.running = newRunning(pending)
+		pending.run = s.running
 	}
 
 	s.mu.Unlock()

@@ -120,6 +120,9 @@ type historyFeed struct {
 	// commands, because the question it asks is about the run before this one
 	// and a second provider attaching does not make it true again.
 	swept sync.Once
+	// held reports a command this process requested and has not settled,
+	// which the sweep leaves open. It is guarded by mu. See leaveOpen.
+	held func(commandID string) bool
 
 	// sweeps counts the start-up passes that are running: the one above, and
 	// everything registered through whenStoring. Each writes straight into a
@@ -448,8 +451,12 @@ func (f *historyFeed) attach(
 	// directly, but the bus path would miss them.
 	if feeding.caps.Has(historyapi.CapCommands) {
 		f.swept.Do(func() {
+			f.mu.RLock()
+			held := f.held
+			f.mu.RUnlock()
+
 			f.sweep(ctx, func(passing context.Context) {
-				closeOpenCommands(passing, f.hub, provider, f.log)
+				closeOpenCommands(passing, f.hub, provider, held, f.log)
 			})
 		})
 	}

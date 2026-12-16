@@ -148,10 +148,18 @@ func TestADriverThatStopsUnderADetachedPrintDoesNotEndTheServer(t *testing.T) {
 	require.NoError(t, graph.Write(t.Context(),
 		tuple(t, authz.TypeDevice, id, authz.RelOperator, who)))
 
+	stored := storeCommands(t, plane)
+
 	// The answer comes while the file is still moving, so the driver stops
 	// after this call has returned.
-	_, err = plane.StartPrint(t.Context(), who, id, request, 0)
+	started, err := plane.StartPrint(t.Context(), who, id, request, 0)
 	require.NoError(t, err)
+
+	// The start it owed is closed with the code the transfer was closed
+	// with, and not with an empty one.
+	settled := stored.awaitSettled(t)
+	require.Equal(t, started.Command.CommandID, settled.CommandID)
+	require.Equal(t, connectorapi.TransferFailed.Code().String(), settled.FaultCode)
 
 	// The test process is still running, which is the finding. What is left is
 	// that the transfer and the place it held were both given back.

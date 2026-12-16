@@ -989,6 +989,18 @@
       ]
     },
     {
+      "code": "core.printer/COMMAND_END_NOT_REPORTED",
+      "status": 409,
+      "summary": "The printer's driver cannot say when a command ends",
+      "action": "Send the command without asking to wait for its end, and read the printer's state to learn when it is done. Nothing was sent, so the command was not carried out.",
+      "retryable": false,
+      "redacted": false,
+      "params": [
+        "verb",
+        "command_id"
+      ]
+    },
+    {
       "code": "core.printer/COMMAND_FAILED",
       "status": 409,
       "summary": "The printer took the command and could not carry it out",

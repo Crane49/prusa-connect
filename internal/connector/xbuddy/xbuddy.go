@@ -453,7 +453,7 @@ func (d *Driver) sendable(identity connectorapi.Identity) connectorapi.Set {
 //
 //nolint:gochecknoglobals // one immutable value, built once.
 var transferProfiles = sync.OnceValue(func() profile.Registry {
-	built, err := profile.Builtin()
+	built, err := driverProfiles()
 	if err != nil {
 		// A build whose own profile file will not parse has a bigger problem
 		// than this, and it is reported where the file is loaded for the
@@ -547,7 +547,10 @@ func (d *Driver) Routes() []string { return []string{registerPath, authPath, web
 // registry is what bounds a device none of its profiles cover, and holding one
 // dialect's unknown devices to another's data subtracts capabilities the device
 // really has.
-func (d *Driver) Profiles() (profile.Registry, error) { return profile.Builtin() }
+//
+// The machines the matrix does not carry and this driver still talks to are
+// added to it here, from models.go.
+func (d *Driver) Profiles() (profile.Registry, error) { return driverProfiles() }
 
 // Approve lets one registration through. It is the operator's half of the
 // handshake, and it is on the driver because the driver is what holds the code
@@ -861,7 +864,7 @@ func (d *Driver) identityOf(fingerprint string, r *http.Request) connectorapi.Id
 		identity.Serial = entry.Serial
 
 		if identity.Model == "" {
-			identity.Model = entry.PrinterType
+			identity.Model = modelOf(entry.PrinterType)
 		}
 
 		if identity.Firmware.IsZero() {

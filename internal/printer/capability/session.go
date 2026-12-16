@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
+	"github.com/prusa3d/prusa-connect/sdk/fault"
 )
 
 // Session is the host's half of a printer connection: it holds the resolved
@@ -142,6 +144,54 @@ func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 	}
 
 	return result, nil
+}
+
+// DoUntilEnd validates a command as Do does and sends it to a driver that can
+// answer it at its end, waiting at most wait once the device has accepted it
+// (connectorapi.AwaitsCommandEnd).
+//
+// A driver that cannot is refused here with
+// connectorapi.CommandEndNotReported, after the validation and before
+// anything is sent, so the caller learns it without the command running.
+func (s *Session) DoUntilEnd(
+	ctx context.Context, cmd connectorapi.Command, wait time.Duration,
+) (connectorapi.Result, error) {
+	checked, err := s.current.Load().resolution.Capabilities.Validate(cmd)
+	if err != nil {
+		return connectorapi.Result{}, err
+	}
+
+	ender, reports := As[connectorapi.AwaitsCommandEnd](s.inner)
+	if !reports {
+		return connectorapi.Result{}, connectorapi.CommandEndNotReported.
+			New("this printer's driver cannot say when a command ends").
+			With(fault.StringParam("verb", checked.Verb.String()))
+	}
+
+	result, err := ender.DoUntilEnd(ctx, checked, wait)
+	if err != nil {
+		return result, fmt.Errorf("printer command %s: %w", checked.Verb, err)
+	}
+
+	return result, nil
+}
+
+// argumentChecker is a driver session that can say whether it would encode a
+// command's arguments, without sending the command.
+type argumentChecker interface {
+	CheckArguments(cmd connectorapi.Command) error
+}
+
+// CheckArguments asks the driver whether it would encode the arguments of cmd,
+// which is the only check an opaque argument gets, and sends nothing. A driver
+// that cannot say answers nil. cmd is one Validate has already passed.
+func (s *Session) CheckArguments(cmd connectorapi.Command) error {
+	checker, checks := As[argumentChecker](s.inner)
+	if !checks {
+		return nil
+	}
+
+	return checker.CheckArguments(cmd)
 }
 
 // State forwards the driver's state patches.

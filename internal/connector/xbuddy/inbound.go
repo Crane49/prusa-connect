@@ -468,7 +468,9 @@ func (s *Session) noteJob(reported printerEvent) {
 		s.reportJobState(state)
 	}
 
-	s.reportText(jobPathPath, jobFile(frame.Path, frame.DisplayName))
+	if frame.Path != "" {
+		s.reportText(jobPathPath, "/"+s.hostPath(jobFile(frame.Path, frame.DisplayName)))
+	}
 	s.reportText(jobDisplayPath, cmp.Or(frame.DisplayName, frame.Display))
 
 	if frame.Path != "" {

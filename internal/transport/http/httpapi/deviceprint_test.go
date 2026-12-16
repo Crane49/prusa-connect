@@ -63,6 +63,21 @@ func TestPrintingFromAStorageTransfersTheFileAndThenStartsIt(t *testing.T) {
 	t.Logf("observed: %s", rec.Body.String())
 }
 
+// Start arguments are taken; whether the printer takes them is the device
+// plane's to check.
+func TestAPrintWithStartArgsIsTaken(t *testing.T) {
+	t.Parallel()
+
+	fleet := fleetThatPrints()
+
+	rec := call(t, serverWithFleet(t, fleet).Handler(),
+		http.MethodPost, "/api/v1/devices/pdeadbeef/print",
+		`{"path":"usb/part.bgcode","start_args":{"tool_mapping":"{\"0\":[1,4]}"}}`)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, fleet.received, 1)
+}
+
 func TestPrintingAFileTheMachineHoldsSendsNoTransfer(t *testing.T) {
 	t.Parallel()
 
@@ -117,6 +132,10 @@ func TestHalfASourceIsRefusedBeforeAnythingIsSent(t *testing.T) {
 		{name: "a storage with no source", body: `{"storage":"local","path":"usb/part.bgcode"}`},
 		{name: "a source with no storage", body: `{"source":"models/part.bgcode","path":"usb/part.bgcode"}`},
 		{name: "no path at all", body: `{"storage":"local","source":"models/part.bgcode","path":" "}`},
+		{
+			name: "a start argument naming the path",
+			body: `{"path":"usb/part.bgcode","start_args":{"path":"usb/x.bgcode"}}`,
+		},
 	}
 
 	for _, tt := range cases {

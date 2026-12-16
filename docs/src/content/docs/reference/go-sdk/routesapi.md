@@ -155,6 +155,16 @@ const MaxModuleBody = 1 << 20
 
 MaxModuleBody bounds one request body and one response body on this method. A module that moves a file uses a stream.
 
+### `MaxRouteTimeout` {#routesapi-maxroutetimeout}
+
+```go
+const MaxRouteTimeout = 50 * time.Second
+```
+
+MaxRouteTimeout is the longest budget TimeoutExtension may name. The HTTP server stops writing an answer 60 seconds after it read the request, so a longer budget would end in a broken connection rather than in an answer, and the ten seconds left are for writing the answer.
+
+A call that runs this long holds one of the instance's concurrent call slots all that time, so a module names it for the routes that wait and for no other.
+
 ### `MethodCall` {#routesapi-methodcall}
 
 ```go
@@ -170,6 +180,16 @@ const MethodServe wirerpc.Method = "routes.serve"
 ```
 
 MethodServe is the call a host makes to reach a module's HTTP surface. It takes one request and answers one response. The host authorizes the caller before it makes this call.
+
+### `TimeoutExtension` {#routesapi-timeoutextension}
+
+```go
+const TimeoutExtension = "x-timeout-seconds"
+```
+
+TimeoutExtension is the operation member a module names a longer budget under, in whole seconds, for a route that waits on something slow: a printer finishing a move, or a remote service. The host serves a route that names none within its own default, which is ten seconds.
+
+It is an OpenAPI extension rather than a key in module.yaml because the fragment is where the routes are named, and a budget written beside its route cannot name a route the module does not serve. A generated client reads the same member, so it knows to wait as long.
 
 ### `ErrCallNotDeclared` {#routesapi-errcallnotdeclared}
 
@@ -394,6 +414,16 @@ func (f Fragment) Rebase(mount string) ([]byte, error)
 ```
 
 Rebase renders the document with every path under mount. Every other member is unchanged.
+
+#### `Fragment.Timeout` {#routesapi-fragment-timeout}
+
+```go
+func (f Fragment) Timeout(method, path string) (time.Duration, bool)
+```
+
+Timeout is the budget the fragment names for one request, by its method and its path relative to the mount, and false when the operation that serves it names none.
+
+A path segment written as a {parameter} in the fragment matches any one segment. Where two paths match, the one with more literal segments wins, which is the order OpenAPI gives a concrete path over a templated one.
 
 ### `Modules` {#routesapi-modules}
 

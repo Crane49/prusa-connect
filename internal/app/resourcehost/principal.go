@@ -303,6 +303,42 @@ func (v vouchedFleet) Command(
 	return v.inner.Command(ctx, params)
 }
 
+// CommandUntilEnd vouches for the principal as Command does, and refuses a
+// call whose fleet cannot wait for a command's end, with nothing sent.
+func (v vouchedFleet) CommandUntilEnd(
+	ctx context.Context, params deviceapi.CommandUntilEndParams,
+) (deviceapi.Result, error) {
+	ender, ends := v.inner.(deviceapi.CommandEnder)
+	if !ends {
+		return deviceapi.Result{}, fmt.Errorf("%w: this host's fleet does not wait for a command's end",
+			deviceapi.ErrEndNotReported)
+	}
+
+	ctx, err := v.vouch(ctx, params.Principal)
+	if err != nil {
+		return deviceapi.Result{}, err
+	}
+
+	return ender.CommandUntilEnd(ctx, params)
+}
+
+// StopTransfer vouches for the principal as Command does, and answers
+// ErrNotServed for a fleet that cannot stop a transfer by id, with nothing
+// sent.
+func (v vouchedFleet) StopTransfer(ctx context.Context, params deviceapi.StopTransferParams) error {
+	stopper, stops := v.inner.(deviceapi.TransferStopper)
+	if !stops {
+		return fmt.Errorf("%w: this host's fleet does not stop a transfer by id", deviceapi.ErrNotServed)
+	}
+
+	ctx, err := v.vouch(ctx, params.Principal)
+	if err != nil {
+		return err
+	}
+
+	return stopper.StopTransfer(ctx, params)
+}
+
 func (v vouchedFleet) Approve(
 	ctx context.Context, params deviceapi.ApproveParams,
 ) (deviceapi.Registration, error) {

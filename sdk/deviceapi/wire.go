@@ -727,8 +727,8 @@ func validWindow(limit, offset int) error {
 	return nil
 }
 
-// Result is what MethodCommand answers: whether the device took the verb, and
-// what it said when it did not.
+// Result is what MethodCommand and MethodCommandUntilEnd answer: whether the
+// device took the verb, and what it said when it did not.
 //
 // A refused command is a Result with OK false and not a transport error. The
 // call reached the device and the device answered, which is a fact a module
@@ -747,6 +747,13 @@ type Result struct {
 	// it replaced and with what.
 	Ignored     []string          `json:"ignored,omitempty"`
 	Substituted map[string]string `json:"substituted,omitempty"`
+
+	// Running is true on an answer to MethodCommandUntilEnd whose wait ran out
+	// before the device reported the command's end. The device accepted the
+	// command and may still be carrying it out, so a module does not send it
+	// again: it reads the device's state instead. It is false on every answer
+	// to MethodCommand.
+	Running bool `json:"running,omitempty"`
 }
 
 // Fleet is the host's side of this contract. The host supplies it and a module
@@ -953,68 +960,20 @@ func Handlers(fleet Fleet) wirerpc.Methods {
 		return wirerpc.Methods{}
 	}
 
-	return wirerpc.Methods{
+	return withTransferStop(fleet, withCommandEnd(fleet, wirerpc.Methods{
 		MethodList:    listHandler(fleet),
 		MethodGet:     getHandler(fleet),
 		MethodCommand: commandHandler(fleet),
 		MethodApprove: approveHandler(fleet),
 		MethodJobs:    jobsHandler(fleet),
 		MethodFiles:   filesHandler(fleet),
-		MethodPrint:   printHandler(fleet),
+		MethodPrint:   printHandler(fleet, MethodPrint),
 		MethodSend:    sendHandler(fleet),
 
+		MethodPrintWithStartArgs: printHandler(fleet, MethodPrintWithStartArgs),
+
 		MethodJobHistory: jobHistoryHandler(fleet),
-	}
-}
-
-func jobHistoryHandler(fleet Fleet) wirerpc.Handler {
-	return func(ctx context.Context, call wirerpc.Call) (any, error) {
-		var params JobHistoryParams
-
-		// An absent params object is the first page over the whole fleet,
-		// because that is the question a report asks first.
-		if len(call.Params) > 0 {
-			if err := json.Unmarshal(call.Params, &params); err != nil {
-				return nil, badParams(MethodJobHistory)
-			}
-		}
-
-		if err := params.Validate(); err != nil {
-			return nil, refusal(err)
-		}
-
-		page, err := fleet.JobHistory(ctx, params)
-		if err != nil {
-			return nil, refusal(err)
-		}
-
-		return page, nil
-	}
-}
-
-func printHandler(fleet Fleet) wirerpc.Handler {
-	return func(ctx context.Context, call wirerpc.Call) (any, error) {
-		var params PrintParams
-
-		if len(call.Params) == 0 {
-			return nil, badParams(MethodPrint)
-		}
-
-		if err := json.Unmarshal(call.Params, &params); err != nil {
-			return nil, badParams(MethodPrint)
-		}
-
-		if err := params.Validate(); err != nil {
-			return nil, refusal(err)
-		}
-
-		started, err := fleet.Print(ctx, params)
-		if err != nil {
-			return nil, refusal(err)
-		}
-
-		return started, nil
-	}
+	}))
 }
 
 func listHandler(fleet Fleet) wirerpc.Handler {

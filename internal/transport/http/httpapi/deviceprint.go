@@ -41,9 +41,12 @@ type DevicePrint struct {
 	Size     int64  `json:"size,omitempty"      doc:"Without a storage, the length in bytes the printer's file must have, such as the size a print's record carries. A file of another length and a file the printer reports as not found are refused with core.storage/FILE_NOT_FOUND and not started. Any other refusal from the printer is answered as the printer gave it. Refused together with storage."                  minimum:"0"`
 	Replace  bool   `json:"replace,omitempty"   doc:"With a storage, delete the file the printer holds at path before sending this one. Without it any file there other than this server's unchanged copy of the same stored file is refused with core.printer/FILE_NAME_TAKEN, so a page can ask the person first."`
 	KeepBoth bool   `json:"keep_both,omitempty" doc:"With a storage, send under a free name when the printer holds another file at path, such as usb/part[1].bgcode, keep the printer's file and print the one sent. The answer's path names the file that was started. Refused together with replace."`
+
+	// Alone in its own alignment group, for the reason PrinterCommand.Key is.
+	StartArgs map[string]string `json:"start_args,omitempty" doc:"Further arguments of the start command, as text, beside the path this server names itself. They are the arguments send-device-command takes for core.command.start_print, and the printer's capabilities say which it takes: an argument named x is listed as core.command.start_print#x. One the printer does not list is refused with core.validation/ARGUMENT_UNKNOWN before anything is sent, and a value its driver refuses, such as a tool_mapping out of shape, with core.validation/ARGUMENT_MALFORMED. What a value means is the printer's driver's, and the driver's protocol page describes it: the Prusa xBuddy protocol page describes tool_mapping. Absent or empty, the printer starts the file as it does from its screen."`
 }
 
-// Upload is the send a print from a storage makes.
+// Upload is the send a print from a storage makes before it starts the file.
 func (p DevicePrint) Upload() DeviceUpload {
 	return DeviceUpload{Storage: p.Storage, Source: p.Source, Path: p.Path, Replace: p.Replace, KeepBoth: p.KeepBoth}
 }
@@ -183,7 +186,11 @@ func ValidatePrint(body DevicePrint) error {
 		}
 	}
 
-	return validKeepBoth("body.keep_both", body.Replace, body.KeepBoth)
+	if err := validKeepBoth("body.keep_both", body.Replace, body.KeepBoth); err != nil {
+		return err
+	}
+
+	return validStartArgs(body.StartArgs)
 }
 
 // ValidateUpload refuses a send to a path a printer would store under another
@@ -227,6 +234,17 @@ func validKeepBoth(location string, replace, keepBoth bool) error {
 	if replace && keepBoth {
 		return httpfault.RequestInvalid(location, "one answer to a name the printer holds",
 			"replace deletes the printer's file and keep_both keeps it, so send one of the two")
+	}
+
+	return nil
+}
+
+// validStartArgs refuses a start argument naming the path, which this server
+// fills with where the file landed.
+func validStartArgs(args map[string]string) error {
+	if _, named := args[StartPrintPathArgument]; named {
+		return httpfault.RequestInvalid("body.start_args", "arguments of the start command other than path",
+			"the path of the start command is the body's path, so leave it out of start_args")
 	}
 
 	return nil

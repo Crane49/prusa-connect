@@ -134,8 +134,8 @@ func TestAModulePrintingOnAPrinterItCannotOperateIsRefused(t *testing.T) {
 }
 
 // A print from a storage answers with the transfer's id while the file is
-// still on its way, and with no command id: the start command is sent when the
-// last byte has arrived, so there is no id for it yet.
+// still on its way, and with the id the start command will be sent under once
+// the last byte has arrived.
 func TestAModulesPrintAnswersWithTheTransferItOpened(t *testing.T) {
 	t.Parallel()
 
@@ -157,7 +157,8 @@ func TestAModulesPrintAnswersWithTheTransferItOpened(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, started.TransferID,
 		"a print from a storage answered without the transfer a module follows it by")
-	require.Empty(t, started.CommandID)
+	require.NotEmpty(t, started.CommandID,
+		"a print from a storage answered without the start command a module follows it by")
 }
 
 // A request naming half a source never reaches the plane: the same refusal the

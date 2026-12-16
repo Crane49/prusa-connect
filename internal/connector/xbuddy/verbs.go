@@ -246,7 +246,7 @@ var wireTable = map[connectorapi.Capability]verb{
 		frame: frameJSON, command: "START_PRINT", answersLate: true, presentOnly: true,
 		args: map[string]connectorapi.Value{
 			"path":         text(true, 0),
-			"tool_mapping": {Flag: true, Kind: connectorapi.KindOpaque},
+			argToolMapping: {Flag: true, Kind: connectorapi.KindOpaque},
 		},
 	},
 	// The file verbs. Each carries the one required path the shipping command

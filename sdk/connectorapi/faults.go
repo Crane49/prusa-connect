@@ -168,6 +168,23 @@ var (
 			"command_id",
 		))
 
+	// CommandEndNotReported refuses a caller who asked to be answered at the end
+	// of a command, on a printer whose driver cannot say when a command ends.
+	//
+	// It is decided before anything is sent, so the caller may send the same
+	// command without asking for its end and read the printer's state instead.
+	// See AwaitsCommandEnd.
+	CommandEndNotReported = fault.Register(
+		fault.DomainPrinter(), "COMMAND_END_NOT_REPORTED", statusConflict, fault.Document(
+			"The printer's driver cannot say when a command ends",
+			"Send the command without asking to wait for its end, and read the printer's state to "+
+				"learn when it is done. Nothing was sent, so the command was not carried out.",
+			fault.RetryNever,
+			fault.ShowDetail,
+			"verb",
+			"command_id",
+		))
+
 	// FileChangeRefused reports a device that would not make a change to its
 	// own storage: a folder it would not create, a file it would not remove.
 	// machine_reason is the device's own word for why, unchanged.

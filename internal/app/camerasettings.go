@@ -482,3 +482,18 @@ func cameraRef(name string) ref.Ref {
 
 	return instance
 }
+
+// logOverCommit warns when the enabled modules' budgets add up to more than
+// the pool. The start never refuses one, so this is where an operator learns
+// that the machine was promised more than it holds.
+func logOverCommit(ctx context.Context, logger *slog.Logger, store *resource.Store) {
+	const mib = 1 << 20
+
+	promised, pool := store.PoolUse()
+	if !pool.Known || promised.Bytes <= pool.Bytes {
+		return
+	}
+
+	logger.WarnContext(ctx, "modules promise more memory than the pool holds",
+		"promised_mib", promised.Bytes/mib, "pool_mib", pool.Bytes/mib)
+}

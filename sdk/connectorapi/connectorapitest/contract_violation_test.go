@@ -62,6 +62,12 @@ var violators = map[string]struct {
 		},
 		names: "as the reason it was refused",
 	},
+	"answers-a-refusal-as-still-running": {
+		subject: func() Subject {
+			return Subject{Driver: runningRefusalDriver{}, Connectable: true, SafeVerb: verbHome}
+		},
+		names: "a refusal never carries it",
+	},
 	"never-closes-the-state-channel": {
 		subject: func() Subject {
 			return Subject{Driver: openChannelDriver{}, Connectable: true, SafeVerb: verbHome}
@@ -326,6 +332,30 @@ func (s *explainingSession) Do(
 	result.MachineReason = "FILE_EXISTS"
 
 	return result, nil
+}
+
+// runningRefusalDriver answers a wait for a command's end with a command that
+// is still running and was never accepted, which no caller can act on.
+type runningRefusalDriver struct{}
+
+func (runningRefusalDriver) Baseline() connectorapi.Set { return goodBaseline() }
+
+func (d runningRefusalDriver) Connect(
+	_ context.Context, _ connectorapi.Endpoint, profile connectorapi.Set,
+) (connectorapi.Session, error) {
+	return &runningRefusalSession{baseSession: newBaseSession(d.Baseline().Intersect(profile))}, nil
+}
+
+type runningRefusalSession struct{ *baseSession }
+
+func (s *runningRefusalSession) DoUntilEnd(
+	ctx context.Context, cmd connectorapi.Command, _ time.Duration,
+) (connectorapi.Result, error) {
+	if _, err := s.Do(ctx, cmd); err != nil {
+		return connectorapi.Result{}, err
+	}
+
+	return connectorapi.Result{Running: true}, nil
 }
 
 // openChannelDriver closes without closing its state channel. A suite that does

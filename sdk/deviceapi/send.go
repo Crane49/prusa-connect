@@ -14,6 +14,7 @@ import (
 // KeepBoth sends it under a free name beside a file already there,
 // AcceptWithinMS makes the call wait for the printer to accept the file, and
 // DeleteSource has the host delete a file of ModuleDataStorage once it landed.
+// StartArgs are refused, as a send starts no print.
 type SendParams PrintParams
 
 // Validate checks one send against the limits of this contract. The client and
@@ -25,6 +26,11 @@ func (p SendParams) Validate() error {
 
 	if p.Storage == "" {
 		return fmt.Errorf("%w: a send names the storage the file comes from", ErrInvalidQuery)
+	}
+
+	// A send starts nothing, so start arguments would reach no printer.
+	if len(p.StartArgs) > 0 {
+		return fmt.Errorf("%w: a send starts no print, so it takes no start arguments", ErrInvalidQuery)
 	}
 
 	return nil

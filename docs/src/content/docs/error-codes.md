@@ -876,6 +876,16 @@ The printer does not have that capability.
 - **parameters** `verb`, `verbs`, `verb_count`, `command_id`
 - **what to do** Send one of the verbs this error carries as verbs, which is the capability set this server resolved for the printer. It is a JSON array of strings and not a joined list, so a key reads back whole. verb_count is how many verbs the printer has: a count above the length of the array means the array is the first 128 and the printer's own capability set is the rest. The set is handed out with an epoch, and the epoch moves whenever the printer reconnects, so a set kept from an earlier epoch describes a printer that is no longer there: read it again rather than caching it across a reconnect.
 
+### `core.printer/COMMAND_END_NOT_REPORTED` {#core-printer-command-end-not-reported}
+
+The printer's driver cannot say when a command ends.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `verb`, `command_id`
+- **what to do** Send the command without asking to wait for its end, and read the printer's state to learn when it is done. Nothing was sent, so the command was not carried out.
+
 ### `core.printer/COMMAND_FAILED` {#core-printer-command-failed}
 
 The printer took the command and could not carry it out.

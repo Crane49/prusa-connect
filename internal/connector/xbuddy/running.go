@@ -1,6 +1,11 @@
 package xbuddy
 
-import "time"
+import (
+	"sync"
+	"time"
+
+	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
+)
 
 // running is one G-code command the printer accepted and is still carrying out.
 //
@@ -11,8 +16,31 @@ import "time"
 // reaches the caller as COMMAND_REFUSED_WITHOUT_REASON.
 type running struct {
 	id uint32
+	// verb and dropped are the command's, so the event that ends it is read
+	// into the outcome its caller would have had. See Session.awaitEnd.
+	verb    connectorapi.Capability
+	dropped []string
+	// end is the outcome the event that ended the command carries. It is
+	// written under Session.mu before over closes, and read only after.
+	end outcome
 	// over closes when the printer reports the command ended.
 	over chan struct{}
+	// released closes when the pump stops holding the queue for the command,
+	// whether or not the printer reported its end: the command deadline ran
+	// out, the connection went or the session closed.
+	released chan struct{}
+	release  sync.Once
+}
+
+// newRunning is the hold one accepted G-code command starts.
+func newRunning(pending *call) *running {
+	return &running{
+		id:       pending.id,
+		verb:     pending.verb,
+		dropped:  pending.dropped,
+		over:     make(chan struct{}),
+		released: make(chan struct{}),
+	}
 }
 
 // awaitRunning holds the queue while the printer is still carrying out the
@@ -54,4 +82,6 @@ func (s *Session) stopRunning(held *running) {
 	if s.running == held {
 		s.running = nil
 	}
+
+	held.release.Do(func() { close(held.released) })
 }

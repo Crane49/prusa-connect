@@ -4986,6 +4986,10 @@ export interface components {
             size?: number;
             /** @description The file's path inside that storage, relative to its root. Required with storage and refused without it. A temporary copy is deleted as it is for a send. */
             source?: string;
+            /** @description Further arguments of the start command, as text, beside the path this server names itself. They are the arguments send-device-command takes for core.command.start_print, and the printer's capabilities say which it takes: an argument named x is listed as core.command.start_print#x. One the printer does not list is refused with core.validation/ARGUMENT_UNKNOWN before anything is sent, and a value its driver refuses, such as a tool_mapping out of shape, with core.validation/ARGUMENT_MALFORMED. What a value means is the printer's driver's, and the driver's protocol page describes it: the Prusa xBuddy protocol page describes tool_mapping. Absent or empty, the printer starts the file as it does from its screen. */
+            start_args?: {
+                [key: string]: string;
+            };
             /** @description The storage resource holding the file, by the name it is declared under in the resources block. Absent prints a file the machine already holds. */
             storage?: string;
         };
@@ -7073,6 +7077,11 @@ export interface components {
             args?: {
                 [key: string]: string;
             };
+            /**
+             * Format: int64
+             * @description Answer when the printer reports that the command ended, waiting at most this many milliseconds once the printer accepted it. Absent or 0 answers when the printer accepts the command, as before. A printer that ends a G-code command later than it accepts it is then answered by that end: a success is ok true, a failure is a problem document with core.printer/COMMAND_FAILED. A wait that runs out, or one this server's request timeout cuts short, answers ok true and running true: the printer may still be carrying the command out, so do not send it again; read the printer's state instead. A printer whose driver cannot say when a command ends refuses with core.printer/COMMAND_END_NOT_REPORTED, and nothing is sent.
+             */
+            await_end_ms?: number;
             /** @description The caller's idempotency key, scoped to this printer. While a command sent under this key is still running, a second request carrying it is not sent to the printer again: it is answered with the first one's command_id and duplicate true. An empty key is not deduplicated. It is not remembered across a restart of this server, and it is not a queue: a command that must survive an outage is desired state, reconciled when the printer reconnects. */
             key?: string;
             /** @description The capability key to invoke. It must be one the printer's capability set lists. */
@@ -7081,7 +7090,7 @@ export interface components {
         PrinterGCodeOutcome: {
             /**
              * Format: int64
-             * @description How many lines the printer accepted, counting from the first.
+             * @description How many lines the printer accepted, counting from the first. With await_end_ms, how many it reported finished.
              */
             completed: number;
             /** @description One entry per line submitted, in the order they were sent. */
@@ -7090,6 +7099,11 @@ export interface components {
             stopped: boolean;
         };
         PrinterGCodeRequest: {
+            /**
+             * Format: int64
+             * @description Wait for the printer to report that each line ended before sending the next, at most this many milliseconds per line once the printer accepted it. Absent or 0 moves on when the printer accepts a line, as before. With it, accepted means the printer reported the line finished, a line the printer took and could not finish is refused with core.printer/COMMAND_FAILED, and a line whose end was not reported in time is running and stops the run: the printer may still be carrying it out, so do not send it again. This server's request timeout bounds the whole run. A printer whose driver cannot say when a command ends refuses the first line with core.printer/COMMAND_END_NOT_REPORTED, and nothing is sent.
+             */
+            await_end_ms?: number;
             /** @description Run each command out of band, ahead of the print queue. */
             force?: boolean;
             /** @description The commands, in order, one gcode command each. */
@@ -7107,10 +7121,10 @@ export interface components {
             /** @description Why the printer refused this line, in the printer's own words, passed through as it spelled them. It is the machine's vocabulary rather than this API's: no list of values is published, a firmware may send one this server has never seen, and it is meant to be shown to a person rather than branched on. Absent on a line the printer accepted, on a line this server refused, and for a printer whose dialect has no such word. To branch on a failure, read code instead. */
             machine_reason?: string;
             /**
-             * @description accepted, refused, or not_attempted for a line after the one that stopped the run.
+             * @description accepted, refused, not_attempted for a line after the one that stopped the run, or running for a line whose end the request waited for and did not hear in time.
              * @enum {string}
              */
-            status: "accepted" | "refused" | "not_attempted";
+            status: "accepted" | "refused" | "not_attempted" | "running";
         };
         PrinterResult: {
             /** @description What the printer said back, in its own words, and absent for a printer that answers a command without saying anything. Shipping Buddy firmware answers nothing, so this is empty on a real machine and carries the serial reply on the simulator: ok for most lines, the temperatures for M105, the position for M114. It is the machine's vocabulary rather than this API's, so show it to a person and branch on fault_code instead. */
@@ -7129,6 +7143,8 @@ export interface components {
             ok: boolean;
             /** @description True when the printer took the command and is still carrying it out, such as a filament load that waits for a person at the printer. ok is true, and how the command ended is in its record, read under command_id, once its status is set. */
             pending?: boolean;
+            /** @description True when the request asked to wait for the command's end (await_end_ms) and the wait ran out before the printer reported it. The printer accepted the command and may still be carrying it out, so do not send it again: read the printer's state to learn when it is done. */
+            running?: boolean;
             /** @description Parameters the printer replaced, and with what. */
             substituted?: {
                 [key: string]: string;

@@ -3784,6 +3784,13 @@
             "maxLength": 1024,
             "type": "string"
           },
+          "start_args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Further arguments of the start command, as text, beside the path this server names itself. They are the arguments send-device-command takes for core.command.start_print, and the printer's capabilities say which it takes: an argument named x is listed as core.command.start_print#x. One the printer does not list is refused with core.validation/ARGUMENT_UNKNOWN before anything is sent, and a value its driver refuses, such as a tool_mapping out of shape, with core.validation/ARGUMENT_MALFORMED. What a value means is the printer's driver's, and the driver's protocol page describes it: the Prusa xBuddy protocol page describes tool_mapping. Absent or empty, the printer starts the file as it does from its screen.",
+            "type": "object"
+          },
           "storage": {
             "description": "The storage resource holding the file, by the name it is declared under in the resources block. Absent prints a file the machine already holds.",
             "maxLength": 128,
@@ -8978,6 +8985,13 @@
             "description": "Argument values as text, checked against the capability descriptor before sending.",
             "type": "object"
           },
+          "await_end_ms": {
+            "description": "Answer when the printer reports that the command ended, waiting at most this many milliseconds once the printer accepted it. Absent or 0 answers when the printer accepts the command, as before. A printer that ends a G-code command later than it accepts it is then answered by that end: a success is ok true, a failure is a problem document with core.printer/COMMAND_FAILED. A wait that runs out, or one this server's request timeout cuts short, answers ok true and running true: the printer may still be carrying the command out, so do not send it again; read the printer's state instead. A printer whose driver cannot say when a command ends refuses with core.printer/COMMAND_END_NOT_REPORTED, and nothing is sent.",
+            "format": "int64",
+            "maximum": 60000,
+            "minimum": 0,
+            "type": "integer"
+          },
           "key": {
             "description": "The caller's idempotency key, scoped to this printer. While a command sent under this key is still running, a second request carrying it is not sent to the printer again: it is answered with the first one's command_id and duplicate true. An empty key is not deduplicated. It is not remembered across a restart of this server, and it is not a queue: a command that must survive an outage is desired state, reconciled when the printer reconnects.",
             "maxLength": 128,
@@ -8999,7 +9013,7 @@
         "additionalProperties": false,
         "properties": {
           "completed": {
-            "description": "How many lines the printer accepted, counting from the first.",
+            "description": "How many lines the printer accepted, counting from the first. With await_end_ms, how many it reported finished.",
             "format": "int64",
             "type": "integer"
           },
@@ -9028,6 +9042,13 @@
       "PrinterGCodeRequest": {
         "additionalProperties": false,
         "properties": {
+          "await_end_ms": {
+            "description": "Wait for the printer to report that each line ended before sending the next, at most this many milliseconds per line once the printer accepted it. Absent or 0 moves on when the printer accepts a line, as before. With it, accepted means the printer reported the line finished, a line the printer took and could not finish is refused with core.printer/COMMAND_FAILED, and a line whose end was not reported in time is running and stops the run: the printer may still be carrying it out, so do not send it again. This server's request timeout bounds the whole run. A printer whose driver cannot say when a command ends refuses the first line with core.printer/COMMAND_END_NOT_REPORTED, and nothing is sent.",
+            "format": "int64",
+            "maximum": 60000,
+            "minimum": 0,
+            "type": "integer"
+          },
           "force": {
             "description": "Run each command out of band, ahead of the print queue.",
             "type": "boolean"
@@ -9074,11 +9095,12 @@
             "type": "string"
           },
           "status": {
-            "description": "accepted, refused, or not_attempted for a line after the one that stopped the run.",
+            "description": "accepted, refused, not_attempted for a line after the one that stopped the run, or running for a line whose end the request waited for and did not hear in time.",
             "enum": [
               "accepted",
               "refused",
-              "not_attempted"
+              "not_attempted",
+              "running"
             ],
             "type": "string"
           }
@@ -9128,6 +9150,10 @@
           },
           "pending": {
             "description": "True when the printer took the command and is still carrying it out, such as a filament load that waits for a person at the printer. ok is true, and how the command ended is in its record, read under command_id, once its status is set.",
+            "type": "boolean"
+          },
+          "running": {
+            "description": "True when the request asked to wait for the command's end (await_end_ms) and the wait ran out before the printer reported it. The printer accepted the command and may still be carrying it out, so do not send it again: read the printer's state to learn when it is done.",
             "type": "boolean"
           },
           "substituted": {

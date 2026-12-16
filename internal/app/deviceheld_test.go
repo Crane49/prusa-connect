@@ -116,6 +116,17 @@ type stickSession struct {
 	asked int
 	// offered counts the sends the driver was given.
 	offered int
+	// checks, when set, is what CheckArguments answers, as a driver that reads
+	// an opaque argument does.
+	checks error
+}
+
+// CheckArguments answers checks, as a driver that checks its arguments does.
+func (s *stickSession) CheckArguments(connectorapi.Command) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.checks
 }
 
 func newStickSession(serial string) *stickSession {
@@ -461,7 +472,8 @@ func newStickRig(t *testing.T) stickRig {
 	return newStickRigWith(t, nil)
 }
 
-// newStickRigWith is newStickRig whose printer also declares extra.
+// newStickRigWith is newStickRig with a printer that declares extra beside the
+// baseline.
 func newStickRigWith(t *testing.T, extra connectorapi.Set) stickRig {
 	t.Helper()
 
@@ -594,6 +606,42 @@ func TestKeepBothPrintStartsTheFileItSent(t *testing.T) {
 	commands := rig.session.given()
 	require.NotEmpty(t, commands)
 	require.Equal(t, "usb/part[1].gcode", commands[len(commands)-1].Args[httpapi.StartPrintPathArgument])
+}
+
+// A start reserved under the path asked for and sent under keep_both's free
+// name says so on its settled frame. Its requested frame was published before
+// the name was chosen, so without it the record names the printer's other
+// file, the one keep_both kept.
+func TestAKeepBothStartRecordsThePathItWasSentWith(t *testing.T) {
+	t.Parallel()
+
+	rig := newStickRig(t)
+	stored := storeCommands(t, rig.plane)
+
+	request := partPrint()
+	request.KeepBoth = true
+
+	result, err := rig.plane.Print(t.Context(), rig.owner, rig.id, request)
+	require.NoError(t, err)
+	require.Equal(t, "usb/part[1].gcode", result.Path)
+
+	requested := <-stored.requested
+	require.Equal(t, "usb/part.gcode", requested.Args[httpapi.StartPrintPathArgument])
+
+	settled := stored.awaitSettled(t)
+	require.Equal(t, requested.CommandID, settled.CommandID)
+	require.Equal(t, map[string]string{httpapi.StartPrintPathArgument: "usb/part[1].gcode"}, settled.Substituted)
+	require.Empty(t, stored.requested, "the start command was requested a second time")
+
+	// A start sent under the path it was asked for substitutes nothing.
+	fresh := partPrint()
+	fresh.Path = "usb/fresh.gcode"
+
+	_, err = rig.plane.Print(t.Context(), rig.owner, rig.id, fresh)
+	require.NoError(t, err)
+
+	<-stored.requested
+	require.Empty(t, stored.awaitSettled(t).Substituted)
 }
 
 // Both answers to a held name at once is refused before anything is asked.

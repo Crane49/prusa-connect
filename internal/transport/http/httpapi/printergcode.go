@@ -37,6 +37,9 @@ const (
 	stepAccepted     = "accepted"
 	stepRefused      = "refused"
 	stepNotAttempted = "not_attempted"
+	// stepRunning is a line whose end the caller asked to wait for and did not
+	// hear in time. The printer accepted it and may still be running it.
+	stepRunning = "running"
 )
 
 // PrinterGCodeRequest is one ordered run of raw gcode.
@@ -52,6 +55,9 @@ type PrinterGCodeRequest struct {
 	// waiting for the print queue. It is what an emergency stop needs and what
 	// an ordinary setting does not.
 	Force bool `json:"force,omitempty" doc:"Run each command out of band, ahead of the print queue."`
+	// AwaitEndMS waits for each line's end before the next is sent. See
+	// PrinterCommand.AwaitEndMS.
+	AwaitEndMS int `json:"await_end_ms,omitempty" doc:"Wait for the printer to report that each line ended before sending the next, at most this many milliseconds per line once the printer accepted it. Absent or 0 moves on when the printer accepts a line, as before. With it, accepted means the printer reported the line finished, a line the printer took and could not finish is refused with core.printer/COMMAND_FAILED, and a line whose end was not reported in time is running and stops the run: the printer may still be carrying it out, so do not send it again. This server's request timeout bounds the whole run. A printer whose driver cannot say when a command ends refuses the first line with core.printer/COMMAND_END_NOT_REPORTED, and nothing is sent." maximum:"60000" minimum:"0"`
 }
 
 // PrinterGCodeStep is what became of one line.
@@ -63,7 +69,7 @@ type PrinterGCodeRequest struct {
 // carried.
 type PrinterGCodeStep struct {
 	GCode  string `json:"gcode"            doc:"The line, as it was sent."`
-	Status string `json:"status"           doc:"accepted, refused, or not_attempted for a line after the one that stopped the run."                                       enum:"accepted,refused,not_attempted"`
+	Status string `json:"status"           doc:"accepted, refused, not_attempted for a line after the one that stopped the run, or running for a line whose end the request waited for and did not hear in time." enum:"accepted,refused,not_attempted,running"`
 	Code   string `json:"code,omitempty"   doc:"The error code for a line this server refused, as the error reference names it. A line the printer refused carries none."`
 	Detail string `json:"detail,omitempty" doc:"What went wrong with a refused line, in this API's words."`
 
@@ -86,7 +92,7 @@ type PrinterGCodeStep struct {
 // client that reads only the summary still learns that the run did not finish,
 // and one that reads the steps learns where.
 type PrinterGCodeOutcome struct {
-	Completed int                `json:"completed" doc:"How many lines the printer accepted, counting from the first."`
+	Completed int                `json:"completed" doc:"How many lines the printer accepted, counting from the first. With await_end_ms, how many it reported finished."`
 	Stopped   bool               `json:"stopped"   doc:"Whether the run stopped before the end. Nothing is undone: the lines that ran, ran."`
 	Steps     []PrinterGCodeStep `json:"steps"     doc:"One entry per line submitted, in the order they were sent."`
 }
@@ -237,7 +243,7 @@ func (f gcodeFleet) run(
 			continue
 		}
 
-		step, err := f.step(ctx, principal, id, verb, line)
+		step, err := f.step(ctx, principal, id, verb, line, request.AwaitEndMS)
 
 		// A printer nothing can reach is a request that never started, not a
 		// line that was refused, so it answers the way every other operation on
@@ -274,10 +280,10 @@ func (f gcodeFleet) run(
 // and gives an operator nothing to act on, and the machine has usually said
 // which reason it was.
 func (f gcodeFleet) step(
-	ctx context.Context, principal string, id string, verb string, line string,
+	ctx context.Context, principal string, id string, verb string, line string, awaitEndMS int,
 ) (PrinterGCodeStep, error) {
 	result, err := f.DeviceFleet.Command(ctx, principal, id,
-		PrinterCommand{Verb: verb, Args: map[string]string{gcodeArgument: line}})
+		PrinterCommand{Verb: verb, Args: map[string]string{gcodeArgument: line}, AwaitEndMS: awaitEndMS})
 
 	f.record(ctx, principal, id, verb, line, result, err)
 
@@ -298,6 +304,10 @@ func (f gcodeFleet) step(
 			Detail:        "the printer did not accept it",
 			MachineReason: result.MachineReason,
 		}, nil
+	case result.Running:
+		// Accepted, and the run stops here: the printer may still be running
+		// this line, and the next one is not the caller's to send until it ends.
+		return PrinterGCodeStep{GCode: line, Status: stepRunning, Answer: result.Answer}, nil
 	default:
 		return PrinterGCodeStep{GCode: line, Status: stepAccepted, Answer: result.Answer}, nil
 	}

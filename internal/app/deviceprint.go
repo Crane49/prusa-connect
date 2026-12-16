@@ -83,55 +83,68 @@ func (d *devices) Print(
 	ctx context.Context, principal string, id string, request httpapi.DevicePrint,
 ) (httpapi.DevicePrintResult, error) {
 	return outliveCaller(ctx, d, id, request.Path, func(relaying context.Context) (httpapi.DevicePrintResult, error) {
-		return d.printing(relaying, principal, id, request, offer{}, true)
+		return d.printing(relaying, principal, id, request, offer{}, true, nil)
 	})
 }
 
 // printing is Print, telling the caller what told says and when. The zero offer
 // is a caller that waits for the whole print. Without start it only lands the
 // file, and sends no start command.
+//
+// reserved is the start command reserved when the print was accepted, and nil
+// lets this reserve it. A print from a storage that starts always carries one,
+// so the record of its start exists before the first byte leaves and is closed
+// however the print ends: see deviceprintstart.go.
 func (d *devices) printing(
 	ctx context.Context, principal string, id string, request httpapi.DevicePrint,
-	told offer, start bool,
-) (httpapi.DevicePrintResult, error) {
-	if err := httpapi.ValidatePrint(request); err != nil {
+	told offer, start bool, reserved *reservedStart,
+) (out httpapi.DevicePrintResult, err error) {
+	if err = httpapi.ValidatePrint(request); err != nil {
 		return httpapi.DevicePrintResult{}, err
 	}
 
-	out := httpapi.DevicePrintResult{Path: request.Path}
+	out = httpapi.DevicePrintResult{Path: request.Path}
 
-	if request.Size > 0 {
-		if err := d.holdsFile(ctx, principal, id, request.Path, request.Size); err != nil {
-			return httpapi.DevicePrintResult{}, err
-		}
+	commandID := ""
+
+	if err = d.holdsFile(ctx, principal, id, request.Path, request.Size); err != nil {
+		return httpapi.DevicePrintResult{}, err
 	}
 
 	if request.Storage != "" {
-		// A print starts on the file, so a stop that crosses the file's
-		// arrival settles the transfer as cancelled and the print is not
-		// started.
-		opened := told.opened
-		told.opened = func(transfer httpapi.DeviceTransfer) {
-			if start {
-				d.transfers.startsPrint(transfer.TransferID)
-			}
-
-			if opened != nil {
-				opened(transfer)
-			}
+		if start && reserved == nil {
+			reserved = d.reserveStart(ctx, principal, id, request)
 		}
 
-		transfer, err := d.send(ctx, principal, id, request.Upload(), told, true)
+		if reserved != nil {
+			commandID = reserved.commandID
+		}
+
+		// Whatever ends this call before the start command has closed its
+		// record closes it there, with the reason.
+		defer d.closeStartOnReturn(ctx, reserved, request.Path, time.Now(), &err)
+
+		if err = d.acceptsStartArgs(ctx, principal, id, request); err != nil {
+			return httpapi.DevicePrintResult{}, err
+		}
+
+		told.opened = d.relayed(reserved, start, told.opened)
+
+		transfer, sendErr := d.send(ctx, principal, id, request.Upload(), told, true)
 
 		switch {
-		case errors.Is(err, errHeldSame):
+		case errors.Is(sendErr, errHeldSame):
 			// The printer holds this file already, so the print starts on it.
-		case err != nil:
-			return httpapi.DevicePrintResult{}, err
+		case sendErr != nil:
+			return httpapi.DevicePrintResult{}, sendErr
 		default:
 			out.Transfer = &transfer
 			// keep_both may have sent it under a free name.
 			out.Path = transfer.Path
+		}
+
+		if err = d.mayStart(start, out, reserved); err != nil {
+			return httpapi.DevicePrintResult{}, err
 		}
 	}
 
@@ -139,16 +152,9 @@ func (d *devices) printing(
 		return out, nil
 	}
 
-	// A transfer settled as cancelled is one a person stopped, even when the
-	// file arrived.
-	if out.Transfer != nil && out.Transfer.State == event.TransferCancelled {
-		return httpapi.DevicePrintResult{}, printStopped(out.Path, out.Transfer.Reason)
-	}
-
-	result, err := d.Command(ctx, principal, id, httpapi.PrinterCommand{
-		Verb: httpapi.StartPrintVerb,
-		Args: map[string]string{httpapi.StartPrintPathArgument: out.Path},
-	})
+	// The start names the path the file landed at, which is a free name
+	// under keep_both.
+	result, err := d.command(ctx, principal, id, startCommand(out.Path, request.StartArgs), commandID)
 	if err != nil {
 		return httpapi.DevicePrintResult{}, err
 	}
@@ -156,6 +162,45 @@ func (d *devices) printing(
 	out.Command = result
 
 	return out, nil
+}
+
+// relayed is the callback a print's transfer calls once it has opened. A print
+// starts on the file, so a stop that crosses the file's arrival settles the
+// transfer as cancelled and the print is not started.
+func (d *devices) relayed(
+	reserved *reservedStart, start bool, opened func(httpapi.DeviceTransfer),
+) func(httpapi.DeviceTransfer) {
+	return func(transfer httpapi.DeviceTransfer) {
+		d.starts.relaying(reserved, transfer.TransferID)
+
+		if start {
+			d.transfers.startsPrint(transfer.TransferID)
+		}
+
+		if opened != nil {
+			opened(transfer)
+		}
+	}
+}
+
+// mayStart refuses the start of a print whose file has been relayed: a
+// transfer settled as cancelled is one a person stopped, even when the file
+// arrived, and a start a shutdown already recorded as dropped must not be sent.
+// A plain send starts nothing, so it is never refused here.
+func (d *devices) mayStart(start bool, out httpapi.DevicePrintResult, reserved *reservedStart) error {
+	if !start {
+		return nil
+	}
+
+	if out.Transfer != nil && out.Transfer.State == event.TransferCancelled {
+		return printStopped(out.Path, out.Transfer.Reason)
+	}
+
+	if !d.starts.dispatch(reserved) {
+		return startDropped(reserved)
+	}
+
+	return nil
 }
 
 // holdsFile refuses a file the printer does not hold at that size. The held
@@ -166,8 +211,13 @@ func (d *devices) printing(
 // in its error state, keeps the printer's reason.
 //
 // The question does not wait for the picture questions, so a print is not held
-// behind the pictures a page is loading.
+// behind the pictures a page is loading. A size of zero names no size to hold
+// the file to, so nothing is asked.
 func (d *devices) holdsFile(ctx context.Context, principal string, id string, path string, size int64) error {
+	if size <= 0 {
+		return nil
+	}
+
 	entry, err := d.reachLive(ctx, principal, id, authz.ActionOperate)
 	if err != nil {
 		return err
@@ -202,6 +252,28 @@ func noFileOfSize(path string) error {
 		With(fault.StringParam("path", path))
 }
 
+// closeStartOnReturn closes a reserved start's record when printing returns,
+// with err as the reason. A driver that panics leaves err nil, so the start
+// takes the code the relay recorded the transfer with, and the panic goes on
+// to the recovery of the goroutine printing runs on. It must be deferred
+// itself, so that its recover sees the panic.
+func (d *devices) closeStartOnReturn(
+	ctx context.Context, reserved *reservedStart, path string, began time.Time, err *error,
+) {
+	failure := *err
+
+	recovered := recover()
+	if recovered != nil {
+		failure = driverStopped(path)
+	}
+
+	d.finishStart(ctx, reserved, failure, time.Since(began))
+
+	if recovered != nil {
+		panic(recovered)
+	}
+}
+
 // printStopped is what the caller of a print is told when a person stopped its
 // transfer and the file arrived anyway, so the print was not started. It
 // carries the code, event and stop reason a stop during the relay gives (see
@@ -220,8 +292,11 @@ func printStopped(path string, reason string) error {
 //
 // A print of a file the printer already holds moves nothing, so that one runs
 // here and answers what the machine made of the start command. A print from a
-// storage answers with the transfer's id, and the relay and the start command
-// then run on a goroutine of this plane's own, under detachedPrintBudget.
+// storage answers with the transfer's id and the id the start command will be
+// sent under, and the relay and the start command then run on a goroutine of
+// this plane's own, under detachedPrintBudget. The start's record is open from
+// the answer on, so it is closed even when this process stops before the file
+// arrives: see deviceprintstart.go.
 //
 // Both permissions are decided before anything is detached, so a caller who may
 // not operate the printer or may not read the storage is told so rather than
@@ -263,9 +338,12 @@ func (d *devices) StartSend(
 // printAnswer is what a detached print tells its caller, once.
 type printAnswer = detachedAnswer[httpapi.DevicePrintResult]
 
-// opened is the answer of a transfer that has opened or been accepted.
-func opened(transfer httpapi.DeviceTransfer) printAnswer {
-	return printAnswer{value: httpapi.DevicePrintResult{Path: transfer.Path, Transfer: &transfer}}
+// opened is the answer of a transfer that has opened or been accepted, with
+// the id its start command will be sent under, empty for a send.
+func opened(transfer httpapi.DeviceTransfer, commandID string) printAnswer {
+	return printAnswer{value: httpapi.DevicePrintResult{
+		Path: transfer.Path, Transfer: &transfer, Command: httpapi.PrinterResult{CommandID: commandID},
+	}}
 }
 
 // detachedOffer is how a detached print is told of its transfer. A caller that
@@ -273,12 +351,13 @@ func opened(transfer httpapi.DeviceTransfer) printAnswer {
 // that name may not move. One that waits is answered at the acceptance, which
 // fixes the name, or at the bound.
 func detachedOffer(
-	ctx context.Context, called time.Time, acceptWithin time.Duration, path string, reply func(printAnswer),
+	ctx context.Context, called time.Time, acceptWithin time.Duration, path string, commandID string,
+	reply func(printAnswer),
 ) offer {
 	if acceptWithin <= 0 {
 		return offer{
 			early:  true,
-			opened: func(transfer httpapi.DeviceTransfer) { reply(opened(transfer)) },
+			opened: func(transfer httpapi.DeviceTransfer) { reply(opened(transfer, commandID)) },
 		}
 	}
 
@@ -286,7 +365,7 @@ func detachedOffer(
 		within:     acceptWithin,
 		from:       called,
 		caller:     ctx,
-		accepted:   func(transfer httpapi.DeviceTransfer) { reply(opened(transfer)) },
+		accepted:   func(transfer httpapi.DeviceTransfer) { reply(opened(transfer, commandID)) },
 		unanswered: func() { reply(printAnswer{err: unansweredInTime(path)}) },
 	}
 }
@@ -313,7 +392,7 @@ func (d *devices) admitDetached(
 				deviceapi.ErrInvalidQuery)
 		}
 
-		result, err := d.printing(ctx, principal, id, request, offer{}, true)
+		result, err := d.printing(ctx, principal, id, request, offer{}, true, nil)
 
 		return result, true, err
 	}
@@ -323,6 +402,12 @@ func (d *devices) admitDetached(
 	}
 
 	if err := permitStorageContents(ctx, d.graph, principal, authz.ActionReadStorage); err != nil {
+		return none, false, err
+	}
+
+	// The printer's driver judges the start arguments before anything is
+	// detached, so one out of shape is refused to the caller and moves no file.
+	if err := d.acceptsStartArgs(ctx, principal, id, request); err != nil {
 		return none, false, err
 	}
 
@@ -357,12 +442,17 @@ func (d *devices) startDetached(
 		}
 	}
 
-	told := detachedOffer(ctx, called, acceptWithin, request.Path, reply)
-
 	// Detached from the caller's context and bounded by its own deadline: the
 	// caller is answered while the file is still moving, so its context is gone
 	// long before the transfer is.
 	relaying, stop := context.WithTimeout(context.WithoutCancel(ctx), detachedPrintBudget)
+
+	// The start command's record is opened here, before the caller is
+	// answered, so the caller holds its id and learns how the start ended on
+	// device.command.settled even when this process stops in between.
+	held, reserved := d.reserveIf(relaying, principal, id, request, start)
+
+	told := detachedOffer(ctx, called, acceptWithin, request.Path, reserved, reply)
 
 	go func() {
 		transfer := ""
@@ -396,7 +486,7 @@ func (d *devices) startDetached(
 
 		told.opened = recording(told.opened, &transfer)
 
-		result, err := d.printing(relaying, principal, id, request, told, start)
+		result, err := d.printing(relaying, principal, id, request, told, start, held)
 
 		// Whatever the relay ended with, a caller that has not been answered
 		// is answered now. This is the only way out of the goroutine besides
@@ -417,6 +507,23 @@ func (d *devices) startDetached(
 	case <-ctx.Done():
 		return httpapi.DevicePrintResult{}, ctx.Err()
 	}
+}
+
+// reserveIf reserves the start command of a print that starts, and answers it
+// with its id. A send starts nothing and reserves nothing.
+func (d *devices) reserveIf(
+	ctx context.Context, principal, id string, request httpapi.DevicePrint, start bool,
+) (*reservedStart, string) {
+	if !start {
+		return nil, ""
+	}
+
+	held := d.reserveStart(ctx, principal, id, request)
+	if held == nil {
+		return nil, ""
+	}
+
+	return held, held.commandID
 }
 
 // recording wraps the callback that learns the transfer's id, so the recovery

@@ -361,6 +361,7 @@ func serveOver(
 	// transfer row the last run left open and this run has not closed. The
 	// other choice is a sweep that never runs.
 	supervision.past.whenStoring(ctx, fleet.sweepInterruptedTransfers)
+	supervision.past.leaveOpen(fleet.starts.holds)
 
 	// The mounts are everything this server answers that is not an API
 	// operation, and the printer routes are the whole of that list. It is one
@@ -1068,19 +1069,4 @@ func holdsAResourceKind(ctx context.Context, graph *authz.Store, owner authz.Sub
 	}
 
 	return false, nil
-}
-
-// logOverCommit warns when the enabled modules' budgets add up to more than
-// the pool. The start never refuses one, so this is where an operator learns
-// that the machine was promised more than it holds.
-func logOverCommit(ctx context.Context, logger *slog.Logger, store *resource.Store) {
-	const mib = 1 << 20
-
-	promised, pool := store.PoolUse()
-	if !pool.Known || promised.Bytes <= pool.Bytes {
-		return
-	}
-
-	logger.WarnContext(ctx, "modules promise more memory than the pool holds",
-		"promised_mib", promised.Bytes/mib, "pool_mib", pool.Bytes/mib)
 }

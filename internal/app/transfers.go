@@ -858,6 +858,10 @@ func (d *devices) settleTransferRecord(
 
 	d.transfers.end(record.TransferID)
 
+	if state == event.TransferDone {
+		d.starts.arrived(record.TransferID)
+	}
+
 	// The publication runs on a context the caller cannot end, so the frame
 	// that closes the row is written even for a caller that has gone.
 	detached := context.WithoutCancel(ctx)

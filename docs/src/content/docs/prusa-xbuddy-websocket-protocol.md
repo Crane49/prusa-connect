@@ -367,6 +367,26 @@ Start print:
 }
 ```
 
+A multi-tool printer also reads `tool_mapping`, which says which of its tools
+prints each tool of the file, so it starts without asking at its screen. It is
+an object whose key is a tool of the file and whose value lists the printer's
+tools that print it. The first tool in the list prints first, and each next one
+takes over when the one before it runs out of filament. The firmware counts
+tools from 1 on both sides, as the printer's screen does. The start argument of
+`core.command.start_print` is written the same way, and the driver sends it to
+the printer as it was given. So `{"1":[2,5]}` prints the file's
+first tool, its `T0`, with the printer's second tool, and the fifth takes over
+when that spool runs out. This count differs from the tool indexes the rest of
+the API counts from 0.
+
+The driver checks the shape before it sends the frame. The mapping is an
+object, so `null` is refused and `{}` is sent as it is. Tools are 1 to 16 on
+both sides, each tool of the file has at least one printer tool, and no printer
+tool appears twice in one list. A mapping out of that shape never reaches the
+printer. It is refused with `core.validation/ARGUMENT_MALFORMED`, an HTTP 400
+that names the argument, and a module reads it as `deviceapi.ErrArgument`. A
+print from a storage is refused this way before its file is sent.
+
 Send job info:
 
 ```json

@@ -406,7 +406,8 @@ func (f moduleFleet) Files(ctx context.Context, params deviceapi.FilesParams) (d
 // and sends the start command when the last byte has arrived, so a module that
 // asked for a large file is not holding a call open for the minutes it takes. A
 // module follows the rest through device.transfer.settled and
-// device.command.settled on the event stream.
+// device.command.settled on the event stream: the answer names the start
+// command's id already, and that command is settled however the print ends.
 func (f moduleFleet) Print(
 	ctx context.Context, params deviceapi.PrintParams,
 ) (deviceapi.Started, error) {
@@ -431,10 +432,11 @@ func (f moduleFleet) Print(
 	}
 
 	result, err := f.fleet.StartPrint(ctx, who, params.ID, httpapi.DevicePrint{
-		Storage:  params.Storage,
-		Source:   params.Source,
-		Path:     params.Path,
-		KeepBoth: params.KeepBoth,
+		Storage:   params.Storage,
+		Source:    params.Source,
+		Path:      params.Path,
+		KeepBoth:  params.KeepBoth,
+		StartArgs: params.StartArgs,
 	}, time.Duration(params.AcceptWithinMS)*time.Millisecond)
 	if err != nil {
 		return deviceapi.Started{}, f.printRefusal(ctx, err, params.Path)
@@ -897,6 +899,12 @@ func moduleRefusal(err error) error {
 		deviceapi.ErrInvalidQuery:      {connectorapi.PathNotAllowed.New("")},
 		deviceapi.ErrNameTaken:         {fault.PrinterFileNameTaken.New("")},
 		deviceapi.ErrListingUnfinished: {httpfault.ListingUnfinished("")},
+		deviceapi.ErrCommandFailed: {
+			connectorapi.CommandFailed.New(""),
+			connectorapi.CommandFailedWithoutReason.New(""),
+		},
+		deviceapi.ErrEndNotReported: {connectorapi.CommandEndNotReported.New("")},
+		deviceapi.ErrNoTransfer:     {fault.PrinterTransferNotFound.New("")},
 		deviceapi.ErrArgument: {
 			connectorapi.ArgumentUnknown.New(""),
 			connectorapi.ArgumentMissing.New(""),

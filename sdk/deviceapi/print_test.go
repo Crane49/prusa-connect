@@ -2,6 +2,8 @@ package deviceapi_test
 
 import (
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
@@ -48,6 +50,9 @@ func TestAWholePrintRequestPasses(t *testing.T) {
 		"a file of the module's folder it gives away": {
 			ID: "p1", Storage: deviceapi.ModuleDataStorage, Source: "part.bgcode",
 			Path: "usb/part.bgcode", DeleteSource: true,
+		},
+		"start arguments": {
+			ID: "p1", Path: "usb/part.bgcode", StartArgs: map[string]string{"tool_mapping": `{"1":[2,5]}`},
 		},
 	}
 
@@ -104,15 +109,16 @@ func TestTheHostReadsAPrintAsItWasWritten(t *testing.T) {
 	params := deviceapi.PrintParams{
 		Principal: "user:alpha", ID: "p1",
 		Storage: "bench", Source: "models/part.bgcode", Path: "usb/part.bgcode",
+		StartArgs:      map[string]string{"tool_mapping": `{"1":[3,4],"2":[1]}`},
 		AcceptWithinMS: 55000,
 	}
 
-	answered, err := call(t, deviceapi.Handlers(fleet), deviceapi.MethodPrint, params)
+	answered, err := call(t, deviceapi.Handlers(fleet), deviceapi.MethodPrintWithStartArgs, params)
 	if err != nil {
 		t.Fatalf("print: %v", err)
 	}
 
-	if fleet.sawPrint != params {
+	if !reflect.DeepEqual(fleet.sawPrint, params) {
 		t.Fatalf("the host was asked for %+v, want %+v", fleet.sawPrint, params)
 	}
 
@@ -188,5 +194,106 @@ func TestAPrintRefusalCrossesAsItsSentinel(t *testing.T) {
 				t.Fatalf("the refusal crossed as %v, want code %d", err, code)
 			}
 		})
+	}
+}
+
+// Start arguments are held to the bounds of a command's arguments, and the path
+// is the host's to name.
+func TestStartArgsOutOfShapeAreRefused(t *testing.T) {
+	t.Parallel()
+
+	many := map[string]string{}
+	for at := range deviceapi.MaxArgs {
+		many[strings.Repeat("a", at+1)] = "1"
+	}
+
+	cases := map[string]map[string]string{
+		"the path":       {deviceapi.StartPathArg: "usb/other.bgcode"},
+		"a nameless one": {"": "1"},
+		"a long value":   {"tool_mapping": strings.Repeat("1", deviceapi.MaxArgBytes+1)},
+		"too many":       many,
+	}
+
+	for name, args := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			params := deviceapi.PrintParams{ID: "p1", Path: "usb/part.bgcode", StartArgs: args}
+			if err := params.Validate(); !errors.Is(err, deviceapi.ErrInvalidQuery) {
+				t.Fatalf("the params were held to be %v, want %v", err, deviceapi.ErrInvalidQuery)
+			}
+		})
+	}
+}
+
+// A print with start arguments goes as its own method, so a host older than
+// them answers ErrNotServed and starts nothing. Sent as device.print, such a
+// host would drop the arguments and start the file without them.
+func TestAPrintWithStartArgsOnAnOlderHostIsNotServed(t *testing.T) {
+	t.Parallel()
+
+	fleet := &fakeFleet{}
+
+	methods := deviceapi.Handlers(fleet)
+	delete(methods, deviceapi.MethodPrintWithStartArgs)
+
+	client := deviceapi.NewClient(methodSession{methods: methods})
+
+	_, err := client.Print(t.Context(), deviceapi.PrintParams{
+		ID: "p1", Path: "usb/part.bgcode", StartArgs: map[string]string{"tool_mapping": `{"1":[2]}`},
+	})
+	if !errors.Is(err, deviceapi.ErrNotServed) {
+		t.Fatalf("err = %v, want ErrNotServed", err)
+	}
+
+	if fleet.sawPrint.ID != "" {
+		t.Fatalf("the older host started %+v", fleet.sawPrint)
+	}
+
+	if _, err = client.Print(t.Context(), deviceapi.PrintParams{ID: "p1", Path: "usb/part.bgcode"}); err != nil {
+		t.Fatalf("a print without start arguments on the older host: %v", err)
+	}
+}
+
+// The client sends a print with start arguments as its own method, and the
+// host takes each kind of print on its own method only.
+func TestStartArgsTravelOnlyOnTheirOwnMethod(t *testing.T) {
+	t.Parallel()
+
+	withArgs := deviceapi.PrintParams{
+		ID: "p1", Path: "usb/part.bgcode", StartArgs: map[string]string{"tool_mapping": `{"1":[2]}`},
+	}
+	without := deviceapi.PrintParams{ID: "p1", Path: "usb/part.bgcode"}
+
+	fleet := &fakeFleet{}
+	client := deviceapi.NewClient(methodSession{methods: deviceapi.Handlers(fleet)})
+
+	if _, err := client.Print(t.Context(), withArgs); err != nil {
+		t.Fatalf("print with start arguments: %v", err)
+	}
+
+	if !reflect.DeepEqual(fleet.sawPrint, withArgs) {
+		t.Fatalf("the host was asked for %+v, want %+v", fleet.sawPrint, withArgs)
+	}
+
+	cases := map[wirerpc.Method]deviceapi.PrintParams{
+		deviceapi.MethodPrint:              withArgs,
+		deviceapi.MethodPrintWithStartArgs: without,
+	}
+
+	for method, params := range cases {
+		refused := &fakeFleet{}
+
+		_, err := call(t, deviceapi.Handlers(refused), method, params)
+
+		var coded *wirerpc.Error
+		if !errors.As(err, &coded) || coded.Code != deviceapi.CodeInvalidQuery {
+			t.Errorf("%s with %d start arguments crossed as %v, want code %d",
+				method, len(params.StartArgs), err, deviceapi.CodeInvalidQuery)
+		}
+
+		if refused.sawPrint.ID != "" {
+			t.Errorf("%s with %d start arguments reached the fleet", method, len(params.StartArgs))
+		}
 	}
 }

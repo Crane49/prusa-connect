@@ -73,15 +73,42 @@ func (a arguments) kwargs() (map[string]json.RawMessage, error) {
 	out := make(map[string]json.RawMessage, len(a.values))
 
 	for name, raw := range a.values {
-		encoded, err := encodeArgument(a.declared[name].Kind, raw)
+		encoded, err := a.encode(name, raw)
 		if err != nil {
-			return nil, fmt.Errorf("%s argument %q: %w", a.verb, name, err)
+			return nil, err
 		}
 
 		out[name] = encoded
 	}
 
 	return out, nil
+}
+
+// encode renders one argument of a J frame. A value the firmware could not read
+// is refused with ArgumentMalformed, so a caller gets a code to act on, and its
+// cause is ErrArgumentUnusable.
+func (a arguments) encode(name, raw string) (json.RawMessage, error) {
+	kind := a.declared[name].Kind
+
+	var err error
+	if a.verb == VerbStartPrint && name == argToolMapping {
+		err = checkToolMapping(raw)
+	}
+
+	var encoded json.RawMessage
+	if err == nil {
+		encoded, err = encodeArgument(kind, raw)
+	}
+
+	if err != nil {
+		return nil, connectorapi.ArgumentMalformed.New(err.Error()).
+			With(fault.StringParam("verb", a.verb.String()),
+				fault.StringParam("argument", name),
+				fault.StringParam("kind", kind.String())).
+			Wrap(ErrArgumentUnusable)
+	}
+
+	return encoded, nil
 }
 
 // encodeArgument renders one argument value as the JSON the firmware reads.
@@ -96,26 +123,26 @@ func encodeArgument(kind connectorapi.Kind, raw string) (json.RawMessage, error)
 		return encoded, nil
 	case connectorapi.KindInteger, connectorapi.KindNumber:
 		if _, err := strconv.ParseFloat(raw, 64); err != nil {
-			return nil, fmt.Errorf("%w: %q is not a number", ErrArgumentUnusable, raw)
+			return nil, fmt.Errorf("%q is not a number", raw)
 		}
 
 		return json.RawMessage(raw), nil
 	case connectorapi.KindBoolean:
 		if raw != boolTrue && raw != boolFalse {
-			return nil, fmt.Errorf("%w: %q is not a boolean", ErrArgumentUnusable, raw)
+			return nil, fmt.Errorf("%q is not a boolean", raw)
 		}
 
 		return json.RawMessage(raw), nil
 	case connectorapi.KindOpaque:
 		if !json.Valid([]byte(raw)) {
-			return nil, fmt.Errorf("%w: the opaque value is not JSON", ErrArgumentUnusable)
+			return nil, errors.New("the value is not JSON")
 		}
 
 		return json.RawMessage(raw), nil
 	case connectorapi.KindFlag:
-		return nil, fmt.Errorf("%w: a flag carries no value and one was supplied", ErrArgumentUnusable)
+		return nil, errors.New("a flag carries no value and one was supplied")
 	default:
-		return nil, fmt.Errorf("%w: kind %d has no wire form", ErrArgumentUnusable, kind)
+		return nil, fmt.Errorf("kind %d has no wire form", kind)
 	}
 }
 

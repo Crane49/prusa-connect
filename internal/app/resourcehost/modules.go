@@ -648,6 +648,41 @@ func (h *Host) headersFor(instance ref.Ref) []string {
 	return slices.Clone(declared.Service.RequestHeaders)
 }
 
+// routeTimeoutOf is the budget the running child's OpenAPI fragment names for
+// one request, and zero when it names none, which takes the instance's policy.
+// It is read off the target with Peek for the reason moduleDocumentOf is: the
+// fragment is settled at launch.
+func routeTimeoutOf(runner *supervisor.Instance[any], method, path string) time.Duration {
+	budget, _ := supervisor.Peek(runner, func(target any) time.Duration {
+		timed, names := target.(routeTimer)
+		if !names {
+			return 0
+		}
+
+		return timed.routeTimeout(method, path)
+	})
+
+	return budget
+}
+
+// routeTimer is a target that names a budget for some of its routes: a
+// service child with an OpenAPI fragment.
+type routeTimer interface {
+	routeTimeout(method, path string) time.Duration
+}
+
+// routeTimeout is the budget the child's fragment names for one request, and
+// zero when it names none or the child shipped no fragment.
+func (c *serviceChild) routeTimeout(method, path string) time.Duration {
+	if c.routes == nil {
+		return 0
+	}
+
+	named, _ := c.routes.Timeout(method, path)
+
+	return named
+}
+
 // moduleHandler forwards one authorized request into the module's own process
 // and writes back what it answered.
 //
@@ -694,10 +729,12 @@ func (m *moduleHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// ready is refused here and the call never leaves the host. A module that
 	// dies during a request fails only its own instance. A staged request
 	// takes the longer budget of its route, so a module reading a large file
-	// is not timed out and counted against its breaker.
-	var budget time.Duration
+	// is not timed out and counted against its breaker. Any other route takes
+	// the budget its operation names in the module's OpenAPI fragment
+	// (routesapi.TimeoutExtension), and the policy's when it names none.
+	budget := routeTimeoutOf(supervised, request.Method, request.Path)
 	if staged != nil {
-		budget = staged.budget
+		budget = max(budget, staged.budget)
 	}
 
 	answered, err := supervisor.CallWithin(r.Context(), supervised, string(routesapi.MethodServe), budget,

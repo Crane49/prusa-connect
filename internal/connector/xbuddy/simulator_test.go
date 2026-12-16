@@ -575,20 +575,7 @@ func start(t *testing.T, model string, mode admissionMode, opts ...rigOption) *r
 		apply(&options)
 	}
 
-	profiles, err := profile.Builtin()
-	if err != nil {
-		t.Fatalf("load the profiles: %v", err)
-	}
-
 	quiet := slog.New(slog.DiscardHandler)
-
-	host := &arrivals{
-		profiles: profiles,
-		resolver: capability.NewResolver(profiles, quiet),
-		refuse:   mode == withRefusal,
-		sessions: make(chan *capability.Session, 4),
-		spies:    make(chan *driverSpy, 4),
-	}
 
 	// ModeToken is the strictest mode a simulated printer can satisfy: it
 	// presents the token registration issued and nothing else. Every
@@ -615,7 +602,22 @@ func start(t *testing.T, model string, mode admissionMode, opts ...rigOption) *r
 	}
 
 	driver := xbuddy.NewDriver(xbuddy.ModeToken, 8, options.grace, "", driverLog, settings...)
-	host.baseline = driver.Baseline()
+
+	// The driver's own profiles, as the host resolves a printer of this
+	// dialect against them.
+	profiles, err := driver.Profiles()
+	if err != nil {
+		t.Fatalf("load the profiles: %v", err)
+	}
+
+	host := &arrivals{
+		profiles: profiles,
+		resolver: capability.NewResolver(profiles, quiet),
+		refuse:   mode == withRefusal,
+		sessions: make(chan *capability.Session, 4),
+		spies:    make(chan *driverSpy, 4),
+		baseline: driver.Baseline(),
+	}
 
 	handler, err := driver.Handler(host)
 	if err != nil {

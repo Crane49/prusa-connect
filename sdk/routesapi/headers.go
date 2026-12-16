@@ -17,6 +17,13 @@ import (
 //
 // Out of a module, cookies, the security headers of the core's origin and
 // Location do not pass.
+//
+// Accept-Encoding goes in and Content-Encoding comes out, so a module may
+// compress its own answer when the caller accepts it. The host relays the
+// body as the module wrote it and never compresses or decompresses it, so a
+// compressed answer is never compressed twice. Content-Length stays behind:
+// the host's server counts the bytes it writes. A module that compresses also
+// answers Vary: Accept-Encoding, so a cache keeps the two forms apart.
 
 // The request headers that pass into every module are
 // manifest.DefaultRequestHeaders. A module asks for more in routes.headers of
@@ -28,8 +35,19 @@ import (
 //
 //nolint:gochecknoglobals // a closed table read on every answer, never written.
 var responseHeaders = []string{
-	"accept-ranges", "cache-control", "content-disposition", "content-language", "content-range",
-	"content-type", "etag", "expires", "last-modified", "retry-after", "vary", "x-content-type-options",
+	"accept-ranges",
+	"cache-control",
+	"content-disposition",
+	"content-encoding",
+	"content-language",
+	"content-range",
+	"content-type",
+	"etag",
+	"expires",
+	"last-modified",
+	"retry-after",
+	"vary",
+	"x-content-type-options",
 }
 
 // RequestHeaders is the part of headers a module receives. The host applies

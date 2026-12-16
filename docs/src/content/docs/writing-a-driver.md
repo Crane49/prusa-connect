@@ -199,6 +199,8 @@ Everything else in the file is the contract and stays as it is. Change the fake 
 
 `Result.Ignored` and `Result.Substituted` are worth filling in rather than leaving empty. They are how a printer says it carried out a command differently instead of silently disagreeing with its caller, and the suite refuses a name in either that was not sent.
 
+A device may take a command at once and report its end later, as a Buddy printer does with G-code. `Do` answers when the device takes it. A caller may ask to be answered at the end instead. Implement `connectorapi.AwaitsCommandEnd` on the session for that: `DoUntilEnd` waits for the end for at most the wait it is given. It answers a success as `OK`, a failure as the error `Do` gives for one, and a wait that runs out as `OK` with `Running` set. A session without it is refused with `core.printer/COMMAND_END_NOT_REPORTED` before anything is sent, so a driver whose device never says more than that it took a command leaves it out. See [ADR-20261123-t4r](../../../decisions/20261123-t4r-a-caller-may-wait-for-a-command-to-end.md).
+
 ## Declare what the printer can do
 
 `Baseline()` is the ceiling: everything this driver's code can do for any device of this dialect. A profile and the device's own probe may subtract from it, and neither can add to it. There is deliberately no union in `connectorapi.Set`, so the worst a wrong profile can produce is a missing capability rather than one the printer has not got.

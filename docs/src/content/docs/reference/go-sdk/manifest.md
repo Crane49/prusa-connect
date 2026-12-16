@@ -339,7 +339,7 @@ PlatformCore is the name the core goes by in require, as php does in Composer.
 
 ```go
 var DefaultRequestHeaders = []string{
-    "accept", "accept-language",
+    "accept", "accept-encoding", "accept-language",
     "content-language", "content-type",
     "if-match", "if-modified-since", "if-none-match", "if-range", "if-unmodified-since",
     "range", "user-agent",

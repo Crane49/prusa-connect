@@ -628,7 +628,7 @@ func (p *Printer) infoData() map[string]any {
 
 	info := map[string]any{
 		"firmware":     p.cfg.Firmware,
-		"printer_type": p.model.DeviceTypeID,
+		"printer_type": p.printerType(),
 		"sn":           p.cfg.Serial,
 		"fingerprint":  p.cfg.Fingerprint,
 		"appendix":     false,
@@ -640,6 +640,10 @@ func (p *Printer) infoData() map[string]any {
 			"lan_ipv4": "127.0.0.1",
 			"hostname": "prusa-" + strings.ToLower(p.model.Name),
 		},
+	}
+
+	if p.cfg.UnlistedStorages {
+		delete(info, "storages")
 	}
 
 	if p.cfg.ToolTree {

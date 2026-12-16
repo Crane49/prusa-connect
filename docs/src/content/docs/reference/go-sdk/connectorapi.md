@@ -914,6 +914,25 @@ var CommandFailedWithoutReason = fault.Register(
 
 CommandFailedWithoutReason reports a command the device took, tried and did not carry out, and gave no reason. It has no machine\_reason, and a retry is not safe.
 
+### `CommandEndNotReported` {#connectorapi-commandendnotreported}
+
+```go
+var CommandEndNotReported = fault.Register(
+    fault.DomainPrinter(), "COMMAND_END_NOT_REPORTED", statusConflict, fault.Document(
+        "The printer's driver cannot say when a command ends",
+        "Send the command without asking to wait for its end, and read the printer's state to "+
+            "learn when it is done. Nothing was sent, so the command was not carried out.",
+        fault.RetryNever,
+        fault.ShowDetail,
+        "verb",
+        "command_id",
+    ))
+```
+
+CommandEndNotReported refuses a caller who asked to be answered at the end of a command, on a printer whose driver cannot say when a command ends.
+
+It is decided before anything is sent, so the caller may send the same command without asking for its end and read the printer's state instead. See AwaitsCommandEnd.
+
 ### `FileChangeRefused` {#connectorapi-filechangerefused}
 
 ```go
@@ -1631,6 +1650,27 @@ func (a Artwork) IsZero() bool
 ```
 
 IsZero reports whether there is no drawing.
+
+### `AwaitsCommandEnd` {#connectorapi-awaitscommandend}
+
+```go
+type AwaitsCommandEnd interface {
+    DoUntilEnd(ctx context.Context, cmd Command, wait time.Duration) (Result, error)
+}
+```
+
+AwaitsCommandEnd is a Session that can answer a command when the device reports that the command ended, and not when the device accepts it.
+
+It is optional because a dialect does not always say. A device that answers a command once, at its end, already answers this way through Do, and a device that says only that it accepted a command cannot say more. The host refuses a caller who asks for the end of a command on a session that does not implement this, with CommandEndNotReported, before anything is sent.
+
+DoUntilEnd is Do with one change. Where the device first accepts a command and reports its end later, the answer waits for that end, for at most wait:
+
+  - an end the device reports as a success is a Result with OK true
+  - an end the device reports as a failure is the error Do gives for a failure, such as CommandFailed
+  - a refusal is the Result Do gives for a refusal
+  - a wait that runs out, or a connection that ends while the command runs, is a Result with OK true and Running true
+
+The wait counts from the moment the device accepts the command. A command still in the queue is not counted, and ctx bounds that wait as it bounds Do. A driver may bound the wait further by its own limits, and answers Running when it stops waiting.
 
 ### `Capability` {#connectorapi-capability}
 
@@ -3078,6 +3118,12 @@ type Result struct {
     Ignored []string `json:"ignored,omitempty"`
     // Substituted names the parameters the printer replaced, and with what.
     Substituted map[string]string `json:"substituted,omitempty"`
+    // Running is true when the caller asked to be answered at the command's end
+    // (AwaitsCommandEnd) and the wait ran out first. The device accepted the
+    // command and had not reported that it ended, so it may still be carrying
+    // it out. A caller does not send the command again: it reads the device's
+    // state instead. It is false on every answer Do gives.
+    Running bool `json:"running,omitempty"`
     // Raw is the vendor's own reply, verbatim. The host does not store it.
     Raw json.RawMessage `json:"raw,omitempty"`
 }

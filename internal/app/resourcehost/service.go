@@ -23,6 +23,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/extension"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
 	"github.com/prusa3d/prusa-connect/sdk/manifest"
+	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
 )
 
@@ -237,7 +238,7 @@ func buildService(
 
 	target := &serviceChild{
 		child: child, cancel: cancel, ask: ask, document: document, bundle: bundle, database: configured.Database,
-		stopped: make(chan struct{}), log: handle.Logger, instance: instance,
+		routes: child.OpenAPI(), stopped: make(chan struct{}), log: handle.Logger, instance: instance,
 	}
 
 	go target.watch(handle.Status)
@@ -490,6 +491,11 @@ type serviceChild struct {
 	// nil for a child that shipped none. It is set at launch and read by
 	// the mount, so a restart that changes it changes what is served.
 	document []byte
+
+	// routes is the module's OpenAPI fragment as it shipped it, and nil for a
+	// child that shipped none. The mount reads the budget an operation names
+	// off it (routesapi.TimeoutExtension).
+	routes *routesapi.Fragment
 
 	// bundle is the browser half of a module that ships both, verified and
 	// opened at launch, and nil for a module that draws nothing. It is served

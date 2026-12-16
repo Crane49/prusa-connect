@@ -83,6 +83,16 @@ type Config struct {
 	// the whole session inside a testing/synctest bubble. Nil means a real TCP
 	// socket, which does not.
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
+	// PrinterType is the device type code the printer registers with and
+	// reports in INFO, in place of its model's own. A printer given one sends
+	// no User-Agent-Printer header, as a printer on the Prusa Connect SDK does,
+	// so the server knows its model only by the code. Empty means the model's
+	// own code and the header.
+	PrinterType string
+	// UnlistedStorages makes the printer leave its storage list out of INFO
+	// while it still holds and serves the storages, as a Prusa Pro HT90 has
+	// been seen to do after a reconnect.
+	UnlistedStorages bool
 	// Storages are the devices the printer reports. A nil value means one
 	// writable USB stick.
 	Storages []Storage
@@ -354,6 +364,16 @@ func (p *Printer) Fingerprint() string { return p.cfg.Fingerprint }
 // Serial is the serial number registration carried.
 func (p *Printer) Serial() string { return p.cfg.Serial }
 
+// printerType is the device type code the printer reports: Config.PrinterType,
+// or its model's own.
+func (p *Printer) printerType() string {
+	if p.cfg.PrinterType != "" {
+		return p.cfg.PrinterType
+	}
+
+	return p.model.DeviceTypeID
+}
+
 // Model returns the wire vocabulary this printer answers with.
 func (p *Printer) Model() Model { return p.model }
 
@@ -544,7 +564,9 @@ func (p *Printer) connect(ctx context.Context) (*websocket.Conn, error) {
 	header := http.Header{}
 	header.Set("Fingerprint", p.cfg.Fingerprint)
 	header.Set("Token", token)
-	header.Set("User-Agent-Printer", p.model.Name)
+	if p.cfg.PrinterType == "" {
+		header.Set("User-Agent-Printer", p.model.Name)
+	}
 	header.Set("User-Agent-Version", p.cfg.Firmware)
 
 	conn, resp, err := p.dialer.DialContext(ctx, endpoint, header)
@@ -623,7 +645,7 @@ func (p *Printer) sendJSON(conn *websocket.Conn, body map[string]any) error {
 
 func (p *Printer) beginRegistration(ctx context.Context) (string, error) {
 	body := fmt.Sprintf(`{"sn":%q,"fingerprint":%q,"printer_type":%q,"firmware":%q}`,
-		p.cfg.Serial, p.cfg.Fingerprint, p.model.DeviceTypeID, p.cfg.Firmware)
+		p.cfg.Serial, p.cfg.Fingerprint, p.printerType(), p.cfg.Firmware)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		p.cfg.BaseURL+registerPath, strings.NewReader(body))

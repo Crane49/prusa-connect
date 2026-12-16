@@ -138,6 +138,22 @@ That is the same rule the HTTP surface serves callers under. One population is r
 
 A module is a child process the host launched, and the session it already holds is authenticated by construction: the host verified the artefact's digest before it executed anything. Reaching back over HTTP would need an address the child does not have and a credential this project does not mint, to ask a question the open pipe can already carry.
 
+### `CodeCommandFailed` {#deviceapi-codecommandfailed}
+
+```go
+const CodeCommandFailed = 3013
+```
+
+CodeCommandFailed is ErrCommandFailed.
+
+### `CodeEndNotReported` {#deviceapi-codeendnotreported}
+
+```go
+const CodeEndNotReported = 3014
+```
+
+CodeEndNotReported is ErrEndNotReported.
+
 ### `MaxStorageBytes` {#deviceapi-maxstoragebytes}
 
 ```go
@@ -426,6 +442,14 @@ const CodeListingUnfinished = 3012
 
 CodeListingUnfinished is ErrListingUnfinished.
 
+### `CodeNoTransfer` {#deviceapi-codenotransfer}
+
+```go
+const CodeNoTransfer = 3015
+```
+
+CodeNoTransfer is ErrNoTransfer, in the block wire.go numbers the rest from.
+
 ### `HostFailed` {#deviceapi-hostfailed}
 
 ```go
@@ -450,6 +474,65 @@ const MaxCursorBytes = 256
 
 MaxCursorBytes is the longest cursor. The host creates the cursor, and a module sends it back unchanged.
 
+### `MaxTransferIDBytes` {#deviceapi-maxtransferidbytes}
+
+```go
+const MaxTransferIDBytes = 128
+```
+
+MaxTransferIDBytes is the longest transfer id a host accepts.
+
+### `MaxWaitMS` {#deviceapi-maxwaitms}
+
+```go
+const MaxWaitMS = 60_000
+```
+
+MaxWaitMS is the longest CommandUntilEndParams.WaitMS a host accepts, in milliseconds. A driver stops watching for a command's end at its own command deadline, which is 60 seconds for the xBuddy printers.
+
+### `MethodCommandUntilEnd` {#deviceapi-methodcommanduntilend}
+
+```go
+const MethodCommandUntilEnd wirerpc.Method = "device.command_until_end"
+```
+
+MethodCommandUntilEnd sends one verb to one device, as MethodCommand does, and answers when the device reports that the command ended rather than when it accepted it.
+
+A G-code command is the case it is for. A printer accepts one at once and reports its end once every line has run, so MethodCommand answers before a move has finished, and a failure the printer reports after it accepted the command reaches no caller. This method waits for that end, for at most CommandUntilEndParams.WaitMS:
+
+  - an end the device reports as a success is a Result with OK true
+  - an end it reports as a failure is ErrCommandFailed
+  - a refusal is a Result with OK false, as MethodCommand answers it
+  - a wait that runs out, or a device that drops its connection while the command runs, is a Result with OK true and Running true. The device may still be carrying the command out, so a module does not send it again
+
+A command the device answers once, at its end, is answered as MethodCommand answers it. A device whose driver cannot say when a command ends is ErrEndNotReported, and nothing is sent.
+
+A host older than this method does not serve it. The call is then ErrNotServed and nothing is sent, which is how a module finds out whether the host it runs on waits for a command's end. A module that cannot work without it names core-device.command\_until\_end under require in its manifest instead.
+
+### `MethodPrintWithStartArgs` {#deviceapi-methodprintwithstartargs}
+
+```go
+const MethodPrintWithStartArgs wirerpc.Method = "device.print_with_start_args"
+```
+
+MethodPrintWithStartArgs is MethodPrint for a print that carries PrintParams.StartArgs, and MethodPrint refuses them.
+
+The arguments have a method of their own because a host older than them reads a print with a lenient decoder: it would drop start\_args, start the file without them and answer as for any print. Such a host does not serve this method, so the call is ErrNotServed and nothing is sent. Print picks the method itself. A module that cannot work without start arguments names core-device.print\_with\_start\_args under require in its manifest instead.
+
+### `MethodStopTransfer` {#deviceapi-methodstoptransfer}
+
+```go
+const MethodStopTransfer wirerpc.Method = "device.stop_transfer"
+```
+
+MethodStopTransfer ends one transfer of one device by its id: the TransferID a call to MethodPrint or MethodSend answered.
+
+It is what POST /api/v1/devices/{device\_id}/transfers/{transfer\_id}/stop does, and it takes operate on the device as that route does. The host tells the device to abandon the transfer and closes its record as cancelled, and answers once the transfer has been told to stop. The settled frame follows on device.transfer.settled.
+
+The id keeps it safe. A printer's own stop names no transfer and ends whatever the printer is fetching, so a module that sent it could end another caller's upload. The host holds the id of each transfer it runs, including one an earlier run of the host left open, and stops only that.
+
+A transfer that has already ended, or that no record names, is ErrNoTransfer: there is nothing left to stop. A host older than this method does not serve it, and the call is ErrNotServed with nothing sent.
+
 ### `ModuleDataStorage` {#deviceapi-moduledatastorage}
 
 ```go
@@ -457,6 +540,38 @@ const ModuleDataStorage = "module:data"
 ```
 
 ModuleDataStorage is the storage name of the calling module's own print folder: print/ in the data directory the operator granted it. Source is then relative to print/. A module with no data directory is refused with ErrDenied.
+
+### `StartPathArg` {#deviceapi-startpatharg}
+
+```go
+const StartPathArg = "path"
+```
+
+StartPathArg is the argument of the start command that the host fills with the path the file landed at. StartArgs may not name it.
+
+### `ErrCommandFailed` {#deviceapi-errcommandfailed}
+
+```go
+var ErrCommandFailed = errors.New("deviceapi: the device took the command and could not carry it out")
+```
+
+ErrCommandFailed reports a command the device took and could not carry out. It is not a refusal: the device may have changed something, so sending the command again is a second attempt rather than a first. Read the device's state first. The message carries the device's own reason where it gave one.
+
+### `ErrEndNotReported` {#deviceapi-errendnotreported}
+
+```go
+var ErrEndNotReported = errors.New("deviceapi: the device's driver cannot say when a command ends")
+```
+
+ErrEndNotReported reports a call to MethodCommandUntilEnd for a device whose driver cannot say when a command ends. Nothing was sent, so the module may send the command with MethodCommand and read the device's state to learn when it is done.
+
+### `ErrNotServed` {#deviceapi-errnotserved}
+
+```go
+var ErrNotServed = errors.New("deviceapi: the host does not serve this method")
+```
+
+ErrNotServed reports a host that does not serve the method a call named: a host older than the method. Nothing was sent. The client raises it, and no host sends it, so it carries no code of its own.
 
 ### `ErrNoDevice` {#deviceapi-errnodevice}
 
@@ -562,6 +677,14 @@ var ErrListingUnfinished = errors.New("deviceapi: the printer did not finish rea
 
 ErrListingUnfinished reports a folder read that ran out of time. A listing changes nothing, so the module may ask again.
 
+### `ErrNoTransfer` {#deviceapi-errnotransfer}
+
+```go
+var ErrNoTransfer = errors.New("deviceapi: no transfer of that id is running")
+```
+
+ErrNoTransfer reports a transfer id the host is not running and no open record names: it ended, or it never was. Nothing was sent.
+
 ### `Handlers` {#deviceapi-handlers}
 
 ```go
@@ -650,6 +773,16 @@ Command sends one verb to one device.
 
 Arguments are text, which is the shape the capability descriptor checks them against: a verb declares its arguments and the host holds a value to that declaration before the device is reached.
 
+#### `Client.CommandUntilEnd` {#deviceapi-client-commanduntilend}
+
+```go
+func (c *Client) CommandUntilEnd(ctx context.Context, params CommandUntilEndParams) (Result, error)
+```
+
+CommandUntilEnd sends one verb and answers when the device reports that the command ended. See MethodCommandUntilEnd.
+
+A host that does not serve the method answers ErrNotServed, and nothing was sent. The context bounds the whole call, so a module gives it at least the wait plus the time the command may spend in the device's queue.
+
 #### `Client.Files` {#deviceapi-client-files}
 
 ```go
@@ -706,9 +839,11 @@ func (c *Client) Print(ctx context.Context, params PrintParams) (Started, error)
 
 Print sends a file from one of the server's storages to a printer and starts it. It needs operate on the printer, and read\_storage when a storage is named.
 
-It returns when the transfer has started, not when the print has begun, or when the printer has accepted the file when AcceptWithinMS is set. The host sends the start command when the file has arrived, and its outcome comes on device.command.settled. For a file already on the printer, a refused start is ErrPrintRefused and a failed one is ErrPrintFailed.
+It returns when the transfer has started, not when the print has begun, or when the printer has accepted the file when AcceptWithinMS is set. The host sends the start command when the file has arrived, under Started.CommandID, and its outcome comes on device.command.settled. For a file already on the printer, a refused start is ErrPrintRefused and a failed one is ErrPrintFailed.
 
 A path with a ".." segment is ErrInvalidQuery. An unknown storage and a missing file are both ErrNoFile. A path where the printer already has another file is ErrNameTaken.
+
+A print with StartArgs is sent as MethodPrintWithStartArgs. A host older than start arguments answers it with ErrNotServed, and nothing is sent.
 
 #### `Client.Send` {#deviceapi-client-send}
 
@@ -719,6 +854,26 @@ func (c *Client) Send(ctx context.Context, params SendParams) (Sent, error)
 Send copies a file from one of the server's storages onto a printer and does not start it. It needs operate on the printer and read\_storage.
 
 It returns when the transfer has started, or when the printer has accepted the file when AcceptWithinMS is set. The rest comes on device.transfer.settled. The refusals are those of Print.
+
+#### `Client.StopTransfer` {#deviceapi-client-stoptransfer}
+
+```go
+func (c *Client) StopTransfer(ctx context.Context, params StopTransferParams) error
+```
+
+StopTransfer ends one transfer of one device by its id. See MethodStopTransfer.
+
+### `CommandEnder` {#deviceapi-commandender}
+
+```go
+type CommandEnder interface {
+    CommandUntilEnd(ctx context.Context, params CommandUntilEndParams) (Result, error)
+}
+```
+
+CommandEnder is the half of a host's Fleet that answers MethodCommandUntilEnd. Handlers serves the method only for a fleet that implements it.
+
+It is apart from Fleet so that a fleet written before the method, such as a test's fake, still is one.
 
 ### `CommandParams` {#deviceapi-commandparams}
 
@@ -745,6 +900,29 @@ func (p CommandParams) Validate() error
 ```
 
 Validate holds one command to the bounds this contract publishes.
+
+### `CommandUntilEndParams` {#deviceapi-commanduntilendparams}
+
+```go
+type CommandUntilEndParams struct {
+    CommandParams
+
+    // WaitMS is how long to wait for the end once the device accepted the
+    // command, in milliseconds, from 1 to MaxWaitMS. The host also cuts it to
+    // what the call's own deadline leaves, and answers Running when it does.
+    WaitMS int `json:"wait_ms"`
+}
+```
+
+CommandUntilEndParams is what MethodCommandUntilEnd carries: a command, and how long to wait for its end.
+
+#### `CommandUntilEndParams.Validate` {#deviceapi-commanduntilendparams-validate}
+
+```go
+func (p CommandUntilEndParams) Validate() error
+```
+
+Validate holds one command and its wait to the bounds this contract publishes.
 
 ### `Device` {#deviceapi-device}
 
@@ -1224,7 +1402,9 @@ type PrintParams struct {
     // KeepBoth sends the file under a free name when the printer holds
     // another file at Path, such as usb/part[1].bgcode, and keeps the
     // printer's file. Started.Path names the file that is printed. It needs a
-    // storage.
+    // storage. The start command's requested frame names Path, as it is
+    // written before the free name is chosen, and its settled frame names the
+    // free name under substituted.
     KeepBoth bool `json:"keep_both,omitempty"`
 
     // AcceptWithinMS, above zero, makes the call wait for the printer to
@@ -1258,6 +1438,17 @@ type PrintParams struct {
     // ModuleDataStorage. A second call naming the same file before this print
     // settles may find it gone.
     DeleteSource bool `json:"delete_source,omitempty"`
+
+    // StartArgs are further arguments of the printer's start command, beside
+    // the path the host names itself. They are written as CommandParams.Args
+    // are, and the device's capabilities say which it takes: an argument
+    // named x is declared as core.command.start_print#x. The host checks them
+    // against the device before any file is sent, and refuses one the device
+    // does not declare with ErrArgument. What a value means is the driver's,
+    // and a value the driver refuses, such as a tool_mapping out of shape on a
+    // Prusa printer, is refused with ErrArgument before the file is sent too.
+    // A print that carries them is sent as MethodPrintWithStartArgs.
+    StartArgs map[string]string `json:"start_args,omitempty"`
 }
 ```
 
@@ -1322,10 +1513,17 @@ type Result struct {
     // it replaced and with what.
     Ignored     []string          `json:"ignored,omitempty"`
     Substituted map[string]string `json:"substituted,omitempty"`
+
+    // Running is true on an answer to MethodCommandUntilEnd whose wait ran out
+    // before the device reported the command's end. The device accepted the
+    // command and may still be carrying it out, so a module does not send it
+    // again: it reads the device's state instead. It is false on every answer
+    // to MethodCommand.
+    Running bool `json:"running,omitempty"`
 }
 ```
 
-Result is what MethodCommand answers: whether the device took the verb, and what it said when it did not.
+Result is what MethodCommand and MethodCommandUntilEnd answer: whether the device took the verb, and what it said when it did not.
 
 A refused command is a Result with OK false and not a transport error. The call reached the device and the device answered, which is a fact a module reports rather than an outage it retries.
 
@@ -1335,7 +1533,7 @@ A refused command is a Result with OK false and not a transport error. The call 
 type SendParams PrintParams
 ```
 
-SendParams is the parameters of MethodSend. It names a file the way a print from a storage does, and the fields mean what they mean on PrintParams: Storage and Source are the file, Path is where it lands on the printer, KeepBoth sends it under a free name beside a file already there, AcceptWithinMS makes the call wait for the printer to accept the file, and DeleteSource has the host delete a file of ModuleDataStorage once it landed.
+SendParams is the parameters of MethodSend. It names a file the way a print from a storage does, and the fields mean what they mean on PrintParams: Storage and Source are the file, Path is where it lands on the printer, KeepBoth sends it under a free name beside a file already there, AcceptWithinMS makes the call wait for the printer to accept the file, and DeleteSource has the host delete a file of ModuleDataStorage once it landed. StartArgs are refused, as a send starts no print.
 
 #### `SendParams.Validate` {#deviceapi-sendparams-validate}
 
@@ -1370,7 +1568,32 @@ type Started struct {
 }
 ```
 
-Started is the answer of MethodPrint. One of the two ids is always set. TransferID is set when the server is sending the file to the printer. CommandID is set when the file was already on the printer and the start command was sent. Follow the rest on the events device.transfer.settled and device.command.settled.
+Started is the answer of MethodPrint: the two ids a module follows the print by. TransferID is set when the server is sending the file to the printer, and empty for a file the printer already held. CommandID names the start command. For a print that is still being relayed the command is sent when the last byte has arrived, and CommandID is the id it will be sent under.
+
+Follow the rest on device.transfer.settled and device.command.settled. The start command is settled exactly once however the print ends. A file that never arrived settles it failed with the transfer's fault code, and a shutdown before it was sent settles it failed with core.printer/SESSION\_ENDED; neither started anything, so the print may be asked for again. A server that stopped without a shutdown settles it as server\_restarted with the outcome unknown when it starts again: read the printer's jobs before asking again. Nothing is started late after a restart.
+
+### `StopTransferParams` {#deviceapi-stoptransferparams}
+
+```go
+type StopTransferParams struct {
+    // Principal is who the call is made for, and empty for the module's own
+    // work.
+    Principal string `json:"principal,omitempty"`
+
+    ID         string `json:"id"`
+    TransferID string `json:"transfer_id"`
+}
+```
+
+StopTransferParams is what MethodStopTransfer carries.
+
+#### `StopTransferParams.Validate` {#deviceapi-stoptransferparams-validate}
+
+```go
+func (p StopTransferParams) Validate() error
+```
+
+Validate holds one stop to the bounds this contract publishes.
 
 ### `Storage` {#deviceapi-storage}
 
@@ -1392,5 +1615,15 @@ type Storage struct {
 ```
 
 Storage is one storage device the printer reported, as the HTTP surface reports it. Mountpoint is the identity: two devices can report the same name and type.
+
+### `TransferStopper` {#deviceapi-transferstopper}
+
+```go
+type TransferStopper interface {
+    StopTransfer(ctx context.Context, params StopTransferParams) error
+}
+```
+
+TransferStopper is the half of a host's Fleet that answers MethodStopTransfer. Handlers serves the method only for a fleet that implements it, so a fleet written before the method still is one.
 
 <!-- end generated -->

@@ -441,6 +441,10 @@ func runSession(t *testing.T, newSubject MakeSubject, h half) {
 		checkSafeVerbRoundTrips(t, subject, session)
 	})
 
+	t.Run("a session that waits for a command's end answers it as Do does", func(t *testing.T) {
+		checkCommandEnd(t, subject, session)
+	})
+
 	t.Run("a filesystem half refuses a path that leaves its storage", func(t *testing.T) {
 		checkFilesystemConfinement(t, session)
 	})
@@ -648,6 +652,65 @@ func checkSafeVerbRoundTrips(t *testing.T, subject Subject, session connectorapi
 		if _, sent := cmd.Args[name]; !sent {
 			t.Errorf("Do(%s) reports it substituted %q, which was not sent", cmd.Verb, name)
 		}
+	}
+}
+
+// commandEndWait is the wait the suite gives DoUntilEnd. It is long enough
+// that a safe verb ends inside it on any device the suite runs against.
+const commandEndWait = 10 * time.Second
+
+// checkCommandEnd holds a session that implements connectorapi.AwaitsCommandEnd
+// to the answers that interface promises. A session without it skips: the host
+// refuses a caller who asks it for a command's end before anything is sent.
+//
+// It reads the session itself and not through any wrapper, because the suite
+// is handed the driver's own session.
+func checkCommandEnd(t *testing.T, subject Subject, session connectorapi.Session) {
+	t.Helper()
+
+	ender, ends := session.(connectorapi.AwaitsCommandEnd)
+	if !ends {
+		t.Skip("the session does not implement connectorapi.AwaitsCommandEnd")
+	}
+
+	if subject.NoSafeVerb {
+		t.Skip("Subject.NoSafeVerb is set: there is no verb the suite may send")
+	}
+
+	cmd, ok := safeCommand(t, subject, session)
+	if !ok {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if result, err := ender.DoUntilEnd(ctx, cmd, commandEndWait); err == nil && result.OK {
+		t.Errorf("DoUntilEnd reported %s carried out on a context that was already cancelled", cmd.Verb)
+	}
+
+	result, err := ender.DoUntilEnd(t.Context(), cmd, commandEndWait)
+	if err != nil {
+		t.Fatalf("DoUntilEnd(%s): %v", cmd.Verb, err)
+	}
+
+	if result.Running && !result.OK {
+		t.Errorf("DoUntilEnd(%s) reported the command still running and not accepted. Running "+
+			"says the device took the command, so a refusal never carries it", cmd.Verb)
+	}
+
+	if !result.OK {
+		t.Errorf("DoUntilEnd(%s) reported the command was not accepted, and it is the verb the "+
+			"subject declared safe to send", cmd.Verb)
+	}
+
+	if result.OK && result.MachineReason != "" {
+		t.Errorf("DoUntilEnd(%s) reported the command carried out and gave %q as the reason it was "+
+			"refused", cmd.Verb, result.MachineReason)
+	}
+
+	if plain, _ := session.Do(t.Context(), cmd); plain.Running {
+		t.Errorf("Do(%s) reported the command still running, and only DoUntilEnd may", cmd.Verb)
 	}
 }
 

@@ -851,7 +851,7 @@ func (r *registrar) operatorViewLocked(item *entry) admission.Registration {
 		Code:        item.Code,
 		Fingerprint: item.Fingerprint,
 		Serial:      item.Serial,
-		Model:       item.PrinterType,
+		Model:       modelOf(item.PrinterType),
 		Firmware:    item.Firmware,
 		Approved:    item.Approved,
 	}

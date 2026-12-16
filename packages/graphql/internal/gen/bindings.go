@@ -361,6 +361,7 @@ var objects = []objectBinding{
 			"duplicate":  "the wire carries no idempotency key, so no command is ever a repeat of one",
 			"fault_code": "a refusal leaves through the GraphQL errors list and carries the code there",
 			"pending":    absentNotOnWire,
+			"running":    "the wire method the mutation calls answers when the printer takes the command, so nothing is running",
 		},
 	},
 }
@@ -448,7 +449,8 @@ var fields = []fieldBinding{
 		Method: methodCommand, Params: []string{"device_id"},
 		Body: "PrinterCommand", BodyServed: []string{"verb", "args"},
 		BodyAbsent: map[string]string{
-			"key": "the wire carries no idempotency key, so a repeated command is a second command",
+			"key":          "the wire carries no idempotency key, so a repeated command is a second command",
+			"await_end_ms": "the wire method the mutation calls answers when the printer takes the command",
 		},
 	},
 	{
