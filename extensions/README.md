@@ -130,7 +130,9 @@ an extension. Its own gate is.
 `scripts/pack-release.sh`, the script its own gate packs with. An operator
 offers them by naming them in `core.modules_local`; see
 [bundled extensions](../docs/src/content/docs/container.md#bundled-extensions).
-A new extension adds its build to the Dockerfile.
+A new extension adds its build to the Dockerfile, and to
+`docker/server/Dockerfile.dev`, the faster copy for local builds.
+`internal/arch` fails while the two carry different releases.
 
 ## Releasing to the marketplace
 
