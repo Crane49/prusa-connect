@@ -104,6 +104,7 @@ func TestTheHostReadsAPrintAsItWasWritten(t *testing.T) {
 	params := deviceapi.PrintParams{
 		Principal: "user:alpha", ID: "p1",
 		Storage: "bench", Source: "models/part.bgcode", Path: "usb/part.bgcode",
+		AcceptWithinMS: 55000,
 	}
 
 	answered, err := call(t, deviceapi.Handlers(fleet), deviceapi.MethodPrint, params)
@@ -118,6 +119,44 @@ func TestTheHostReadsAPrintAsItWasWritten(t *testing.T) {
 	started, ok := answered.(deviceapi.Started)
 	if !ok || started.TransferID != "01TRANSFER" {
 		t.Fatalf("the answer is %+v, want the transfer the host opened", answered)
+	}
+}
+
+// The time a module will wait for the printer to accept the file needs a
+// storage to wait on, cannot be negative and is held to the longest wait the
+// contract names.
+func TestTheTimeAModuleWaitsIsHeldToItsBounds(t *testing.T) {
+	t.Parallel()
+
+	from := func(within int64, storage string) deviceapi.PrintParams {
+		params := deviceapi.PrintParams{ID: "p1", Path: "usb/p.bgcode", AcceptWithinMS: within}
+		if storage != "" {
+			params.Storage, params.Source = storage, "p.bgcode"
+		}
+
+		return params
+	}
+
+	refused := map[string]deviceapi.PrintParams{
+		"no storage":    from(1000, ""),
+		"below zero":    from(-1, "bench"),
+		"above the max": from(deviceapi.MaxAcceptWithin.Milliseconds()+1, "bench"),
+	}
+
+	for name, params := range refused {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := params.Validate(); !errors.Is(err, deviceapi.ErrInvalidQuery) {
+				t.Fatalf("Validate = %v, want ErrInvalidQuery", err)
+			}
+		})
+	}
+
+	for _, within := range []int64{0, 1, deviceapi.MaxAcceptWithin.Milliseconds()} {
+		if err := from(within, "bench").Validate(); err != nil {
+			t.Fatalf("a wait of %d ms was refused: %v", within, err)
+		}
 	}
 }
 

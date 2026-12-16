@@ -9,6 +9,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -133,7 +134,7 @@ func (noPrinters) Print(
 }
 
 func (noPrinters) StartPrint(
-	_ context.Context, _ string, id string, _ DevicePrint,
+	_ context.Context, _ string, id string, _ DevicePrint, _ time.Duration,
 ) (DevicePrintResult, error) {
 	return DevicePrintResult{}, noSuchPrinter(id)
 }
@@ -553,7 +554,7 @@ func (f *fakeFleet) Print(
 }
 
 func (f *fakeFleet) StartPrint(
-	ctx context.Context, principal string, id string, request DevicePrint,
+	ctx context.Context, principal string, id string, request DevicePrint, _ time.Duration,
 ) (DevicePrintResult, error) {
 	return f.Print(ctx, principal, id, request)
 }

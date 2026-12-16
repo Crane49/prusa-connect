@@ -210,7 +210,13 @@ type DeviceFleet interface {
 	// It is what the module wire calls. A module cannot hold a call open for
 	// the minutes a large file takes, and a queue that starts prints overnight
 	// would otherwise spend a call slot per printer on the transfer.
-	StartPrint(ctx context.Context, principal string, id string, request DevicePrint) (DevicePrintResult, error)
+	//
+	// A caller that passes acceptWithin above zero is answered when the
+	// printer has accepted or refused the file, or at that bound with the
+	// transfer stopped. See the host's StartPrint.
+	StartPrint(
+		ctx context.Context, principal string, id string, request DevicePrint, acceptWithin time.Duration,
+	) (DevicePrintResult, error)
 }
 
 // Device is one printer on the wire: what it said it is, what this server

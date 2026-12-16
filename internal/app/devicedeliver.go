@@ -46,9 +46,33 @@ type offer struct {
 	within time.Duration
 	// from is when the caller's call began. Zero is the start of the transfer.
 	from time.Time
+	// caller is the caller's own context, for a caller that waits for the
+	// acceptance. Its end before the acceptance stops the transfer, as the
+	// bound does. Nil is a caller whose end changes nothing.
+	caller context.Context
 	// unanswered is called once when the bound stopped the transfer, or when
 	// the printer's connection ended before it answered. Nil is nobody.
 	unanswered func()
+}
+
+// boundedBy is ctx ended by the bound of a caller that waits, counted from
+// called. The function it answers releases the context.
+func (o offer) boundedBy(ctx context.Context, called time.Time) (context.Context, context.CancelFunc) {
+	if o.within <= 0 {
+		return ctx, func() {}
+	}
+
+	return context.WithDeadline(ctx, called.Add(o.within))
+}
+
+// passed reports whether the bound of a caller that waits has run out at the
+// moment called began, or the caller has gone.
+func (o offer) passed(called time.Time) bool {
+	if o.within <= 0 {
+		return false
+	}
+
+	return time.Until(called.Add(o.within)) <= 0 || (o.caller != nil && o.caller.Err() != nil)
 }
 
 // singleUse is the content of a driver that reads a file once. It says
@@ -91,9 +115,15 @@ func (d *devices) deliver(
 	wanted := upload.Path
 	heldBack := upload.KeepBoth && !told.early
 
+	// The steps before the open count against the bound of a caller that
+	// waits, so a printer that is slow to answer the question about the name
+	// cannot hold the call past it.
+	asking, done := told.boundedBy(ctx, called)
+	defer done()
+
 	// Only asked here. A replace deletes the printer's file below, once every
 	// check that can still refuse the send has passed.
-	replacing, at, number, err := d.destination(ctx, entry, id, upload, content, reuse, heldBack)
+	replacing, at, number, err := d.destination(asking, entry, id, upload, content, reuse, heldBack)
 	if err != nil {
 		return httpapi.DeviceTransfer{}, err
 	}
@@ -102,8 +132,9 @@ func (d *devices) deliver(
 	// record and the event stream included, names the path it lands at.
 	upload.Path = at
 
-	// A bound that passed while the name was asked for refuses the open.
-	if told.within > 0 && time.Until(called.Add(told.within)) <= 0 {
+	// A bound that passed while the name was asked for, or a caller that has
+	// gone, refuses the open.
+	if told.passed(called) {
 		return httpapi.DeviceTransfer{}, unansweredInTime(upload.Path)
 	}
 
@@ -175,6 +206,13 @@ func (d *devices) deliver(
 
 	if err == nil {
 		takes()
+
+		// A person who stopped the transfer before the printer accepted it
+		// has stopped what the caller that waits was never told began, even
+		// when the driver finished the file anyway.
+		if told.within > 0 && !record.taken() {
+			err = context.Canceled
+		}
 	}
 
 	d.expireWhenLost(record, told, err)
@@ -191,15 +229,23 @@ func (d *devices) deliver(
 }
 
 // deliveryFailure is what a caller is told about a transfer that did not finish,
-// and nil for one that did.
+// and nil for one that did. A transfer the bound stopped is the bound's answer
+// whichever way the driver ended: it may have failed on the stop, or finished a
+// file nobody will print.
 func (d *devices) deliveryFailure(
 	entry *device, id string, upload httpapi.DeviceUpload, record *liveTransfer, err error,
 ) error {
-	if err != nil {
+	timedOut := record.timedOut()
+
+	if err != nil || timedOut {
 		d.fileChanged(entry, verbSend, upload.Path, nil, err)
 	}
 
 	switch {
+	case timedOut:
+		d.copies.forget(id, upload.Path)
+
+		return unansweredInTime(upload.Path)
 	case refusedAsHeld(err):
 		return nameTaken(id, upload.Path, false)
 	case err != nil:
@@ -286,8 +332,8 @@ func (d *devices) sendRenaming(
 
 // watchAcceptance starts the timers that end the wait for the printer to
 // accept a transfer and answers the function that stops them. A caller that
-// waits is bound by told.within from called. Any other held-back transfer is
-// taken as accepted after acceptWait.
+// waits is bound by told.within from called and by its own context. Any other held-back
+// transfer is taken as accepted after acceptWait.
 func (d *devices) watchAcceptance(
 	record *liveTransfer, told offer, called time.Time, heldBack bool, takes func(),
 ) func() {
@@ -297,7 +343,16 @@ func (d *devices) watchAcceptance(
 			d.expireUnanswered(record, told)
 		})
 
-		return func() { bound.Stop() }
+		if told.caller == nil {
+			return func() { bound.Stop() }
+		}
+
+		gone := context.AfterFunc(told.caller, func() { d.expireUnanswered(record, told) })
+
+		return func() {
+			bound.Stop()
+			gone()
+		}
 	case heldBack:
 		fixed := time.AfterFunc(d.acceptWait, takes)
 

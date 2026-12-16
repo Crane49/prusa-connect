@@ -176,7 +176,7 @@ func TestAModulesPrintNamingHalfASourceIsRefused(t *testing.T) {
 	require.Error(t, httpapi.ValidatePrint(httpapi.DevicePrint{}))
 
 	_, err := plane.StartPrint(t.Context(), printingModule, id,
-		httpapi.DevicePrint{Storage: "bench", Path: "usb/part.gcode"})
+		httpapi.DevicePrint{Storage: "bench", Path: "usb/part.gcode"}, 0)
 	require.Error(t, err)
 }
 

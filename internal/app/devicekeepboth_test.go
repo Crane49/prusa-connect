@@ -345,7 +345,7 @@ func TestAModuleAnsweredAtTheOpenKeepsItsName(t *testing.T) {
 	request := partPrint()
 	request.KeepBoth = true
 
-	result, err := rig.plane.StartPrint(t.Context(), rig.owner, rig.id, request)
+	result, err := rig.plane.StartPrint(t.Context(), rig.owner, rig.id, request, 0)
 	require.NoError(t, err)
 	require.Equal(t, "usb/part.gcode", result.Path)
 
@@ -444,7 +444,7 @@ func TestAModuleAnsweredAtTheOpenWaitsForASlowNameCheck(t *testing.T) {
 	request := partPrint()
 	request.KeepBoth = true
 
-	result, err := rig.plane.StartPrint(t.Context(), rig.owner, rig.id, request)
+	result, err := rig.plane.StartPrint(t.Context(), rig.owner, rig.id, request, 0)
 	require.NoError(t, err)
 	require.Equal(t, "usb/part[1].gcode", result.Path)
 

@@ -3,6 +3,7 @@ package deviceapi
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 // The limits of one print request, the same as on the HTTP print route.
@@ -13,6 +14,10 @@ const (
 	// MaxSourceBytes is the longest path of a file inside that storage.
 	MaxSourceBytes = 1024
 )
+
+// MaxAcceptWithin is the longest a call may wait for the printer to accept a
+// file, which is the largest AcceptWithinMS.
+const MaxAcceptWithin = 2 * time.Minute
 
 // ModuleDataStorage is the storage name of the calling module's own print
 // folder: print/ in the data directory the operator granted it. Source is
@@ -40,6 +45,30 @@ type PrintParams struct {
 	// printer's file. Started.Path names the file that is printed. It needs a
 	// storage.
 	KeepBoth bool `json:"keep_both,omitempty"`
+
+	// AcceptWithinMS, above zero, makes the call wait for the printer to
+	// accept the file, for at most that many milliseconds. The call then
+	// answers when the printer has accepted the transfer, with the path the
+	// file landed at, or when it has refused it: ErrNameTaken for a name it
+	// holds when KeepBoth is not set, and ErrPrintRefused for any other
+	// refusal of the file, such as no room. At the bound the host stops the
+	// transfer and answers ErrBusy, and nothing prints, so a module may ask
+	// again. A file of ModuleDataStorage that DeleteSource names is deleted
+	// after such a stop, as after any stop. A printer that accepted the file
+	// first wins over the bound.
+	//
+	// The bound runs from the call and covers the steps before the transfer
+	// opens. A call made for a person also ends when that person's last open
+	// request to the module ends, and the host then stops a transfer the
+	// printer has not accepted. A file the printer already holds from this
+	// server opens no transfer: the call then waits for the start command,
+	// which cannot be taken back, and it may outlast the bound.
+	//
+	// Without it, the call answers when the transfer has opened, before the
+	// printer has said anything, and a refusal comes later on
+	// device.transfer.settled. A host that does not know the field ignores
+	// it and answers that way. It needs a storage, and is at most MaxAcceptWithin.
+	AcceptWithinMS int64 `json:"accept_within_ms,omitempty"`
 
 	// DeleteSource has the host delete Source from the module's print folder
 	// once the print leaves nothing to send again: the file landed, the
@@ -79,6 +108,14 @@ func (p PrintParams) Validate() error {
 		return fmt.Errorf("%w: the call names a path inside no storage", ErrInvalidQuery)
 	case p.Storage == "" && p.KeepBoth:
 		return fmt.Errorf("%w: keep_both sends a file from a storage and the call names none", ErrInvalidQuery)
+	case p.AcceptWithinMS < 0:
+		return fmt.Errorf("%w: accept_within_ms is %d and cannot be negative", ErrInvalidQuery, p.AcceptWithinMS)
+	case p.AcceptWithinMS > MaxAcceptWithin.Milliseconds():
+		return fmt.Errorf("%w: accept_within_ms is %d and the limit is %d",
+			ErrInvalidQuery, p.AcceptWithinMS, MaxAcceptWithin.Milliseconds())
+	case p.AcceptWithinMS > 0 && p.Storage == "":
+		return fmt.Errorf("%w: accept_within_ms waits for a file to be accepted and the call names no storage",
+			ErrInvalidQuery)
 	case p.DeleteSource && p.Storage != ModuleDataStorage:
 		return fmt.Errorf("%w: delete_source deletes a file of %s and the call names another storage",
 			ErrInvalidQuery, ModuleDataStorage)
@@ -106,9 +143,10 @@ type Started struct {
 // starts it. It needs operate on the printer, and read_storage when a storage
 // is named.
 //
-// It returns when the transfer has started, not when the print has begun. The
-// host sends the start command when the file has arrived, and its outcome
-// comes on device.command.settled. For a file already on the printer, a
+// It returns when the transfer has started, not when the print has begun, or
+// when the printer has accepted the file when AcceptWithinMS is set. The host
+// sends the start command when the file has arrived, and its outcome comes on
+// device.command.settled. For a file already on the printer, a
 // refused start is ErrPrintRefused and a failed one is ErrPrintFailed.
 //
 // A path with a ".." segment is ErrInvalidQuery. An unknown storage and a

@@ -1736,11 +1736,27 @@ started, err := fleet.Print(ctx, deviceapi.PrintParams{
 
 A storage this server does not declare and a file it does not hold are one refusal, `deviceapi.ErrNoFile`. A module cannot read the list of storages out of the refusals it collects. A source that climbs out of its storage is `deviceapi.ErrInvalidQuery`, and it reaches neither the storage nor the printer. A path where the printer already holds a file or a folder is `deviceapi.ErrNameTaken`, and nothing is sent. The exception is a copy this server sent there itself from the same, unchanged file, which the printer starts with no transfer. A module may print the file again under another name.
 
+### Waiting until the printer takes the file
+
+A call that answers when the transfer has started says nothing about the printer. A printer may refuse the file a moment later, and the module has already told its own caller that all went well. A module that has a caller to tell passes `accept_within_ms`, a time from 1 to 120000 and at most `deviceapi.MaxAcceptWithin`, and it needs a storage. The call then answers when the printer has taken the file, with `transfer_id` and the `path` that was taken. With `keep_both`, that is the numbered name when the printer refused the first one, so `path` is the file that prints.
+
+A call that waits has three answers:
+
+- The printer took the file. The call answers with the transfer and the path.
+- The printer refused the file, for example for want of room. The call fails with `deviceapi.ErrPrintRefused`. A held name that `keep_both` did not ask to keep is `deviceapi.ErrNameTaken`.
+- The printer did not answer in the time given, or the connection to it ended first. The server stops the transfer, nothing prints, and the call fails with `deviceapi.ErrBusy`. The module may ask again. A `delete_source` file is deleted, as after any stop.
+
+An acceptance that arrives first wins over the bound, so a module is never told both. The time is counted from the call and covers the steps before the transfer opens, such as the question about the name. A module passes what is left of its own caller's patience after its own work. A person who stops the transfer before the printer took it ends the call with the fault a stopped transfer has, and not with `ErrBusy`.
+
+A call made for a person's request also ends when that person's last open request to the module ends, as far as the host notices. The host then stops a transfer the printer has not accepted, as it does when the module's connection drops. A transfer the printer accepted goes on. A call made with no person, as a node or without the field is not ended this way, and another open request of the same person keeps the wait alive.
+
+A file the printer already holds from this server opens no transfer, so there is nothing to accept. The call then waits for the start command, which cannot be taken back, and it may outlast the time given. A module without the field is answered when the transfer has started, and its file is never renamed. A server that does not know the field ignores it and answers at once, as before, so passing it prints nothing twice.
+
 A print that answers with `command_id` has already had the printer's answer to the start command. When the printer refused it, the call fails with `deviceapi.ErrPrintRefused`. Nothing happened, so the module may start it again. When the printer took the command and then failed, the call fails with `deviceapi.ErrPrintFailed`. The printer may have begun, so the module reads its state before it starts the print again. Both messages carry the printer's own reason where it gave one. A print that answers with `transfer_id` sends the start command later, so a refused or failed start reaches the module as `device.command.settled` with `ok` false.
 
 ## Landing a file without printing it
 
-`device.send` takes what `device.print` takes, and `storage` is required. It lands the file on the printer and sends no start command. It takes the same permissions, answers when the transfer has started, and keeps `keep_both` and `delete_source` as `device.print` does. The answer carries `transfer_id` and `path`. A printer that already holds the same file answers with `path` alone. A module names `core-device.send: "*"` under `require`, so a server without it refuses the install rather than printing.
+`device.send` takes what `device.print` takes, and `storage` is required. It lands the file on the printer and sends no start command. It takes the same permissions, answers when the transfer has started, and keeps `keep_both`, `delete_source` and `accept_within_ms` as `device.print` does. The answer carries `transfer_id` and `path`. A printer that already holds the same file answers with `path` alone. A module names `core-device.send: "*"` under `require`, so a server without it refuses the install rather than printing.
 
 ## Reading a file in a storage
 

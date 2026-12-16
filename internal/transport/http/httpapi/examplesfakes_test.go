@@ -281,7 +281,7 @@ func (f exampleFleet) Print(
 }
 
 func (f exampleFleet) StartPrint(
-	ctx context.Context, principal string, id string, request DevicePrint,
+	ctx context.Context, principal string, id string, request DevicePrint, _ time.Duration,
 ) (DevicePrintResult, error) {
 	return f.Print(ctx, principal, id, request)
 }

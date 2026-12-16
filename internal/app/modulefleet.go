@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/app/resourcehost"
 	"github.com/prusa3d/prusa-connect/internal/authz"
@@ -62,7 +63,9 @@ type moduleDevices interface {
 	httpapi.DeviceFleet
 	FilesNow(ctx context.Context, principal, id, path string) (httpapi.DeviceListing, error)
 	FilesHeld(ctx context.Context, principal, id, path string) (httpapi.DeviceListing, error)
-	StartSend(ctx context.Context, principal, id string, request httpapi.DevicePrint) (httpapi.DevicePrintResult, error)
+	StartSend(
+		ctx context.Context, principal, id string, request httpapi.DevicePrint, acceptWithin time.Duration,
+	) (httpapi.DevicePrintResult, error)
 }
 
 // moduleFleets binds an instance to the fleet it may read.
@@ -432,7 +435,7 @@ func (f moduleFleet) Print(
 		Source:   params.Source,
 		Path:     params.Path,
 		KeepBoth: params.KeepBoth,
-	})
+	}, time.Duration(params.AcceptWithinMS)*time.Millisecond)
 	if err != nil {
 		return deviceapi.Started{}, f.printRefusal(ctx, err, params.Path)
 	}
@@ -524,6 +527,14 @@ func (f moduleFleet) printRefusal(ctx context.Context, err error, path string) e
 
 			return fmt.Errorf("%w: %s", deviceapi.ErrNoFile, absentFileMessage)
 		}
+	}
+
+	// A printer that refused the file reaches a module that waits for the
+	// acceptance as a refusal of the print, and a refusal of a held name is
+	// the code of the printer's own answer even where a driver lost the error
+	// it wrapped.
+	if fault.HasCode(err, connectorapi.TransferRefused.Code()) {
+		return fmt.Errorf("%w: %w", deviceapi.ErrPrintRefused, err)
 	}
 
 	return moduleRefusal(err)

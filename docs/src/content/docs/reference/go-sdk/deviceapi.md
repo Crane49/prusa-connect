@@ -434,6 +434,14 @@ const HostFailed = "deviceapi: the host could not answer"
 
 HostFailed is what a module is told when a call failed for a reason of the host's own. It is a fixed sentence rather than the failure's text, which names this host's internals, and the host has the detail in its own log.
 
+### `MaxAcceptWithin` {#deviceapi-maxacceptwithin}
+
+```go
+const MaxAcceptWithin = 2 * time.Minute
+```
+
+MaxAcceptWithin is the longest a call may wait for the printer to accept a file, which is the largest AcceptWithinMS.
+
 ### `MaxCursorBytes` {#deviceapi-maxcursorbytes}
 
 ```go
@@ -496,7 +504,7 @@ ErrNotReady reports a call from a module the host has not marked ready, or a dev
 var ErrBusy = errors.New("deviceapi: the instance is at its concurrent call limit")
 ```
 
-ErrBusy reports an instance already making as many calls at once as the host allows it. The excess is refused rather than queued.
+ErrBusy reports an instance already making as many calls at once as the host allows it. The excess is refused rather than queued. A print or a send with AcceptWithinMS gets it too when the printer did not accept the file in time. The transfer is stopped then and nothing prints, so asking again is safe.
 
 ### `ErrNoRegistration` {#deviceapi-errnoregistration}
 
@@ -536,7 +544,7 @@ ErrNameTaken reports a print onto a path where the printer already holds a file 
 var ErrPrintRefused = errors.New("deviceapi: the printer refused to start the print")
 ```
 
-ErrPrintRefused reports a print the printer would not start: it answered the start command with a refusal, so no job began. The message carries the printer's own reason where it gave one, which is the printer's word and not this contract's, so show it to a person and do not branch on it.
+ErrPrintRefused reports a print the printer would not start: it answered the start command with a refusal, so no job began. The message carries the printer's own reason where it gave one, which is the printer's word and not this contract's, so show it to a person and do not branch on it. A call with AcceptWithinMS gets it too when the printer refused the file itself, such as for want of room.
 
 ### `ErrPrintFailed` {#deviceapi-errprintfailed}
 
@@ -698,7 +706,7 @@ func (c *Client) Print(ctx context.Context, params PrintParams) (Started, error)
 
 Print sends a file from one of the server's storages to a printer and starts it. It needs operate on the printer, and read\_storage when a storage is named.
 
-It returns when the transfer has started, not when the print has begun. The host sends the start command when the file has arrived, and its outcome comes on device.command.settled. For a file already on the printer, a refused start is ErrPrintRefused and a failed one is ErrPrintFailed.
+It returns when the transfer has started, not when the print has begun, or when the printer has accepted the file when AcceptWithinMS is set. The host sends the start command when the file has arrived, and its outcome comes on device.command.settled. For a file already on the printer, a refused start is ErrPrintRefused and a failed one is ErrPrintFailed.
 
 A path with a ".." segment is ErrInvalidQuery. An unknown storage and a missing file are both ErrNoFile. A path where the printer already has another file is ErrNameTaken.
 
@@ -710,7 +718,7 @@ func (c *Client) Send(ctx context.Context, params SendParams) (Sent, error)
 
 Send copies a file from one of the server's storages onto a printer and does not start it. It needs operate on the printer and read\_storage.
 
-It returns when the transfer has started. The rest comes on device.transfer.settled. The refusals are those of Print.
+It returns when the transfer has started, or when the printer has accepted the file when AcceptWithinMS is set. The rest comes on device.transfer.settled. The refusals are those of Print.
 
 ### `CommandParams` {#deviceapi-commandparams}
 
@@ -1219,6 +1227,30 @@ type PrintParams struct {
     // storage.
     KeepBoth bool `json:"keep_both,omitempty"`
 
+    // AcceptWithinMS, above zero, makes the call wait for the printer to
+    // accept the file, for at most that many milliseconds. The call then
+    // answers when the printer has accepted the transfer, with the path the
+    // file landed at, or when it has refused it: ErrNameTaken for a name it
+    // holds when KeepBoth is not set, and ErrPrintRefused for any other
+    // refusal of the file, such as no room. At the bound the host stops the
+    // transfer and answers ErrBusy, and nothing prints, so a module may ask
+    // again. A file of ModuleDataStorage that DeleteSource names is deleted
+    // after such a stop, as after any stop. A printer that accepted the file
+    // first wins over the bound.
+    //
+    // The bound runs from the call and covers the steps before the transfer
+    // opens. A call made for a person also ends when that person's last open
+    // request to the module ends, and the host then stops a transfer the
+    // printer has not accepted. A file the printer already holds from this
+    // server opens no transfer: the call then waits for the start command,
+    // which cannot be taken back, and it may outlast the bound.
+    //
+    // Without it, the call answers when the transfer has opened, before the
+    // printer has said anything, and a refusal comes later on
+    // device.transfer.settled. A host that does not know the field ignores
+    // it and answers that way. It needs a storage, and is at most MaxAcceptWithin.
+    AcceptWithinMS int64 `json:"accept_within_ms,omitempty"`
+
     // DeleteSource has the host delete Source from the module's print folder
     // once the print leaves nothing to send again: the file landed, the
     // printer already held it, or a person stopped the transfer. A send that
@@ -1303,7 +1335,7 @@ A refused command is a Result with OK false and not a transport error. The call 
 type SendParams PrintParams
 ```
 
-SendParams is the parameters of MethodSend. It names a file the way a print from a storage does, and the fields mean what they mean on PrintParams: Storage and Source are the file, Path is where it lands on the printer, KeepBoth sends it under a free name beside a file already there, and DeleteSource has the host delete a file of ModuleDataStorage once it landed.
+SendParams is the parameters of MethodSend. It names a file the way a print from a storage does, and the fields mean what they mean on PrintParams: Storage and Source are the file, Path is where it lands on the printer, KeepBoth sends it under a free name beside a file already there, AcceptWithinMS makes the call wait for the printer to accept the file, and DeleteSource has the host delete a file of ModuleDataStorage once it landed.
 
 #### `SendParams.Validate` {#deviceapi-sendparams-validate}
 

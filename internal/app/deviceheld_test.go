@@ -84,6 +84,12 @@ type stickSession struct {
 	// reports makes a send report one Progress with nothing sent before it
 	// waits on hold, as a printer that accepted the transfer.
 	reports bool
+	// reportAfter delays that report, and a send that ends meanwhile ends
+	// without reporting.
+	reportAfter time.Duration
+	// lost makes a send fail as one whose connection to the printer went away
+	// before the printer answered.
+	lost bool
 	// refuse, when set, is the machine reason every command is refused with.
 	refuse string
 	// fail, when set, is the machine reason every command is taken and then
@@ -177,11 +183,23 @@ func (*stickSession) DeleteFolder(context.Context, string) error { return nil }
 func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 	s.mu.Lock()
 	s.offered++
-	hold, reports := s.hold, s.reports
+	hold, reports, after, lost := s.hold, s.reports, s.reportAfter, s.lost
 	s.mu.Unlock()
 
 	if reports && up.Progress != nil {
+		if after > 0 {
+			select {
+			case <-time.After(after):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+
 		up.Progress(connectorapi.Progress{Total: up.Content.Size()})
+	}
+
+	if lost {
+		return connectorapi.CommandUnanswered.New("the printer gave no answer")
 	}
 
 	s.mu.Lock()
@@ -789,7 +807,7 @@ func TestPrintingAFileThisServerSentThereStartsItWithoutSending(t *testing.T) {
 	require.Len(t, rig.session.sends(), 1)
 	require.Len(t, rig.session.deletes(), 1)
 
-	started, err := rig.plane.StartPrint(t.Context(), rig.owner, rig.id, partPrint())
+	started, err := rig.plane.StartPrint(t.Context(), rig.owner, rig.id, partPrint(), 0)
 	require.NoError(t, err)
 	require.Nil(t, started.Transfer, "a module's print of the held file opened a transfer")
 

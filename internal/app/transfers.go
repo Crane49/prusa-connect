@@ -82,6 +82,10 @@ type liveTransfer struct {
 	// frame or a stored row, and the fleet listing hands it only to a caller
 	// who holds view_audit on the device.
 	startedBy string
+	// expired says the bound stopped the transfer and the caller was told it was
+	// not accepted, so the record says cancelled even if a driver that ignored
+	// the stop went on to finish.
+	expired bool
 	// accepted says the printer took the transfer, or that the caller was told
 	// it did. From then on its destination is final and no stop of the bound
 	// ends it.
@@ -312,8 +316,9 @@ func (t *liveTransfer) stop(reason string) bool {
 // caller gets from Send says how the transfer ended.
 //
 // A stop that came first turns the outcome into a cancellation when the
-// transfer did not finish, or when a print was to start on the file, because
-// that print is not started. A file that arrived for a plain send keeps done.
+// transfer did not finish, when a print was to start on the file, because
+// that print is not started, or when the bound stopped it. A file that
+// arrived for a plain send that a person stopped keeps done.
 // The stop is read under the lock that settles the record, so a stop is
 // either counted here or refused by stop, and never answered 204 while the
 // print goes ahead.
@@ -321,7 +326,7 @@ func (t *liveTransfer) settle(state, reason string, endedMS int64) transferapi.R
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if t.cancelled && (state != transferapi.StateDone || t.starts) {
+	if t.cancelled && (state != transferapi.StateDone || t.starts || t.expired) {
 		state, reason = transferapi.StateCancelled, t.reason
 	}
 

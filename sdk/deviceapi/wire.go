@@ -194,7 +194,10 @@ var (
 	// or a device whose session has ended. It is a refusal to retry out of.
 	ErrNotReady = errors.New("deviceapi: not ready")
 	// ErrBusy reports an instance already making as many calls at once as the
-	// host allows it. The excess is refused rather than queued.
+	// host allows it. The excess is refused rather than queued. A print or a
+	// send with AcceptWithinMS gets it too when the printer did not accept the
+	// file in time. The transfer is stopped then and nothing prints, so asking
+	// again is safe.
 	ErrBusy = errors.New("deviceapi: the instance is at its concurrent call limit")
 	// ErrNoRegistration reports a code no connector is holding: one this server
 	// has never been polled with, and one already decided, are the same
@@ -220,6 +223,8 @@ var (
 	// the start command with a refusal, so no job began. The message carries
 	// the printer's own reason where it gave one, which is the printer's word
 	// and not this contract's, so show it to a person and do not branch on it.
+	// A call with AcceptWithinMS gets it too when the printer refused the file
+	// itself, such as for want of room.
 	ErrPrintRefused = errors.New("deviceapi: the printer refused to start the print")
 	// ErrPrintFailed reports a start command the printer took and could not
 	// carry out. It is not ErrPrintRefused: a refusal changed nothing, so a

@@ -232,32 +232,76 @@ func printStopped(path string, reason string) error {
 // a time, which the transfer register holds, and this server relays at most
 // maxDetachedPrints files with nobody waiting for them. Over either, the answer
 // is core.printer/TRANSFER_BUSY and the caller may ask again.
+//
+// A caller that passes acceptWithin above zero is answered later: when the
+// printer has accepted the transfer, with the path it took, or when it has
+// refused it, with the refusal. If the printer has done neither within
+// acceptWithin of the call, or the caller's context ends first, the transfer
+// is stopped, nothing prints, and the answer is TRANSFER_BUSY. An acceptance
+// that comes first wins.
 func (d *devices) StartPrint(
-	ctx context.Context, principal string, id string, request httpapi.DevicePrint,
+	ctx context.Context, principal string, id string, request httpapi.DevicePrint, acceptWithin time.Duration,
 ) (httpapi.DevicePrintResult, error) {
-	return d.startDetached(ctx, principal, id, request, true)
+	return d.startDetached(ctx, principal, id, request, true, acceptWithin)
 }
 
 // StartSend is StartPrint without the start command: it lands a file from a
 // storage on the printer and answers once the transfer has opened. A printer
-// that already holds the file answers with no transfer.
+// that already holds the file answers with no transfer. acceptWithin is that
+// of StartPrint.
 func (d *devices) StartSend(
-	ctx context.Context, principal string, id string, request httpapi.DevicePrint,
+	ctx context.Context, principal string, id string, request httpapi.DevicePrint, acceptWithin time.Duration,
 ) (httpapi.DevicePrintResult, error) {
 	if request.Storage == "" {
 		return httpapi.DevicePrintResult{}, fmt.Errorf("%w: a send names the storage the file comes from",
 			deviceapi.ErrInvalidQuery)
 	}
 
-	return d.startDetached(ctx, principal, id, request, false)
+	return d.startDetached(ctx, principal, id, request, false, acceptWithin)
 }
 
-// startDetached is StartPrint and StartSend.
-func (d *devices) startDetached(
+// printAnswer is what a detached print tells its caller, once.
+type printAnswer = detachedAnswer[httpapi.DevicePrintResult]
+
+// opened is the answer of a transfer that has opened or been accepted.
+func opened(transfer httpapi.DeviceTransfer) printAnswer {
+	return printAnswer{value: httpapi.DevicePrintResult{Path: transfer.Path, Transfer: &transfer}}
+}
+
+// detachedOffer is how a detached print is told of its transfer. A caller that
+// does not wait is answered at the open, under the name the transfer has, and
+// that name may not move. One that waits is answered at the acceptance, which
+// fixes the name, or at the bound.
+func detachedOffer(
+	ctx context.Context, called time.Time, acceptWithin time.Duration, path string, reply func(printAnswer),
+) offer {
+	if acceptWithin <= 0 {
+		return offer{
+			early:  true,
+			opened: func(transfer httpapi.DeviceTransfer) { reply(opened(transfer)) },
+		}
+	}
+
+	return offer{
+		within:     acceptWithin,
+		from:       called,
+		caller:     ctx,
+		accepted:   func(transfer httpapi.DeviceTransfer) { reply(opened(transfer)) },
+		unanswered: func() { reply(printAnswer{err: unansweredInTime(path)}) },
+	}
+}
+
+// admitDetached checks a detached print and takes its place among the ones the
+// server relays at once. A print of a file the printer already holds moves
+// nothing, so it is answered here. Without an answer or an error the print is
+// admitted and its place is held.
+func (d *devices) admitDetached(
 	ctx context.Context, principal string, id string, request httpapi.DevicePrint, start bool,
-) (httpapi.DevicePrintResult, error) {
+) (httpapi.DevicePrintResult, bool, error) {
+	none := httpapi.DevicePrintResult{}
+
 	if err := httpapi.ValidatePrint(request); err != nil {
-		return httpapi.DevicePrintResult{}, err
+		return none, false, err
 	}
 
 	// A file the printer already holds moves nothing, so the only thing to do
@@ -265,34 +309,55 @@ func (d *devices) startDetached(
 	// and not only by the caller.
 	if request.Storage == "" {
 		if !start {
-			return httpapi.DevicePrintResult{}, fmt.Errorf("%w: a send names the storage the file comes from",
+			return none, false, fmt.Errorf("%w: a send names the storage the file comes from",
 				deviceapi.ErrInvalidQuery)
 		}
 
-		return d.printing(ctx, principal, id, request, offer{}, true)
+		result, err := d.printing(ctx, principal, id, request, offer{}, true)
+
+		return result, true, err
 	}
 
 	if _, err := d.reachLive(ctx, principal, id, authz.ActionOperate); err != nil {
-		return httpapi.DevicePrintResult{}, err
+		return none, false, err
 	}
 
 	if err := permitStorageContents(ctx, d.graph, principal, authz.ActionReadStorage); err != nil {
-		return httpapi.DevicePrintResult{}, err
+		return none, false, err
 	}
 
 	if !d.transfers.claimDetached() {
-		return httpapi.DevicePrintResult{}, connectorapi.TransferBusy.
+		return none, false, connectorapi.TransferBusy.
 			New("this server is already relaying as many files as it takes at once").
 			With(fault.StringParam("path", request.Path)).
 			Wrap(connectorapi.ErrTransferBusy)
 	}
 
-	// Buffered, so the goroutine never blocks on a caller that has gone.
-	// printed answers a print of a file the printer already held, which opens
-	// no transfer.
-	started := make(chan httpapi.DeviceTransfer, 1)
-	failed := make(chan error, 1)
-	printed := make(chan httpapi.DevicePrintResult, 1)
+	return none, false, nil
+}
+
+// startDetached is StartPrint and StartSend.
+func (d *devices) startDetached(
+	ctx context.Context, principal string, id string, request httpapi.DevicePrint, start bool,
+	acceptWithin time.Duration,
+) (httpapi.DevicePrintResult, error) {
+	called := time.Now()
+
+	if result, answered, err := d.admitDetached(ctx, principal, id, request, start); answered || err != nil {
+		return result, err
+	}
+
+	// The caller is answered once, by whoever speaks first. The channel is
+	// buffered, so no answer waits on a caller that has gone.
+	replies := make(chan printAnswer, 1)
+	reply := func(a printAnswer) {
+		select {
+		case replies <- a:
+		default:
+		}
+	}
+
+	told := detachedOffer(ctx, called, acceptWithin, request.Path, reply)
 
 	// Detached from the caller's context and bounded by its own deadline: the
 	// caller is answered while the file is still moving, so its context is gone
@@ -317,12 +382,8 @@ func (d *devices) startDetached(
 			}
 
 			// The caller is answered as well, for a panic raised before the
-			// transfer opened. One that comes later finds the caller gone and
-			// the buffered place free, so neither send waits.
-			select {
-			case failed <- driverStopped(request.Path):
-			default:
-			}
+			// transfer opened. One that comes later finds the caller answered.
+			reply(printAnswer{err: driverStopped(request.Path)})
 
 			// The stack is written beside the panic value, because this
 			// goroutine is the only place that still holds where the driver
@@ -333,35 +394,39 @@ func (d *devices) startDetached(
 				"stack", string(debug.Stack()))
 		}()
 
-		result, err := d.printing(relaying, principal, id, request, offer{
-			early: true,
-			opened: func(opened httpapi.DeviceTransfer) {
-				transfer = opened.TransferID
-				started <- opened
-			},
-		}, start)
-		if err == nil && transfer == "" {
-			printed <- result
-		}
+		told.opened = recording(told.opened, &transfer)
+
+		result, err := d.printing(relaying, principal, id, request, told, start)
+
+		// Whatever the relay ended with, a caller that has not been answered
+		// is answered now. This is the only way out of the goroutine besides
+		// the recovery above, which answers too.
+		reply(printAnswer{value: result, err: err})
 
 		printSettled(relaying, d.log, request.Storage, request.Source, err)
 
 		if err != nil {
-			failed <- err
-
 			d.log.WarnContext(relaying, "a transfer started for a module did not finish",
 				"device_id", id, "storage", request.Storage, "path", request.Path, "error", err.Error())
 		}
 	}()
 
 	select {
-	case transfer := <-started:
-		return httpapi.DevicePrintResult{Path: transfer.Path, Transfer: &transfer}, nil
-	case result := <-printed:
-		return result, nil
-	case err := <-failed:
-		return httpapi.DevicePrintResult{}, err
+	case answered := <-replies:
+		return answered.value, answered.err
 	case <-ctx.Done():
 		return httpapi.DevicePrintResult{}, ctx.Err()
+	}
+}
+
+// recording wraps the callback that learns the transfer's id, so the recovery
+// of the relay can name it.
+func recording(next func(httpapi.DeviceTransfer), transfer *string) func(httpapi.DeviceTransfer) {
+	return func(record httpapi.DeviceTransfer) {
+		*transfer = record.TransferID
+
+		if next != nil {
+			next(record)
+		}
 	}
 }

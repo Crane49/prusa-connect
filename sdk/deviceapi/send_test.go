@@ -16,7 +16,7 @@ func TestTheHostReadsASendAsItWasWritten(t *testing.T) {
 	params := deviceapi.SendParams{
 		Principal: "user:alpha", ID: "p1",
 		Storage: deviceapi.ModuleDataStorage, Source: "1-x/part.bgcode", Path: "usb/part.bgcode",
-		KeepBoth: true, DeleteSource: true,
+		KeepBoth: true, DeleteSource: true, AcceptWithinMS: 55000,
 	}
 
 	answered, err := call(t, deviceapi.Handlers(fleet), deviceapi.MethodSend, params)

@@ -203,7 +203,7 @@ func (noPrinters) Print(
 }
 
 func (noPrinters) StartPrint(
-	context.Context, string, string, httpapi.DevicePrint,
+	context.Context, string, string, httpapi.DevicePrint, time.Duration,
 ) (httpapi.DevicePrintResult, error) {
 	return httpapi.DevicePrintResult{}, errNoPrinter
 }

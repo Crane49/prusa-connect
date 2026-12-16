@@ -150,7 +150,7 @@ func TestADriverThatStopsUnderADetachedPrintDoesNotEndTheServer(t *testing.T) {
 
 	// The answer comes while the file is still moving, so the driver stops
 	// after this call has returned.
-	_, err = plane.StartPrint(t.Context(), who, id, request)
+	_, err = plane.StartPrint(t.Context(), who, id, request, 0)
 	require.NoError(t, err)
 
 	// The test process is still running, which is the finding. What is left is
@@ -167,7 +167,7 @@ func TestADriverThatStopsUnderADetachedPrintDoesNotEndTheServer(t *testing.T) {
 
 	plane.transfers.releaseDetached()
 
-	_, err = plane.StartPrint(t.Context(), who, id, request)
+	_, err = plane.StartPrint(t.Context(), who, id, request, 0)
 	require.False(t, fault.HasCode(err, connectorapi.TransferBusy.Code()),
 		"the printer stayed busy after its driver stopped: %v", err)
 

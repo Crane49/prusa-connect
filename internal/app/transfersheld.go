@@ -54,6 +54,7 @@ func (t *liveTransfer) expire(reason string) bool {
 	}
 
 	t.cancelled = true
+	t.expired = true
 	t.reason = reason
 	cancel := t.cancel
 	t.mu.Unlock()
@@ -63,6 +64,24 @@ func (t *liveTransfer) expire(reason string) bool {
 	}
 
 	return true
+}
+
+// taken reports whether the printer accepted the transfer.
+func (t *liveTransfer) taken() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.accepted
+}
+
+// timedOut reports whether the transfer was stopped by expire: the bound ran
+// out, the caller that waited was gone, or the printer's connection ended
+// before it answered.
+func (t *liveTransfer) timedOut() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.expired
 }
 
 // filedOn reports whether a transfer of the device has not settled, announced

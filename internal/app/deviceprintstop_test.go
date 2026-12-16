@@ -102,7 +102,7 @@ var bench = httpapi.DevicePrint{Storage: "bench", Source: "part.gcode", Path: "u
 func startPrint(t *testing.T, plane *devices, who, id string) string {
 	t.Helper()
 
-	result, err := plane.StartPrint(t.Context(), who, id, bench)
+	result, err := plane.StartPrint(t.Context(), who, id, bench, 0)
 	require.NoError(t, err)
 	require.NotNil(t, result.Transfer)
 
