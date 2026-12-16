@@ -9,9 +9,10 @@ container with simulated printers.
 - `make fractal-check SUITE=printers,files` runs only the suites you name.
 - `PCL_FRACTAL_KEEP=1` leaves the trees up after the run. Find where a server
   answers with `docker compose -p prusa-connect-fractal-<suite> port fractal-hq 8080`.
-- `make fractal-up` starts a tree to click through by hand, on fixed ports from
-  18300 and with nothing set up. `make fractal-down` removes it.
-- `scripts/conctl.sh` does by hand what the pages do not offer yet.
+- `make fractal-up` starts a tree for a person to use in a browser, on fixed
+  ports from 18300 and with nothing set up. `make fractal-down` removes it.
+- `scripts/conctl.sh` does from the command line what the pages do not offer
+  yet.
 - `PCL_SERVER_DOCKERFILE=docker/server/Dockerfile.dev` builds the server image
   from the faster file for local development. CI builds from the official one.
 
