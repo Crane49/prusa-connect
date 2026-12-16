@@ -127,6 +127,12 @@ type devices struct {
 	// the only place a live byte count exists: the stored record is folded from
 	// the two durable frames and knows nothing between them.
 	transfers *transferRegister
+	// acceptWait is how long a keep_both transfer waits for the printer to
+	// accept it before it is announced under its current name.
+	acceptWait time.Duration
+	// nameAsk is how long one question about a name a transfer may still move
+	// off waits for the printer. It is nameAskBudget outside tests.
+	nameAsk time.Duration
 	// past resolves the history adapter's transfer projection, and reports
 	// false for a build that keeps none. It is a function and not a value for
 	// the reason the history read surface is one: which instance answers is
@@ -397,6 +403,8 @@ func newDevices(
 		forgetters: map[string]connectorapi.ForgetsDevices{},
 		residents:  map[string]bool{},
 		transfers:  newTransferRegister(),
+		acceptWait: defaultAcceptWait,
+		nameAsk:    nameAskBudget,
 		entries:    map[string]*device{},
 		departed:   map[string]*device{},
 		admitted:   map[string]parkedResolution{},

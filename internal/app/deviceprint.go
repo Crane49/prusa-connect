@@ -83,16 +83,16 @@ func (d *devices) Print(
 	ctx context.Context, principal string, id string, request httpapi.DevicePrint,
 ) (httpapi.DevicePrintResult, error) {
 	return outliveCaller(ctx, d, id, request.Path, func(relaying context.Context) (httpapi.DevicePrintResult, error) {
-		return d.printing(relaying, principal, id, request, nil, true)
+		return d.printing(relaying, principal, id, request, offer{}, true)
 	})
 }
 
-// printing is Print, telling opened the transfer as soon as its record is
-// written. opened is nil for a caller that waits for the whole print. Without
-// start it only lands the file, and sends no start command.
+// printing is Print, telling the caller what told says and when. The zero offer
+// is a caller that waits for the whole print. Without start it only lands the
+// file, and sends no start command.
 func (d *devices) printing(
 	ctx context.Context, principal string, id string, request httpapi.DevicePrint,
-	opened func(httpapi.DeviceTransfer), start bool,
+	told offer, start bool,
 ) (httpapi.DevicePrintResult, error) {
 	if err := httpapi.ValidatePrint(request); err != nil {
 		return httpapi.DevicePrintResult{}, err
@@ -110,7 +110,8 @@ func (d *devices) printing(
 		// A print starts on the file, so a stop that crosses the file's
 		// arrival settles the transfer as cancelled and the print is not
 		// started.
-		track := func(transfer httpapi.DeviceTransfer) {
+		opened := told.opened
+		told.opened = func(transfer httpapi.DeviceTransfer) {
 			if start {
 				d.transfers.startsPrint(transfer.TransferID)
 			}
@@ -120,7 +121,7 @@ func (d *devices) printing(
 			}
 		}
 
-		transfer, err := d.send(ctx, principal, id, request.Upload(), track, true)
+		transfer, err := d.send(ctx, principal, id, request.Upload(), told, true)
 
 		switch {
 		case errors.Is(err, errHeldSame):
@@ -268,7 +269,7 @@ func (d *devices) startDetached(
 				deviceapi.ErrInvalidQuery)
 		}
 
-		return d.printing(ctx, principal, id, request, nil, true)
+		return d.printing(ctx, principal, id, request, offer{}, true)
 	}
 
 	if _, err := d.reachLive(ctx, principal, id, authz.ActionOperate); err != nil {
@@ -332,9 +333,12 @@ func (d *devices) startDetached(
 				"stack", string(debug.Stack()))
 		}()
 
-		result, err := d.printing(relaying, principal, id, request, func(opened httpapi.DeviceTransfer) {
-			transfer = opened.TransferID
-			started <- opened
+		result, err := d.printing(relaying, principal, id, request, offer{
+			early: true,
+			opened: func(opened httpapi.DeviceTransfer) {
+				transfer = opened.TransferID
+				started <- opened
+			},
 		}, start)
 		if err == nil && transfer == "" {
 			printed <- result

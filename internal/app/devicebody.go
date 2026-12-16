@@ -94,7 +94,7 @@ func (d *devices) SendBody(
 		return content.unread()
 	}
 
-	return d.deliver(relaying, principal, entry, id, landing, content, nil, false, send)
+	return d.deliver(relaying, principal, entry, id, landing, content, offer{}, false, send)
 }
 
 // bodyContent is the body of a request, offered to a printer as a content that
@@ -141,6 +141,9 @@ func newBodyContent(path string, body io.Reader, size int64) *bodyContent {
 
 	return content
 }
+
+// spent reports whether the driver opened the body, which can be read once.
+func (c *bodyContent) spent() bool { return c.opened.Load() }
 
 // Size is the length the request stated.
 func (c *bodyContent) Size() int64 { return c.size }

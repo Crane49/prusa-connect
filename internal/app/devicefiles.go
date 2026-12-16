@@ -747,16 +747,16 @@ func (d *devices) Send(
 	}
 
 	return outliveCaller(ctx, d, id, upload.Path, func(relaying context.Context) (httpapi.DeviceTransfer, error) {
-		return d.send(relaying, principal, id, upload, nil, false)
+		return d.send(relaying, principal, id, upload, offer{}, false)
 	})
 }
 
-// send is Send, telling opened the transfer's id as soon as the record is
-// written and before the first byte leaves.
+// send is Send, telling the caller what told says and when.
 //
-// The hook is how a print started over the module wire answers while the file
-// is still on its way: that caller is given the transfer id here and this call
-// goes on relaying the file. opened is nil for every other caller.
+// The hooks are how a print started over the module wire answers while the
+// file is still on its way: that caller is given the transfer here and this
+// call goes on relaying the file. The zero offer is a caller that waits for the
+// whole send.
 //
 // reuse lets a copy this server already sent to the path stand in for the
 // file, which a print wants and a plain send does not: see clearDestination.
@@ -766,11 +766,11 @@ func (d *devices) Send(
 // deletes it or keeps it for another try.
 func (d *devices) send(
 	ctx context.Context, principal string, id string, upload httpapi.DeviceUpload,
-	opened func(httpapi.DeviceTransfer), reuse bool,
+	told offer, reuse bool,
 ) (httpapi.DeviceTransfer, error) {
 	folder := copyFolder(upload.Source)
 	if folder == "" || d.incoming == nil {
-		return d.relay(ctx, principal, id, upload, opened, reuse)
+		return d.relay(ctx, principal, id, upload, told, reuse)
 	}
 
 	// Deferred as well, so a driver that panics does not leave the copy held
@@ -784,7 +784,7 @@ func (d *devices) send(
 		}
 	}()
 
-	transfer, err := d.relay(ctx, principal, id, upload, opened, reuse)
+	transfer, err := d.relay(ctx, principal, id, upload, told, reuse)
 	released = true
 	release()
 
@@ -796,7 +796,7 @@ func (d *devices) send(
 // relay is send for any source, with nothing held.
 func (d *devices) relay(
 	ctx context.Context, principal string, id string, upload httpapi.DeviceUpload,
-	opened func(httpapi.DeviceTransfer), reuse bool,
+	told offer, reuse bool,
 ) (httpapi.DeviceTransfer, error) {
 	entry, err := d.reachLive(ctx, principal, id, authz.ActionOperate)
 	if err != nil {
@@ -818,7 +818,7 @@ func (d *devices) relay(
 		return httpapi.DeviceTransfer{}, err
 	}
 
-	return d.deliver(ctx, principal, entry, id, upload, content, opened, reuse, entry.session.Send)
+	return d.deliver(ctx, principal, entry, id, upload, content, told, reuse, entry.session.Send)
 }
 
 // CreateFolder makes one folder on a printer's storage.

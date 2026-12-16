@@ -70,6 +70,20 @@ type stickSession struct {
 	detached bool
 	// mute makes every question about a path go unanswered.
 	mute bool
+	// slowList delays every answer to a question about a path, which ends
+	// early with the question's context.
+	slowList time.Duration
+	// slowDo delays every command, as a printer slow to start a print.
+	slowDo time.Duration
+	// hidden names held files the listing answers "nothing there" for, as a
+	// printer that refuses a name its own listing does not show.
+	hidden map[string]bool
+	// refuseFirst makes a send to a held name refuse before it opens the
+	// content, as a driver that declares a sequential upload must.
+	refuseFirst bool
+	// reports makes a send report one Progress with nothing sent before it
+	// waits on hold, as a printer that accepted the transfer.
+	reports bool
 	// refuse, when set, is the machine reason every command is refused with.
 	refuse string
 	// fail, when set, is the machine reason every command is taken and then
@@ -94,6 +108,8 @@ type stickSession struct {
 	kept io.Reader
 	// asked counts the questions about a path.
 	asked int
+	// offered counts the sends the driver was given.
+	offered int
 }
 
 func newStickSession(serial string) *stickSession {
@@ -116,15 +132,29 @@ func newStickSession(serial string) *stickSession {
 	}
 }
 
-func (s *stickSession) List(_ context.Context, path string) (connectorapi.Listing, error) {
+func (s *stickSession) List(ctx context.Context, path string) (connectorapi.Listing, error) {
+	s.mu.Lock()
+	slow := s.slowList
+	s.mu.Unlock()
+	if slow > 0 {
+		select {
+		case <-time.After(slow):
+		case <-ctx.Done():
+			return connectorapi.Listing{}, ctx.Err()
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.asked++
 
 	file, found := s.files[path]
-	if !found || s.mute {
+	if s.mute {
 		return connectorapi.Listing{}, errors.New("FILE_NOT_FOUND")
+	}
+
+	if !found || s.hidden[path] {
+		return connectorapi.Listing{}, errors.Join(connectorapi.ErrListingRefused, connectorapi.ErrNothingAtPath)
 	}
 
 	return connectorapi.Listing{Directory: file}, nil
@@ -146,8 +176,13 @@ func (*stickSession) DeleteFolder(context.Context, string) error { return nil }
 
 func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 	s.mu.Lock()
-	hold := s.hold
+	s.offered++
+	hold, reports := s.hold, s.reports
 	s.mu.Unlock()
+
+	if reports && up.Progress != nil {
+		up.Progress(connectorapi.Progress{Total: up.Content.Size()})
+	}
 
 	s.mu.Lock()
 	deaf := s.deaf
@@ -162,6 +197,17 @@ func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+	}
+
+	s.mu.Lock()
+	_, taken := s.files[up.Path]
+	refuseFirst := s.refuseFirst
+	s.mu.Unlock()
+
+	if refuseFirst && taken {
+		return connectorapi.TransferRefused.New("the printer would not take the file").
+			With(fault.StringParam("machine_reason", machineFileExists)).
+			Wrap(connectorapi.ErrTransferRefused)
 	}
 
 	s.mu.Lock()
@@ -243,7 +289,7 @@ func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 
 	s.read = append(s.read, string(got))
 
-	if _, taken := s.files[up.Path]; taken {
+	if _, held := s.files[up.Path]; held {
 		return connectorapi.TransferRefused.New("the printer would not take the file").
 			With(fault.StringParam("machine_reason", machineFileExists)).
 			Wrap(connectorapi.ErrTransferRefused)
@@ -260,6 +306,10 @@ func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 }
 
 func (s *stickSession) Do(_ context.Context, command connectorapi.Command) (connectorapi.Result, error) {
+	s.mu.Lock()
+	slow := s.slowDo
+	s.mu.Unlock()
+	time.Sleep(slow)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -315,6 +365,14 @@ func (s *stickSession) deletes() []string {
 	defer s.mu.Unlock()
 
 	return append([]string(nil), s.deleted...)
+}
+
+// offers is how many sends the driver was given.
+func (s *stickSession) offers() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.offered
 }
 
 func (s *stickSession) sends() []string {

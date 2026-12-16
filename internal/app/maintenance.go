@@ -695,7 +695,7 @@ func (m *maintenance) activeDevices() []string {
 			active = append(active, id)
 		}
 	}
-	for device := range m.fleet.transfers.byDevice() {
+	for _, device := range m.fleet.transfers.filedDevices() {
 		if !slices.Contains(active, device) {
 			active = append(active, device)
 		}
@@ -710,10 +710,7 @@ func (m *maintenance) activeTransfers() []string {
 		return nil
 	}
 
-	var active []string
-	for device := range m.fleet.transfers.byDevice() {
-		active = append(active, device)
-	}
+	active := m.fleet.transfers.filedDevices()
 	slices.Sort(active)
 
 	return active
