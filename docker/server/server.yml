@@ -4,8 +4,8 @@ services:
   prusa-connect:
     build:
       context: ../..
-      # PCL_SERVER_DOCKERFILE=docker/server/Dockerfile.dev builds from the
-      # faster file for local development; see its head. Unset everywhere else.
+      # The faster file for local builds when PCL_SERVER_DOCKERFILE names it.
+      # See PCL_SERVER_DOCKERFILE in .env.example.
       dockerfile: ${PCL_SERVER_DOCKERFILE:-docker/server/Dockerfile}
       # The version the binary reports. See PCL_BUILD_VERSION in .env.example.
       args:

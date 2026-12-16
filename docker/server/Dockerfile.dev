@@ -6,22 +6,25 @@
 # every published image reads docker/server/Dockerfile.
 #
 # Pick it with PCL_SERVER_DOCKERFILE=docker/server/Dockerfile.dev, which
-# docker/server/server.yml reads, so `make fractal-check`, `make fractal-up` and
-# `docker compose build prusa-connect` build from here. Unset, they build from
-# docker/server/Dockerfile.
+# docker/server/server.yml reads, so `docker compose build prusa-connect` and
+# whatever builds through that service build from here. Unset, they build from
+# docker/server/Dockerfile. `make docker-check` names the official file itself
+# and ignores the variable.
 #
 # What it does differently, none of which a build in CI may rely on:
 #
 #   - every install runs from manifests before the sources come in, so an edit
-#     to sources installs nothing. Under kaniko, which rewrites mtimes, pnpm's
-#     verifyDepsBeforeRun then refuses to run
-#   - each extension's UI builds in a stage of its own, side by side
+#     to sources installs nothing. The step that builds installs once more,
+#     which with the store mounted only checks node_modules. Without it a
+#     manifest touched since the install was cached, by a branch switch say,
+#     lands with the sources newer than the install, and pnpm's
+#     verifyDepsBeforeRun refuses every build until the cache is pruned
+#   - each extension's UI and Go half builds in a stage of its own, side by side
 #   - Go's build and module caches and pnpm's store are BuildKit cache mounts,
 #     kept on this machine between builds
 #
-# It has to be kept in sync by hand. An extension added to Dockerfile and not
-# here is missing from the image this file builds, and the Fractal tests over
-# that image do not say so.
+# It has to be kept in sync by hand. internal/arch/dockerfiles_test.go fails
+# when the two put a different set of releases in /opt/modules.
 
 # Go toolchain version, kept in step with the `go` directive in go.mod.
 # `scripts/check-go-version.sh` enforces it.
@@ -75,7 +78,7 @@ RUN --mount=type=cache,target=/pnpm/store cd packages/svelte && pnpm install --f
 COPY packages/svelte ./packages/svelte
 # The library build writes its catalogues from the error registry.
 COPY docs/errors/error-codes.json ./docs/errors/error-codes.json
-RUN cd packages/svelte && pnpm run build
+RUN --mount=type=cache,target=/pnpm/store cd packages/svelte && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build
 
 # The core's own application, which the Go binary embeds and serves at /
 # (ADR-20260911-4p6 rule 33). It installs from node-base, before the library
@@ -88,10 +91,10 @@ RUN --mount=type=cache,target=/pnpm/store cd packages/fractal/client && pnpm ins
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./frontend/
 RUN --mount=type=cache,target=/pnpm/store cd frontend && pnpm install --frozen-lockfile
 COPY packages/fractal/client ./packages/fractal/client
-RUN cd packages/fractal/client && pnpm run build
+RUN --mount=type=cache,target=/pnpm/store cd packages/fractal/client && pnpm install --frozen-lockfile && pnpm run build
 COPY --from=packages-builder /app/packages/svelte ./packages/svelte
 COPY frontend ./frontend
-RUN cd frontend && pnpm run build && test -f dist/index.html
+RUN --mount=type=cache,target=/pnpm/store cd frontend && pnpm install --frozen-lockfile && pnpm run build && test -f dist/index.html
 
 # The browser halves of the extensions the image carries in /opt/modules, one
 # stage each so BuildKit builds them side by side. Each installs from its
@@ -104,7 +107,7 @@ COPY extensions/fleet-stats/ui/package.json extensions/fleet-stats/ui/pnpm-*.yam
 RUN --mount=type=cache,target=/pnpm/store cd extensions/fleet-stats/ui && pnpm install --frozen-lockfile
 COPY --from=packages-builder /app/packages/svelte ./packages/svelte
 COPY extensions/fleet-stats ./extensions/fleet-stats
-RUN cd extensions/fleet-stats/ui && pnpm run build && test -f dist/ui/index.js
+RUN --mount=type=cache,target=/pnpm/store cd extensions/fleet-stats/ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
 
 FROM node-base AS easyprint-ui
 COPY packages/svelte/package.json ./packages/svelte/
@@ -112,7 +115,7 @@ COPY extensions/easyprint/ui/package.json extensions/easyprint/ui/pnpm-*.yaml ./
 RUN --mount=type=cache,target=/pnpm/store cd extensions/easyprint/ui && pnpm install --frozen-lockfile
 COPY --from=packages-builder /app/packages/svelte ./packages/svelte
 COPY extensions/easyprint ./extensions/easyprint
-RUN cd extensions/easyprint/ui && pnpm run build && test -f dist/ui/index.js
+RUN --mount=type=cache,target=/pnpm/store cd extensions/easyprint/ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
 
 FROM node-base AS parts-ui
 COPY packages/svelte/package.json ./packages/svelte/
@@ -121,7 +124,7 @@ COPY extensions/parts/ui/package.json extensions/parts/ui/pnpm-*.yaml ./extensio
 RUN --mount=type=cache,target=/pnpm/store cd extensions/parts/client && pnpm install --frozen-lockfile && cd ../ui && pnpm install --frozen-lockfile
 COPY --from=packages-builder /app/packages/svelte ./packages/svelte
 COPY extensions/parts ./extensions/parts
-RUN cd extensions/parts/client && pnpm run build && cd ../ui && pnpm run build && test -f dist/ui/index.js
+RUN --mount=type=cache,target=/pnpm/store cd extensions/parts/client && pnpm install --frozen-lockfile && pnpm run build && cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
 
 FROM node-base AS buddy-debug-logs-ui
 COPY packages/svelte/package.json ./packages/svelte/
@@ -130,7 +133,7 @@ COPY extensions/buddy-debug-logs/ui/package.json extensions/buddy-debug-logs/ui/
 RUN --mount=type=cache,target=/pnpm/store cd extensions/buddy-debug-logs/client && pnpm install --frozen-lockfile && cd ../ui && pnpm install --frozen-lockfile
 COPY --from=packages-builder /app/packages/svelte ./packages/svelte
 COPY extensions/buddy-debug-logs ./extensions/buddy-debug-logs
-RUN cd extensions/buddy-debug-logs/client && pnpm run build && cd ../ui && pnpm run build && test -f dist/ui/index.js
+RUN --mount=type=cache,target=/pnpm/store cd extensions/buddy-debug-logs/client && pnpm install --frozen-lockfile && pnpm run build && cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
 
 FROM node-base AS threemf-ui
 COPY packages/svelte/package.json ./packages/svelte/
@@ -139,7 +142,7 @@ COPY extensions/threemf/ui/package.json extensions/threemf/ui/pnpm-*.yaml ./exte
 RUN --mount=type=cache,target=/pnpm/store cd extensions/threemf/client && pnpm install --frozen-lockfile && cd ../ui && pnpm install --frozen-lockfile
 COPY --from=packages-builder /app/packages/svelte ./packages/svelte
 COPY extensions/threemf ./extensions/threemf
-RUN cd extensions/threemf/client && pnpm run build && cd ../ui && pnpm run build && test -f dist/ui/index.js
+RUN --mount=type=cache,target=/pnpm/store cd extensions/threemf/client && pnpm install --frozen-lockfile && pnpm run build && cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
 
 FROM node-base AS server-slicing-ui
 COPY packages/svelte/package.json ./packages/svelte/
@@ -148,7 +151,7 @@ COPY extensions/server-slicing/ui/package.json extensions/server-slicing/ui/pnpm
 RUN --mount=type=cache,target=/pnpm/store cd extensions/server-slicing/client && pnpm install --frozen-lockfile && cd ../ui && pnpm install --frozen-lockfile
 COPY --from=packages-builder /app/packages/svelte ./packages/svelte
 COPY extensions/server-slicing ./extensions/server-slicing
-RUN cd extensions/server-slicing/client && pnpm run build && cd ../ui && pnpm run build && test -f dist/ui/index.js
+RUN --mount=type=cache,target=/pnpm/store cd extensions/server-slicing/client && pnpm install --frozen-lockfile && pnpm run build && cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
 
 FROM node-base AS materials-ui
 COPY packages/svelte/package.json ./packages/svelte/
@@ -157,7 +160,7 @@ COPY extensions/materials/ui/package.json extensions/materials/ui/pnpm-*.yaml ./
 RUN --mount=type=cache,target=/pnpm/store cd extensions/materials/client && pnpm install --frozen-lockfile && cd ../ui && pnpm install --frozen-lockfile
 COPY --from=packages-builder /app/packages/svelte ./packages/svelte
 COPY extensions/materials ./extensions/materials
-RUN cd extensions/materials/client && pnpm run build && cd ../ui && pnpm run build && test -f dist/ui/index.js
+RUN --mount=type=cache,target=/pnpm/store cd extensions/materials/client && pnpm install --frozen-lockfile && pnpm run build && cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
 
 FROM node-base AS buddy3d-camera-ui
 COPY packages/svelte/package.json ./packages/svelte/
@@ -166,7 +169,7 @@ COPY extensions/buddy3d-camera/ui/package.json extensions/buddy3d-camera/ui/pnpm
 RUN --mount=type=cache,target=/pnpm/store cd extensions/buddy3d-camera/client && pnpm install --frozen-lockfile && cd ../ui && pnpm install --frozen-lockfile
 COPY --from=packages-builder /app/packages/svelte ./packages/svelte
 COPY extensions/buddy3d-camera ./extensions/buddy3d-camera
-RUN cd extensions/buddy3d-camera/client && pnpm run build && cd ../ui && pnpm run build && test -f dist/ui/index.js
+RUN --mount=type=cache,target=/pnpm/store cd extensions/buddy3d-camera/client && pnpm install --frozen-lockfile && pnpm run build && cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
 
 FROM node-base AS simple-queue-ui
 COPY packages/svelte/package.json ./packages/svelte/
@@ -175,7 +178,7 @@ COPY extensions/simple-queue/ui/package.json extensions/simple-queue/ui/pnpm-*.y
 RUN --mount=type=cache,target=/pnpm/store cd extensions/simple-queue/client && pnpm install --frozen-lockfile && cd ../ui && pnpm install --frozen-lockfile
 COPY --from=packages-builder /app/packages/svelte ./packages/svelte
 COPY extensions/simple-queue ./extensions/simple-queue
-RUN cd extensions/simple-queue/client && pnpm run build && cd ../ui && pnpm run build && test -f dist/ui/index.js
+RUN --mount=type=cache,target=/pnpm/store cd extensions/simple-queue/client && pnpm install --frozen-lockfile && pnpm run build && cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
 
 
 # Build Go server (matches Makefile: go build -o bin/server ./cmd/prusa-connect)
