@@ -164,6 +164,62 @@ describe('ReplaceQuestion', () => {
     expect(onKeep).toHaveBeenCalledOnce();
   });
 
+  it('says a folder has the name and offers only Keep both and Cancel', async () => {
+    const onKeep = vi.fn();
+    const onKeepBoth = vi.fn();
+    await render(ReplaceQuestion, {
+      props: {
+        name: 'a.bgcode',
+        folder: true,
+        readOnly: true,
+        onReplace: vi.fn(),
+        onKeepBoth,
+        onKeep,
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText(/A folder named a\.bgcode is already on this printer/u),
+      )
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByText(/A file cannot replace a folder/u))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole('button', { name: 'Replace' }))
+      .not.toBeInTheDocument();
+    await page.getByRole('button', { name: 'Keep both' }).click();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+
+    expect(onKeepBoth).toHaveBeenCalledOnce();
+    expect(onKeep).toHaveBeenCalledOnce();
+  });
+
+  it("offers no use of the printer's file for a folder, and keeps the print wording", async () => {
+    await render(ReplaceQuestion, {
+      props: {
+        name: 'a.bgcode',
+        folder: true,
+        print: true,
+        onReplace: vi.fn(),
+        onKeepBoth: vi.fn(),
+        onPrintHeld: vi.fn(),
+        onKeep: vi.fn(),
+      },
+    });
+
+    await expect
+      .element(page.getByRole('button', { name: 'Keep both and print' }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole('button', { name: /Print the printer.s file/u }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole('button', { name: 'Replace and print' }))
+      .not.toBeInTheDocument();
+  });
+
   it('still prints the read-only file the printer holds', async () => {
     const onPrintHeld = vi.fn();
     await render(ReplaceQuestion, {

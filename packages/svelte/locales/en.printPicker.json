@@ -10,6 +10,7 @@
   "printPicker.progress.label": "Progress of the file to {printer}",
   "printPicker.progress.sending": "Sending to the printer",
   "printPicker.progress.writing": "The printer is writing the file.",
+  "printPicker.reason.folderTaken": "A folder on this printer already has the file's name. Delete the folder in the printer's Files, then print again.",
   "printPicker.reason.locked": "This printer is held by another command.",
   "printPicker.reason.noStorage": "This printer has no USB drive in it.",
   "printPicker.reason.noVerb": "This printer does not take a print command.",

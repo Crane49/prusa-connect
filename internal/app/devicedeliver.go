@@ -247,7 +247,7 @@ func (d *devices) deliveryFailure(
 
 		return unansweredInTime(upload.Path)
 	case refusedAsHeld(err):
-		return nameTaken(id, upload.Path, false)
+		return nameTaken(id, upload.Path, false, false)
 	case err != nil:
 		d.copies.forget(id, upload.Path)
 

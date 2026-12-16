@@ -677,7 +677,7 @@ func TestANameTakenByAReadOnlyFileSaysSo(t *testing.T) {
 	upload := httpapi.DeviceUpload{Storage: "bench", Source: "part.gcode", Path: "usb/part.gcode"}
 
 	_, err := rig.plane.Send(t.Context(), rig.owner, rig.id, upload)
-	require.Falsef(t, readOnlyParam(t, err), "a writable file was said to be read-only: %v", err)
+	require.Falsef(t, boolParam(t, err, "read_only"), "a writable file was said to be read-only: %v", err)
 
 	rig.session.mu.Lock()
 	held := rig.session.files["usb/part.gcode"]
@@ -686,12 +686,11 @@ func TestANameTakenByAReadOnlyFileSaysSo(t *testing.T) {
 	rig.session.mu.Unlock()
 
 	_, err = rig.plane.Send(t.Context(), rig.owner, rig.id, upload)
-	require.Truef(t, readOnlyParam(t, err), "a read-only file was not said to be: %v", err)
+	require.Truef(t, boolParam(t, err, "read_only"), "a read-only file was not said to be: %v", err)
 }
 
-// readOnlyParam is the read_only param of a FILE_NAME_TAKEN, false when it
-// carries none.
-func readOnlyParam(t *testing.T, err error) bool {
+// boolParam is a bool param of a FILE_NAME_TAKEN, false when it carries none.
+func boolParam(t *testing.T, err error, key string) bool {
 	t.Helper()
 
 	require.Truef(t, isNameTaken(err), "answered %v, want FILE_NAME_TAKEN", err)
@@ -700,7 +699,7 @@ func readOnlyParam(t *testing.T, err error) bool {
 	require.True(t, ok)
 
 	for _, param := range carried.Params() {
-		if param.Key == "read_only" {
+		if param.Key == key {
 			return param.Value.String() == "true"
 		}
 	}
@@ -788,6 +787,30 @@ func TestAFolderIsNeverReplaced(t *testing.T) {
 	_, err := rig.plane.Send(t.Context(), rig.owner, rig.id,
 		httpapi.DeviceUpload{Storage: "bench", Source: "part.gcode", Path: "usb/dir.gcode", Replace: true})
 	require.Truef(t, isNameTaken(err), "a replace of a folder answered %v, want FILE_NAME_TAKEN", err)
+	require.Truef(t, boolParam(t, err, "folder"), "a folder was not said to be one: %v", err)
+	require.False(t, boolParam(t, err, "read_only"))
+	require.Empty(t, rig.session.deletes())
+
+	_, err = rig.plane.Send(t.Context(), rig.owner, rig.id,
+		httpapi.DeviceUpload{Storage: "bench", Source: "part.gcode", Path: "usb/dir.gcode"})
+	require.Truef(t, boolParam(t, err, "folder"), "a send without replace did not say a folder holds the name: %v", err)
+
+	_, err = rig.plane.Send(t.Context(), rig.owner, rig.id,
+		httpapi.DeviceUpload{Storage: "bench", Source: "part.gcode", Path: "usb/part.gcode"})
+	require.Falsef(t, boolParam(t, err, "folder"), "a file was said to be a folder: %v", err)
+}
+
+// Keep both is the way out of a folder that holds the name: the file lands at
+// the numbered name and the folder stays.
+func TestKeepBothOntoAFolderLandsAtTheNumberedName(t *testing.T) {
+	t.Parallel()
+
+	rig := newStickRig(t)
+
+	sent, err := rig.plane.Send(t.Context(), rig.owner, rig.id,
+		httpapi.DeviceUpload{Storage: "bench", Source: "part.gcode", Path: "usb/dir.gcode", KeepBoth: true})
+	require.NoError(t, err)
+	require.Equal(t, "usb/dir[1].gcode", sent.Path)
 	require.Empty(t, rig.session.deletes())
 }
 

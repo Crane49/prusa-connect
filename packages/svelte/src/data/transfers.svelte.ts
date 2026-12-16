@@ -106,6 +106,11 @@ export interface TakenName {
    */
   readonly readOnly?: boolean | undefined;
   /**
+   * True when a folder has that name. A file cannot replace a folder, so the
+   * question offers no replace, and no use of the printer's file either.
+   */
+  readonly folder?: boolean | undefined;
+  /**
    * The file itself, for a file sent straight from this browser. The server
    * holds no copy, so an answer sends it from here again.
    */
@@ -707,7 +712,7 @@ export class Transfers {
         const held = await this.#heldAt(path, signal);
         if (!current() || signal.aborted) return { kind: 'cancelled' };
         if (held !== undefined) {
-          this.#ask(waiting, held.read_only || held.folder);
+          this.#ask(waiting, held.read_only, held.folder);
 
           return { kind: 'taken' };
         }
@@ -749,7 +754,11 @@ export class Transfers {
         return { kind: 'cancelled' };
       }
       if (!answered && fault.code === FILE_NAME_TAKEN) {
-        this.#ask(waiting, fault.params.read_only === true);
+        this.#ask(
+          waiting,
+          fault.params.read_only === true,
+          fault.params.folder === true,
+        );
 
         return { kind: 'taken' };
       }
@@ -765,7 +774,7 @@ export class Transfers {
         );
         if (!current() || stoppedNow(stream)) return { kind: 'cancelled' };
         if (held !== undefined) {
-          this.#ask(waiting, held.read_only || held.folder);
+          this.#ask(waiting, held.read_only, held.folder);
 
           return { kind: 'taken' };
         }
@@ -863,8 +872,11 @@ export class Transfers {
   #failed(thrown: unknown, answered: boolean, waiting: TakenName): void {
     const fault = faultOf(thrown);
     if (fault.code === FILE_NAME_TAKEN && !answered) {
-      const readOnly = fault.params.read_only === true;
-      this.#taken = [...this.#taken, { ...waiting, readOnly }];
+      this.#ask(
+        waiting,
+        fault.params.read_only === true,
+        fault.params.folder === true,
+      );
     } else {
       this.#error = fault;
     }
@@ -1000,9 +1012,10 @@ export class Transfers {
 
   // Puts a file sent straight from this browser on the question about a name
   // the printer holds. A folder of that name, and a read-only file, cannot
-  // be replaced.
-  #ask(waiting: TakenName, readOnly: boolean): void {
-    this.#taken = [...this.#taken, { ...waiting, readOnly }];
+  // be replaced, and the two are told apart because the person does something
+  // else about each.
+  #ask(waiting: TakenName, readOnly: boolean, folder: boolean): void {
+    this.#taken = [...this.#taken, { ...waiting, readOnly, folder }];
   }
 
   #trackUpload(upload: BrowserUpload): void {

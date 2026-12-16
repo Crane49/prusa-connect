@@ -15,6 +15,12 @@ interface PrinterReplaceQuestionProps extends ReplaceQuestionBase {
    * so the question says why and offers no replace.
    */
   readOnly?: boolean | undefined;
+  /**
+   * True when a folder has the name. A file cannot replace a folder, so the
+   * question says so and offers neither a replace nor a use of the printer's
+   * file. It wins over readOnly.
+   */
+  folder?: boolean | undefined;
   /** Sends the file under a free name and leaves the printer's file alone. */
   onKeepBoth: () => void;
   /** Prints the file the printer already holds and sends nothing, for a print. */
@@ -39,6 +45,7 @@ interface PrinterReplaceQuestionProps extends ReplaceQuestionBase {
 interface StorageReplaceQuestionProps extends ReplaceQuestionBase {
   inStorage: true;
   readOnly?: undefined;
+  folder?: undefined;
   onKeepBoth?: undefined;
   onPrintHeld?: undefined;
   flash?: undefined;

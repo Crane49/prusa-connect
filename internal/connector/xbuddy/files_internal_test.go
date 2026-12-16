@@ -630,3 +630,60 @@ func TestTheFileChangedThatAnswersACreatedFolderCarriesItsShortName(t *testing.T
 		t.Fatal("the FILE_CHANGED that answered CREATE_FOLDER reported no change")
 	}
 }
+
+// A start the printer refuses after it made the transfer's folder can only have
+// failed on a write to the drive, and the firmware's words for it do not say so.
+// Every other sentence keeps the firmware's words, including the ones for a full
+// drive and an unsupported file.
+func TestARefusedStartNamesTheDrive(t *testing.T) {
+	t.Parallel()
+
+	for _, reason := range []string{
+		"Failed to store path to index",
+		"Failed to create backup file",
+		"Failed to fill the backup file",
+		"Failed to create file",
+		"Failed to prepare file for writing",
+	} {
+		got := explainedStart(reason)
+		if !strings.Contains(got, "USB drive") || !strings.Contains(got, reason) {
+			t.Errorf("the refusal %q reads %q, want the drive named and the firmware's words kept", reason, got)
+		}
+	}
+
+	for _, reason := range []string{
+		"Failed to create directory", "USB drive full", "Unsupported file type",
+		"Not allowed outside /usb", "",
+	} {
+		if got := explainedStart(reason); got != reason {
+			t.Errorf("the refusal %q reads %q, want it unchanged", reason, got)
+		}
+	}
+}
+
+// The machine reason is what a caller branches on and stays as the firmware sent
+// it; only the shown reason is explained.
+func TestARefusedStartKeepsItsMachineReason(t *testing.T) {
+	t.Parallel()
+
+	raw := json.RawMessage(`{"event":"REJECTED","reason":"Failed to store path to index",` +
+		`"machine_reason":"STORAGE_FAILURE"}`)
+	answer := resultOf(printerEvent{
+		Event:         eventRejected,
+		Reason:        "Failed to store path to index",
+		MachineReason: "STORAGE_FAILURE",
+	}, raw, nil, VerbStartInlineDownload)
+
+	err := refusedStart("usb/part.gcode", answer.result)
+	if !errors.Is(err, connectorapi.ErrTransferRefused) {
+		t.Fatalf("the refused start is %v, want the printer's refusal", err)
+	}
+
+	if got := paramOf(err, "machine_reason"); got != "STORAGE_FAILURE" {
+		t.Errorf("machine_reason = %q, want STORAGE_FAILURE", got)
+	}
+
+	if got, want := paramOf(err, "reason"), explainedStart("Failed to store path to index"); got != want {
+		t.Errorf("reason = %q, want %q", got, want)
+	}
+}

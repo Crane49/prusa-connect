@@ -82,3 +82,29 @@
     onKeep: () => undefined,
   }}
 />
+
+<!-- A folder has the file's name, as a failed send leaves one. Replace cannot remove it, so Keep both and Cancel are what is left. -->
+<Story
+  name="A Folder Holds The Name"
+  args={{
+    name: 'Bracket_Left_Reinforced_v4_FINAL.gcode',
+    folder: true,
+    onReplace: () => undefined,
+    onKeepBoth: () => undefined,
+    onKeep: () => undefined,
+  }}
+/>
+
+<!-- The same for a file dropped with Print now: there is no printer's file to print. -->
+<Story
+  name="A Folder Holds The Name, For A Print"
+  args={{
+    name: 'Bracket_Left_Reinforced_v4_FINAL.gcode',
+    print: true,
+    folder: true,
+    onReplace: () => undefined,
+    onKeepBoth: () => undefined,
+    onPrintHeld: () => undefined,
+    onKeep: () => undefined,
+  }}
+/>

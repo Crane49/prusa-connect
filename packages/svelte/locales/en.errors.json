@@ -186,7 +186,7 @@
   "error.core.printer/FILE_CHANGE_REFUSED": "The printer refused that change to its storage",
   "error.core.printer/FILE_CHANGE_REFUSED.action": "Read the machine reason this error carries. A create refused because the name is taken is answered by choosing another; a delete refused because the path names nothing is answered by listing the directory first.",
   "error.core.printer/FILE_NAME_TAKEN": "A file of that name is already on the printer",
-  "error.core.printer/FILE_NAME_TAKEN.action": "Ask the person whether to replace the file on the printer. If they agree, send the same request again with replace set to true, which deletes the printer's file first. Otherwise send the file under another name.",
+  "error.core.printer/FILE_NAME_TAKEN.action": "Ask the person whether to replace the file on the printer. If they agree, send the same request again with replace set to true, which deletes the printer's file first. Otherwise send the file under another name. When folder is true, a folder has that name and replace does not remove it: send the file under another name, or delete the folder first.",
   "error.core.printer/FLASH_NOT_SENT": "The printer did not say the firmware file's short name, so the server did not send the flash",
   "error.core.printer/FLASH_NOT_SENT.action": "Nothing was flashed. Send the flash again once the printer answers. The message says what the printer did instead of answering.",
   "error.core.printer/GCODE_NOT_ALLOWED": "This server never sends that gcode word",

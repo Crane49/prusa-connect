@@ -1423,6 +1423,36 @@ describe('the landing toasts on the printer page', () => {
     ).toHaveLength(0);
   });
 
+  // A folder of that name is not a file to replace or to print, so the question
+  // says a folder has the name and offers only Keep both and Cancel.
+  it('says a folder has the name and offers no replace of it', async () => {
+    const routes: Routes = {
+      'GET /api/v1/devices': json(200, { items: [printer('a')], total: 1 }),
+      'POST /api/v1/devices/a/files': problem(
+        409,
+        'core.printer/FILE_NAME_TAKEN',
+        { read_only: false, folder: true },
+      ),
+    };
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const ctx = appContext(routes, { params: { id: 'a', tab: 'status' } });
+    await render(PrinterDetail, { props: { ctx } });
+
+    void ctx.transfers('a').send('local', 'one.gcode', 'usb/one.gcode');
+
+    await expect
+      .element(
+        page.getByText('A folder named one.gcode is already on this printer.'),
+      )
+      .toBeVisible();
+    expect(
+      page.getByRole('button', { name: 'Replace' }).elements(),
+    ).toHaveLength(0);
+    await expect
+      .element(page.getByRole('button', { name: 'Keep both' }))
+      .toBeVisible();
+  });
+
   // ADR-20261106-xm4 rule 3: the Cameras tab is on the page when the printer
   // has a camera or the person may add one, and never only to say it is empty.
   it.each([

@@ -61,6 +61,8 @@
   "printerDetailFiles.replace.confirm": "Replace",
   "printerDetailFiles.replace.cancelFlash": "Cancel flash",
   "printerDetailFiles.replace.flashHeld": "Flash the printer's file",
+  "printerDetailFiles.replace.folder": "A file cannot replace a folder. If a send that failed left this folder, delete it in the printer's Files, or from the drive on a computer, and send the file again. Keep both sends the file under another name.",
+  "printerDetailFiles.replace.folderTitle": "A folder named {name} is already on this printer.",
   "printerDetailFiles.replace.keepBothFlash": "Keep both and flash",
   "printerDetailFiles.replace.replaceFlash": "Replace and flash",
   "printerDetailFiles.replace.keepBoth": "Keep both",

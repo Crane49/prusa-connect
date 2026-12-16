@@ -19,6 +19,7 @@
     "field",
     "file",
     "firmware",
+    "folder",
     "found",
     "gcode",
     "header",
@@ -1098,13 +1099,14 @@
       "code": "core.printer/FILE_NAME_TAKEN",
       "status": 409,
       "summary": "A file of that name is already on the printer",
-      "action": "Ask the person whether to replace the file on the printer. If they agree, send the same request again with replace set to true, which deletes the printer's file first. Otherwise send the file under another name.",
+      "action": "Ask the person whether to replace the file on the printer. If they agree, send the same request again with replace set to true, which deletes the printer's file first. Otherwise send the file under another name. When folder is true, a folder has that name and replace does not remove it: send the file under another name, or delete the folder first.",
       "retryable": false,
       "redacted": false,
       "params": [
         "device_id",
         "path",
-        "read_only"
+        "read_only",
+        "folder"
       ]
     },
     {

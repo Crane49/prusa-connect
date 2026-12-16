@@ -366,22 +366,27 @@ func (s *Session) startTransfer(ctx context.Context, pending *transfer, size int
 	}
 
 	if !result.OK {
-		// Both words, because this firmware does not always send the machine one
-		// (ADR-20260826-ezr rule 5, and see Session.manage, where a delete aimed at the
-		// wrong kind of entry comes back with a human sentence and nothing else).
-		// The machine reason stays the field to branch on and the human one is
-		// there to show.
-		return connectorapi.TransferRefused.
-			New("the printer would not take the file").
-			With(
-				fault.StringParam("path", pending.path),
-				fault.StringParam("machine_reason", result.MachineReason),
-				fault.StringParam("reason", humanReason(result.Raw)),
-			).
-			Wrap(connectorapi.ErrTransferRefused)
+		return refusedStart(pending.path, result)
 	}
 
 	return nil
+}
+
+// refusedStart is the fault for a start the printer refused.
+//
+// Both words, because this firmware does not always send the machine one
+// (ADR-20260826-ezr rule 5, and see Session.manage, where a delete aimed at the
+// wrong kind of entry comes back with a human sentence and nothing else). The
+// machine reason stays the field to branch on and the human one is there to show.
+func refusedStart(path string, result connectorapi.Result) error {
+	return connectorapi.TransferRefused.
+		New("the printer would not take the file").
+		With(
+			fault.StringParam("path", path),
+			fault.StringParam("machine_reason", result.MachineReason),
+			fault.StringParam("reason", explainedStart(humanReason(result.Raw))),
+		).
+		Wrap(connectorapi.ErrTransferRefused)
 }
 
 // paramOf reads one string param off a fault, empty where the error carries

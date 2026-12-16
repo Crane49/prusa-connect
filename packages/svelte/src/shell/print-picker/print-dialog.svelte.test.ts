@@ -433,6 +433,58 @@ describe('PrintDialog', () => {
     ]);
   });
 
+  // A folder holding the name is a failure of that printer, as nothing can
+  // replace it; a file on another printer is still asked about.
+  it('lists a printer whose folder holds the name as a failure, and asks only about the printers holding a file', async () => {
+    const sent: PrintRequest[] = [];
+    await render(PrintDialog, {
+      props: props({
+        devices: [
+          printerOf('idle-one', 'MK4S #1042', 'IDLE'),
+          printerOf('idle-two', 'MK4S #1043', 'IDLE'),
+        ],
+        onPrint: (request: PrintRequest) => {
+          sent.push(request);
+          if (request.replace === true) return Promise.resolve(started);
+
+          return Promise.reject(
+            new StubApiError(
+              'core.printer/FILE_NAME_TAKEN',
+              409,
+              request.deviceId === 'idle-one' ? { folder: true } : {},
+            ),
+          );
+        },
+      }),
+    });
+
+    await body()
+      .getByRole('checkbox', { name: /MK4S #1042/ })
+      .click();
+    await body()
+      .getByRole('checkbox', { name: /MK4S #1043/ })
+      .click();
+    await printButton().click();
+
+    const question = body().getByRole('alertdialog');
+    await expect.element(question).toBeVisible();
+    await expect
+      .element(
+        body().getByText(
+          /A folder on this printer already has the file's name/u,
+        ),
+      )
+      .toBeVisible();
+
+    await question.getByRole('button', { name: 'Replace' }).click();
+
+    await vi.waitFor(() => {
+      expect(
+        sent.filter((one) => one.replace === true).map((one) => one.deviceId),
+      ).toEqual(['idle-two']);
+    });
+  });
+
   it('keeps the printer and its file when the person cancels the question', async () => {
     const sent: PrintRequest[] = [];
     await render(PrintDialog, {

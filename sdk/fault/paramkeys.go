@@ -40,6 +40,7 @@ var paramKeys = []string{
 	"field",
 	"file",
 	"firmware",
+	"folder",
 	"found",
 	"gcode",
 	"header",

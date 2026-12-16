@@ -17,6 +17,10 @@
   arriving. The question says so and offers no Replace. Keep both still
   goes, as it deletes nothing.
 
+  A folder that has the name cannot be replaced either, and a folder is none
+  of the printer's file to print, flash or use. The question says a folder has
+  the name and offers only Keep both and Cancel.
+
   A kept file whose name this server's storage already holds asks about the
   storage's file instead, with only Replace and Cancel: the storage picks no
   free name, so there is no Keep both.
@@ -37,6 +41,7 @@
     name,
     print,
     readOnly = false,
+    folder = false,
     inStorage,
     onReplace,
     onKeepBoth,
@@ -49,6 +54,11 @@
 
   const printing = $derived(print === true && onPrintHeld !== undefined);
   const flashing = $derived(!printing && flash && onFlashHeld !== undefined);
+  const titleKey = (): string => {
+    if (folder) return 'printerDetailFiles.replace.folderTitle';
+    if (readOnly) return 'printerDetailFiles.replace.readOnlyTitle';
+    return 'printerDetailFiles.replace.title';
+  };
   // The answers' words: plain, or saying the print or the flash that follows.
   const say = (plain: string, toPrint: string, toFlash: string): string => {
     if (printing) return t(toPrint);
@@ -78,14 +88,13 @@
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>
-          {t(
-            readOnly
-              ? 'printerDetailFiles.replace.readOnlyTitle'
-              : 'printerDetailFiles.replace.title',
-            { name: name ?? '' },
-          )}
+          {t(titleKey(), { name: name ?? '' })}
         </AlertDialogTitle>
-        {#if readOnly}
+        {#if folder}
+          <AlertDialogDescription>
+            {t('printerDetailFiles.replace.folder')}
+          </AlertDialogDescription>
+        {:else if readOnly}
           <AlertDialogDescription>
             {t('printerDetailFiles.replace.readOnly')}
           </AlertDialogDescription>
@@ -106,7 +115,7 @@
             'printerDetailFiles.replace.cancelFlash',
           )}
         </AlertDialogCancel>
-        {#if !readOnly}
+        {#if !readOnly && !folder}
           <AlertDialogAction variant="secondary" size="lg" onclick={onReplace}>
             {say(
               'printerDetailFiles.replace.confirm',
@@ -122,7 +131,9 @@
             'printerDetailFiles.replace.keepBothFlash',
           )}
         </AlertDialogAction>
-        {#if printing}
+        {#if folder}
+          <!-- A folder is not a file the printer could print, flash or use. -->
+        {:else if printing}
           <AlertDialogAction
             variant="secondary"
             size="lg"

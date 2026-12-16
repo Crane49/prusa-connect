@@ -4,6 +4,7 @@
   import { onDestroy, untrack } from 'svelte';
 
   import { runningTransferOf } from '../../data/running-transfers.svelte';
+  import { faultOf } from '../../data/fault';
   import { FILE_NAME_TAKEN, printOnEach } from '../../data/services/print';
   import { PRINTER_STATE_LABEL_KEY } from '../../domain';
   import {
@@ -107,6 +108,16 @@
       },
     };
   };
+  // A folder has the file's name there, which replacing does not remove.
+  const folderTaken = (id: string) => ({
+    id,
+    name: targets.find((row) => row.id === id)?.name ?? id,
+    fault: {
+      code: undefined,
+      title: t('printPicker.reason.folderTaken'),
+      detail: undefined,
+    },
+  });
   const blockedReplacements = $derived(
     conflict?.ids.filter((id) => !readyIds.has(id)).map(unavailable) ?? [],
   );
@@ -345,13 +356,20 @@
     const refused = attempts.flatMap((one) =>
       one.failure === undefined
         ? []
-        : [{ id: one.deviceId, fault: describeFault(one.failure) }],
+        : [
+            {
+              id: one.deviceId,
+              fault: describeFault(one.failure),
+              folder: faultOf(one.failure).params.folder === true,
+            },
+          ],
     );
     // A name the printer holds is a question for the person, not a failure.
     const conflicts = refused
       .filter(
         (one) =>
           one.fault.code === FILE_NAME_TAKEN &&
+          !one.folder &&
           !replace &&
           readyIds.has(one.id),
       )
@@ -362,16 +380,21 @@
       ...blocked,
       ...refused
         .filter((one) => !conflicts.includes(one.id))
-        .map((one) =>
-          one.fault.code === FILE_NAME_TAKEN &&
-          !replace &&
-          !readyIds.has(one.id)
+        .map((one) => {
+          if (one.fault.code === FILE_NAME_TAKEN && one.folder) {
+            return folderTaken(one.id);
+          }
+
+          return one.fault.code === FILE_NAME_TAKEN &&
+            !replace &&
+            !readyIds.has(one.id)
             ? unavailable(one.id)
             : {
-                ...one,
+                id: one.id,
+                fault: one.fault,
                 name: targets.find((row) => row.id === one.id)?.name ?? one.id,
-              },
-        ),
+              };
+        }),
     ];
   };
 </script>

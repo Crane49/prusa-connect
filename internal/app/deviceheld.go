@@ -43,7 +43,8 @@ const machineFileExists = "FILE_EXISTS"
 // says keep_both lands at the first free name instead, as freeName finds it.
 // Anything else is refused with FILE_NAME_TAKEN unless the upload says
 // replace, and then the path to delete is the printer's file. A folder is
-// never deleted to make room.
+// never deleted to make room, with or without replace, and the refusal says a
+// folder holds the name.
 //
 // renamable says the transfer can still move to another name after the printer
 // refuses its own, which is what a question may be given up on. A caller that
@@ -77,14 +78,14 @@ func (d *devices) destination(
 	if upload.KeepBoth {
 		name, taken, free := d.freeName(ctx, entry, upload.Path, 1, renamable)
 		if !free {
-			return "", "", 0, nameTaken(id, upload.Path, false)
+			return "", "", 0, nameTaken(id, upload.Path, false, false)
 		}
 
 		return "", name, taken, nil
 	}
 
 	if !upload.Replace || held.Folder {
-		return "", "", 0, nameTaken(id, upload.Path, held.ReadOnly)
+		return "", "", 0, nameTaken(id, upload.Path, held.ReadOnly, held.Folder)
 	}
 
 	return held.Path, upload.Path, 0, nil
@@ -166,13 +167,21 @@ func numberedName(at string, n int) string {
 }
 
 // nameTaken refuses a send onto a name the printer holds. readOnly is the
-// printer listing its file read-only, which it refuses to delete.
-func nameTaken(id, at string, readOnly bool) error {
+// printer listing its file read-only, which it refuses to delete. folder is a
+// folder holding the name, which is never deleted either. Callers that did not
+// see what holds the name pass false for both.
+func nameTaken(id, at string, readOnly, folder bool) error {
+	message := "a file of that name is already on the printer"
+	if folder {
+		message = "a folder of that name is already on the printer"
+	}
+
 	return fault.PrinterFileNameTaken.
-		New("a file of that name is already on the printer").
+		New(message).
 		With(
 			fault.StringParam("device_id", id), fault.StringParam("path", at),
 			fault.BoolParam("read_only", readOnly),
+			fault.BoolParam("folder", folder),
 		)
 }
 

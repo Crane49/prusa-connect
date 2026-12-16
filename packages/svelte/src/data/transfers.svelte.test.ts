@@ -864,6 +864,7 @@ describe('Transfers', () => {
       path: 'usb/a.bgcode',
       print: true,
       readOnly: false,
+      folder: false,
     });
 
     await store.replaceTaken();
@@ -1186,19 +1187,22 @@ describe('Transfers.upload', () => {
       flash: undefined,
       body: file,
       readOnly: false,
+      folder: false,
     });
   });
 
-  it('cannot replace a file the printer keeps read-only, nor a folder', async () => {
+  it('cannot replace a file the printer keeps read-only, nor a folder, and tells them apart', async () => {
     const f = straight([entry('cube.bgcode', { read_only: true })]);
     const store = createTransfers(f.client, 'printer-1');
     await store.upload(file, 'usb/cube.bgcode');
     expect(store.taken?.readOnly).toBe(true);
+    expect(store.taken?.folder).toBe(false);
 
     f.hold([entry('cube.bgcode', { folder: true })]);
     store.keepTaken();
     await store.upload(file, 'usb/cube.bgcode');
-    expect(store.taken?.readOnly).toBe(true);
+    expect(store.taken?.folder).toBe(true);
+    expect(store.taken?.readOnly).toBe(false);
   });
 
   it('sends the file again on a replace, with no second read of the folder', async () => {
@@ -1251,6 +1255,40 @@ describe('Transfers.upload', () => {
     expect(await ended).toEqual({ kind: 'taken' });
     expect(store.taken?.readOnly).toBe(true);
     expect(store.error).toBeUndefined();
+  });
+
+  it('asks about a folder the server says holds the name, not about a file', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    f.sent[0]?.refuse(
+      new StubApiError('core.printer/FILE_NAME_TAKEN', 409, {
+        read_only: false,
+        folder: true,
+      }),
+    );
+
+    expect(await ended).toEqual({ kind: 'taken' });
+    expect(store.taken?.folder).toBe(true);
+    expect(store.taken?.readOnly).toBe(false);
+    expect(store.error).toBeUndefined();
+  });
+
+  it('asks the file question when an older server answers without folder', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    f.sent[0]?.refuse(
+      new StubApiError('core.printer/FILE_NAME_TAKEN', 409, {}),
+    );
+
+    await ended;
+    expect(store.taken?.folder).toBe(false);
+    expect(store.taken?.readOnly).toBe(false);
   });
 
   // The server refuses a taken name before it reads the body, and a browser
