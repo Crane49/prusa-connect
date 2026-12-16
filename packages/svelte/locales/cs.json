@@ -3398,7 +3398,7 @@
   "error.core.printer/LISTING_REFUSED": "Tiskárna odmítla ohlásit, co je na této cestě",
   "error.core.printer/LISTING_REFUSED.action": "Přečti strojový důvod, který chyba nese, tedy vlastní slova tiskárny o tom proč. Pokud cesta nic neoznačuje, vypiš adresář nad ní. Pokud tiskárna ve svém stavu nepřijímá žádný příkaz, vyřeš ten stav přímo na tiskárně a zeptej se znovu.",
   "error.core.printer/LISTING_UNFINISHED": "Tiskárna nedočetla složku",
-  "error.core.printer/LISTING_UNFINISHED.action": "Až bude tiskárna připojená, požádej o složku znovu. MK4S vypisuje kořen USB s asi 300 soubory 12 až 15 s a čtení, které běží i po dvou minutách, se zastaví.",
+  "error.core.printer/LISTING_UNFINISHED.action": "Až bude tiskárna připojená, požádej o složku znovu. MK4S vypisuje kořen USB s asi 300 soubory 12 až 15 s a čtení, které běží i po deseti minutách, se zastaví.",
   "error.core.printer/NOT_FOUND": "Není zaregistrována žádná tiskárna s tímto ID",
   "error.core.printer/NOT_FOUND.action": "Přečti ID ze seznamu tiskáren. ID odebrané tiskárny se znovu nepřidělí, takže uložené ID může zastarat.",
   "error.core.printer/PATH_NOT_ALLOWED": "Cesta vede mimo úložiště, které uvádí",

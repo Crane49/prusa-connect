@@ -74,6 +74,15 @@ const maxFrameBytes = 1 << 20
 // is not going to be answered. The same length bounds how long the queue is
 // held while an accepted G-code command runs: see Session.awaitRunning. A verb
 // marked answersLate or settlesOnFinish waits longer: see latestart.go.
+//
+// The deadline does not end a command answered by a data event while a message
+// from the printer is still arriving. A folder listing is one answer that the
+// firmware sends in pieces for as long as the read of the folder takes, and
+// ending the command at the deadline would drop that answer and make the next
+// try start the read over. A G-code command and a verb marked answersLate end at
+// the deadline. See Session.awaitOpenMessage. Telemetry and pings do not extend
+// a command: only the message in progress at the deadline does, and only until
+// it ends.
 const defaultCommandDeadline = readDeadline
 
 // Session is one printer, which is not the same thing as one websocket.
@@ -796,14 +805,19 @@ func (s *Session) awaitAnswer(pending *call, current *link) {
 		ending = pending.heard
 	}
 
+	// A message still arriving at the deadline keeps only a command that ends
+	// with its result: see awaitOpenMessage.
+	//
 	// The frame is on the wire, so the printer may have carried the command
 	// out and gone quiet: a session that ends, a connection that does and a
 	// printer that says nothing all read alike. A command that reboots the
 	// printer succeeds by dropping the connection.
+	started := time.Now()
+
 	select {
 	case <-ending:
 	case <-overdue.C:
-		pending.settle(outcome{err: s.unansweredInTime(pending.verb)})
+		s.awaitOpenMessage(pending, current, ending, started)
 	case <-current.gone:
 		pending.settle(s.connectionEnded(pending))
 	case <-s.done:

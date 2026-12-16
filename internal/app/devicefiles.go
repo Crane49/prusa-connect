@@ -176,20 +176,30 @@ const listingGrace = time.Second
 const landedAskBudget = 2 * time.Second
 
 // listingFault is the fault a failed read of folder is answered with. A read
-// that ended in no fault of its own, a dropped connection or the read's bound,
-// is LISTING_UNFINISHED.
+// that ran out of time is LISTING_UNFINISHED, which a caller may ask again for:
+// one that ended in no fault of its own, and one that carries a deadline, be it
+// the driver's command deadline or the read's own bound. Any other fault keeps
+// its code: a refused listing, a connection that went and an answer that could
+// not be read are not a read that ran out of time.
 func listingFault(folder string, err error) *httpapi.ListingFault {
 	carried, ok := errors.AsType[*fault.Fault](err)
-	if !ok {
+	if !ok || ranOutOfTime(err) {
 		carried = httpfault.ListingUnfinished(folder).Wrap(err)
 	}
 
 	return &httpapi.ListingFault{Payload: carried.Payload(), TraceID: carried.TraceID()}
 }
 
+// ranOutOfTime is whether err carries a deadline, be it the driver's command
+// deadline or the read's own bound. A page and a module both answer such a read
+// as LISTING_UNFINISHED.
+func ranOutOfTime(err error) bool { return errors.Is(err, context.DeadlineExceeded) }
+
 // FilesNow returns one directory as the printer answers it now, waiting for
 // the printer. It is Files for the module wire, which carries no reading state
-// a module could wait on.
+// a module could wait on. A read that ran out of time fails as
+// LISTING_UNFINISHED, the code Files answers it with, which the module wire
+// carries as deviceapi.ErrListingUnfinished.
 func (d *devices) FilesNow(
 	ctx context.Context, principal string, id string, path string,
 ) (httpapi.DeviceListing, error) {
@@ -206,6 +216,10 @@ func (d *devices) FilesNow(
 
 	select {
 	case <-read.done:
+		if ranOutOfTime(read.err) {
+			return httpapi.DeviceListing{}, httpfault.ListingUnfinished(path).Wrap(read.err)
+		}
+
 		return read.listing, read.err
 	case <-ctx.Done():
 		return httpapi.DeviceListing{}, fmt.Errorf("wait for the printer's listing: %w", ctx.Err())
@@ -213,9 +227,12 @@ func (d *devices) FilesNow(
 }
 
 // listingReadBound bounds a listing read that every caller has stopped waiting
-// for. The connector bounds its own command, and this is the bound for one
-// that does not. It is longer than the 60s xBuddy command deadline.
-const listingReadBound = 2 * time.Minute
+// for. It is the bound for a driver that does not bound its own command, and
+// for an xBuddy read whose answer keeps arriving, which the driver does not end
+// at its command deadline. A Buddy printer lists 550 files with long names in
+// about two minutes, and the read also waits in the queue for the printer's one
+// command slot, so the bound leaves room for several times that.
+const listingReadBound = 10 * time.Minute
 
 // startListing asks the printer for one directory and files the answer, on a
 // goroutine that outlives the request.

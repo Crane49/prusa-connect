@@ -166,10 +166,18 @@ var telemetryPaths = map[string]string{
 // Serving in one goroutine is what keeps the printer's own ordering: an event
 // is matched to the command in flight before the next frame is read.
 func (s *Session) read(ctx context.Context, current *link) {
+	// Declared first so it runs last: a command waiting for the open message
+	// must hear that the connection went before it hears the message end.
+	defer current.clearOpen()
 	defer s.detach(current)
 	defer s.summariseRefusals(ctx, current)
 
 	for {
+		// The previous message, if any, has been dispatched, so a command that
+		// waited for it to end is settled by now. Clearing earlier would let the
+		// command end as unanswered before its answer is dispatched.
+		current.clearOpen()
+
 		kind, data, err := s.readMessage(current)
 		if err != nil {
 			// INFO, beside the admission that follows it. It is the only record

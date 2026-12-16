@@ -742,6 +742,14 @@ func standHostileLogging(t *testing.T, log *slog.Logger) *hostile {
 func standHostileWith(t *testing.T, log *slog.Logger, deadline time.Duration) *hostile {
 	t.Helper()
 
+	return standHostileTimed(t, log, deadline, 0)
+}
+
+// standHostileTimed is standHostileWith with a start deadline of its own, the
+// one a verb marked answersLate waits for. Zero takes the default.
+func standHostileTimed(t *testing.T, log *slog.Logger, deadline, startDeadline time.Duration) *hostile {
+	t.Helper()
+
 	// SEND_INFO is withheld so the wire belongs entirely to the test. The
 	// session asks for it on every attach, and a request nobody answers would
 	// hold the one command slot this suite is measuring.
@@ -756,6 +764,7 @@ func standHostileWith(t *testing.T, log *slog.Logger, deadline time.Duration) *h
 		queueDepth:      4,
 		log:             log,
 		commandDeadline: deadline,
+		startDeadline:   startDeadline,
 		live: Liveness{
 			ReadDeadline: hostileSilence,
 			PingInterval: hostileSilence,
@@ -903,6 +912,25 @@ func (h *hostile) start(t *testing.T) chan outcome {
 		defer cancel()
 
 		result, err := h.session.Do(ctx, connectorapi.Command{Verb: VerbBeep})
+		answered <- outcome{result: result, err: err}
+	}()
+
+	return answered
+}
+
+// startPrint is start for a verb marked answersLate.
+func (h *hostile) startPrint(t *testing.T) chan outcome {
+	t.Helper()
+
+	answered := make(chan outcome, 1)
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), hostileBudget)
+		defer cancel()
+
+		result, err := h.session.Do(ctx, connectorapi.Command{
+			Verb: VerbStartPrint, Args: map[string]string{"path": "tangle.bgcode"},
+		})
 		answered <- outcome{result: result, err: err}
 	}()
 

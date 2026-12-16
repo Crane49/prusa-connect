@@ -15,6 +15,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/kernel/machinetext"
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
+	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
@@ -882,8 +883,9 @@ func moduleRefusal(err error) error {
 			connectorapi.CommandQueueFull.New(""),
 			connectorapi.TransferBusy.New(""),
 		},
-		deviceapi.ErrInvalidQuery: {connectorapi.PathNotAllowed.New("")},
-		deviceapi.ErrNameTaken:    {fault.PrinterFileNameTaken.New("")},
+		deviceapi.ErrInvalidQuery:      {connectorapi.PathNotAllowed.New("")},
+		deviceapi.ErrNameTaken:         {fault.PrinterFileNameTaken.New("")},
+		deviceapi.ErrListingUnfinished: {httpfault.ListingUnfinished("")},
 		deviceapi.ErrArgument: {
 			connectorapi.ArgumentUnknown.New(""),
 			connectorapi.ArgumentMissing.New(""),

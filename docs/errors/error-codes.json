@@ -1161,7 +1161,7 @@
       "code": "core.printer/LISTING_UNFINISHED",
       "status": 409,
       "summary": "The printer did not finish reading the folder",
-      "action": "Ask for the folder again once the printer is connected. An MK4S takes 12 to 15 s to list a USB root of about 300 files, and a read still running after two minutes is stopped.",
+      "action": "Ask for the folder again once the printer is connected. An MK4S takes 12 to 15 s to list a USB root of about 300 files, and a read still running after ten minutes is stopped.",
       "retryable": true,
       "redacted": false,
       "params": [

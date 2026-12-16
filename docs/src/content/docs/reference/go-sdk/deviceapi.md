@@ -418,6 +418,14 @@ const CodePrintFailed = 3011
 
 CodePrintFailed is ErrPrintFailed.
 
+### `CodeListingUnfinished` {#deviceapi-codelistingunfinished}
+
+```go
+const CodeListingUnfinished = 3012
+```
+
+CodeListingUnfinished is ErrListingUnfinished.
+
 ### `HostFailed` {#deviceapi-hostfailed}
 
 ```go
@@ -537,6 +545,14 @@ var ErrPrintFailed = errors.New("deviceapi: the printer took the print and could
 ```
 
 ErrPrintFailed reports a start command the printer took and could not carry out. It is not ErrPrintRefused: a refusal changed nothing, so a second start is a first attempt, while here the printer may have begun and stopped. Read the printer's state before starting it again. The message carries the printer's own reason where it gave one.
+
+### `ErrListingUnfinished` {#deviceapi-errlistingunfinished}
+
+```go
+var ErrListingUnfinished = errors.New("deviceapi: the printer did not finish reading the folder")
+```
+
+ErrListingUnfinished reports a folder read that ran out of time. A listing changes nothing, so the module may ask again.
 
 ### `Handlers` {#deviceapi-handlers}
 

@@ -124,7 +124,9 @@ core:
   #       # from the moment its frame is written. The printer answers when it
   #       # accepts the command, so this is not the length of the work. A
   #       # filament load or unload is answered when the printer finishes it,
-  #       # and waits ten minutes or this deadline, whichever is longer.
+  #       # and waits ten minutes or this deadline, whichever is longer. The
+  #       # deadline does not end a command answered by a data event while
+  #       # that answer is still arriving, such as a large folder listing.
   #       command_deadline: 60s
   #       # How long a print start waits for the printer to answer it. The
   #       # printer answers only once it has taken the start and sends nothing

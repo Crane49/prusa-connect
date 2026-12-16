@@ -189,6 +189,12 @@ sequenceDiagram
    the frame again, because the printer may have done the work. An answer that
    is not valid JSON ends the same way at once if it ends with the command id
    and event name. The firmware writes those two last in every event.
+   A message from the printer that is still arriving at the deadline keeps a
+   command answered by a data event until the message has been read. A folder
+   listing arrives in pieces for as long as the printer reads the folder. The
+   deadline is not restarted, so a message that does not answer the command ends
+   it as unanswered. A G-code command and a verb marked `answersLate` end at the
+   deadline.
    `START_PRINT` waits for `start_print_deadline` instead, 120 seconds by
    default. The firmware answers it only once it has taken the start and sends
    nothing until then, so the connection stays open through that silence. `RESET_PRINTER`

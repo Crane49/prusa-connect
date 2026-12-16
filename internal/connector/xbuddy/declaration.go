@@ -157,7 +157,9 @@ func doc() extension.Doc {
 				Default: defaultCommandDeadline.String(),
 				Summary: "How long one command waits for the printer to answer it, counted from the " +
 					"moment its frame is written. A printer that reports telemetry and answers nothing " +
-					"keeps its connection healthy, so this is the only thing that ends that wait. A " +
+					"keeps its connection healthy, so this is the only thing that ends that wait. It does " +
+					"not end a command answered by a data event while that answer is still arriving, such as " +
+					"a large folder listing. A " +
 					"G-code command is answered when the printer accepts it, and the printer refuses " +
 					"every other command until it finishes, so this also bounds how long the next " +
 					"command is held while a G-code command runs. A filament load or unload is " +

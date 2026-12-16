@@ -196,7 +196,7 @@
   "error.core.printer/LISTING_REFUSED": "The printer refused to report what is at that path",
   "error.core.printer/LISTING_REFUSED.action": "Read the machine reason this error carries, which is the printer's own word for why. For a path that names nothing, list the directory above it. For a printer that takes no command in its state, clear that state at the machine and ask again.",
   "error.core.printer/LISTING_UNFINISHED": "The printer did not finish reading the folder",
-  "error.core.printer/LISTING_UNFINISHED.action": "Ask for the folder again once the printer is connected. An MK4S takes 12 to 15 s to list a USB root of about 300 files, and a read still running after two minutes is stopped.",
+  "error.core.printer/LISTING_UNFINISHED.action": "Ask for the folder again once the printer is connected. An MK4S takes 12 to 15 s to list a USB root of about 300 files, and a read still running after ten minutes is stopped.",
   "error.core.printer/NOT_FOUND": "No printer is registered with that id",
   "error.core.printer/NOT_FOUND.action": "Read the id from the printer list. An id that was removed is not reissued, so a stored one can go stale.",
   "error.core.printer/PATH_NOT_ALLOWED": "The path leaves the storage it names",

@@ -219,7 +219,7 @@ next.
 
 | when it failed | what happens |
 |---|---|
-| the write never reached the printer | the frame is forgotten and the next connection gets it (`internal/connector/xbuddy/session.go:745`) |
+| the write never reached the printer | the frame is forgotten and the next connection gets it (`internal/connector/xbuddy/session.go:754`) |
 | a START_PRINT write never reached the printer | `SESSION_ENDED` at once. A start goes only on the connection it was asked on |
 | it reached the printer and the link went before an answer | `ErrPrinterWentAway`, and it is **not** resent. The printer may have carried it out, and a second START_PRINT is a second print |
 | the session closed | `ErrSessionClosed` |
@@ -247,7 +247,7 @@ a client can tell a set it cached from the one in force.
 ## A printer sends something unreadable
 
 The frame goes and the connection stays. `Session.refuse`
-(`internal/connector/xbuddy/inbound.go:561`) counts it and logs it at warn.
+(`internal/connector/xbuddy/inbound.go:568`) counts it and logs it at warn.
 
 A printer runs firmware this build does not control, so an unreadable frame is
 a key or a shape nobody here has seen rather than an attack. Hanging up on it
@@ -269,17 +269,17 @@ is logged at warn, the rest at debug, and none is counted as a refusal.
 
 Only the first refusal on a connection is logged and the rest are counted, with
 the total written once as the connection ends
-(`summariseRefusals`, `internal/connector/xbuddy/inbound.go:576`). A firmware
+(`summariseRefusals`, `internal/connector/xbuddy/inbound.go:583`). A firmware
 speaking something else refuses every frame, and one record each is an
 operator's disk spent saying the same sentence.
 
-`Refused()` (`internal/connector/xbuddy/session.go:1062`) is the counter, and it
+`Refused()` (`internal/connector/xbuddy/session.go:1076`) is the counter, and it
 is what separates a deliberate drop from a silent one. A printer that is
 connected, is counting up there and is reporting no telemetry is one whose
 frames are all being refused, and no other observation separates that from a
 printer with nothing to say.
 
-`Dropped()` (`internal/connector/xbuddy/session.go:1042`) is the other counter:
+`Dropped()` (`internal/connector/xbuddy/session.go:1056`) is the other counter:
 state patches discarded because the host was not reading them. A dialog is never
 among them, because each dialog path holds a slot the backlog cannot evict, so
 this number counts the paths a later frame repeats and nothing else. Both are

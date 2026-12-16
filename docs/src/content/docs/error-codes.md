@@ -1024,7 +1024,7 @@ The printer did not finish reading the folder.
 - **retryable** yes
 - **occurrence detail** shown
 - **parameters** `path`
-- **what to do** Ask for the folder again once the printer is connected. An MK4S takes 12 to 15 s to list a USB root of about 300 files, and a read still running after two minutes is stopped.
+- **what to do** Ask for the folder again once the printer is connected. An MK4S takes 12 to 15 s to list a USB root of about 300 files, and a read still running after ten minutes is stopped.
 
 ### `core.printer/NOT_FOUND` {#core-printer-not-found}
 
