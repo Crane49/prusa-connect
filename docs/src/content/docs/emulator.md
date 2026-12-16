@@ -109,6 +109,10 @@ its token in that directory, in a file named after its serial number. After a
 restart it connects with the saved token, as a real printer does, and nobody
 approves it again. Delete the file to register that printer again.
 
+A server on new data does not know a saved token. The printer then logs one
+warning with its serial number and keeps trying. It never registers again on
+its own. Delete its file and restart `printersim` to register it.
+
 | flag | does |
 |---|---|
 | `-url` | the server to connect to. Default `http://localhost:8080` |

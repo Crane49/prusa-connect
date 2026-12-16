@@ -39,6 +39,10 @@ const (
 // token.
 var ErrNotRegistered = errors.New("the printer has no token, so it has not registered")
 
+// ErrTokenRefused is a websocket upgrade the server answered with 401: it does
+// not know the printer's token, so only a new registration gets it back in.
+var ErrTokenRefused = errors.New("the server refused the printer's token")
+
 // Storage is one storage device the printer reports in INFO and prints from.
 type Storage struct {
 	// Mountpoint is the firmware-side path, with its leading slash: /usb.
@@ -445,14 +449,25 @@ func (p *Printer) Run(ctx context.Context) error {
 
 	go p.emit(ctx)
 
+	// Whether the last dial was refused, so a run of refusals is warned about
+	// once and not at every redial.
+	refused := false
+
 	for {
 		if !p.waitOnline(ctx) {
 			return nil
 		}
 
-		if err := p.session(ctx); err != nil && ctx.Err() == nil {
+		err := p.session(ctx)
+		if err != nil && ctx.Err() == nil {
+			if errors.Is(err, ErrTokenRefused) && !refused {
+				p.logTokenRefused(ctx)
+			}
+
 			p.logSessionEnd(ctx, err)
 		}
+
+		refused = errors.Is(err, ErrTokenRefused)
 
 		select {
 		case <-ctx.Done():
@@ -535,6 +550,10 @@ func (p *Printer) connect(ctx context.Context) (*websocket.Conn, error) {
 	conn, resp, err := p.dialer.DialContext(ctx, endpoint, header)
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
+	}
+
+	if resp != nil && resp.StatusCode == http.StatusUnauthorized {
+		return nil, fmt.Errorf("connect %s: %w", endpoint, ErrTokenRefused)
 	}
 
 	if err != nil {
@@ -722,6 +741,19 @@ func (p *Printer) logSessionEnd(ctx context.Context, err error) {
 		slog.String("fingerprint", p.cfg.Fingerprint),
 		slog.String("model", p.model.Name),
 		slog.String("error", err.Error()))
+}
+
+// logTokenRefused warns that the printer keeps redialling with a token the
+// server does not know. Nothing else is shown at the default level, and the
+// printer goes on trying.
+func (p *Printer) logTokenRefused(ctx context.Context) {
+	if p.log == nil {
+		return
+	}
+
+	p.log.WarnContext(ctx, "the server refused the simulated printer's token; it keeps trying",
+		slog.String("serial", p.cfg.Serial),
+		slog.String("fingerprint", p.cfg.Fingerprint))
 }
 
 func (p *Printer) logBadFrame(ctx context.Context, err error) {
