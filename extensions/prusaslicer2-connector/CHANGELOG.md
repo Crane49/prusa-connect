@@ -7,7 +7,7 @@ What changed in this module, newest first. The top heading is the version
 
 ### Fixed
 
-- An upload from PrusaSlicer into a folder now lands in that folder of the printer's USB drive, at any size. Before, a file over 1 MiB got 413 and a smaller one 404. A folder the printer cannot open is refused with a message that says so, and the printer must already hold the folder.
+- An upload from PrusaSlicer into a folder now lands in that folder of the printer's USB drive, at any size. Before, a file over 1 MiB got 413 and a smaller one 404. A folder the printer cannot open is refused with a message that says so, and the printer must already hold the folder. When the printer is still reading the folder after 15 seconds, the upload gets the busy 409 and a retry goes through once the read ends.
 
 ### Changed
 

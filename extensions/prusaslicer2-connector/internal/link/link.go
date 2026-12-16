@@ -56,7 +56,8 @@ const (
 
 // folderWait is how long an upload waits for the printer to say whether a
 // folder exists. A printer that is slow to read a large folder is not told
-// the folder is missing: the file is sent and waits its turn behind the read.
+// the folder is missing: the upload is answered as busy and a retry finds the
+// folder held.
 const folderWait = 15 * time.Second
 
 // printExtensions are the file extensions a Prusa printer prints.
@@ -433,8 +434,10 @@ func (s *Service) acceptLeft(began time.Time) time.Duration {
 
 // checkTarget asks the printer for the folder of an upload. An upload with no
 // folder asks nothing. A read that outlasts folderWait, or that did not
-// finish, lets the file go: the send waits behind the read, and the printer
-// refuses it if the folder is not there.
+// finish, is answered as a busy printer. The read holds the printer's one
+// command slot, so a send now would wait behind it and reach the accept
+// bound. The core goes on with the read after the call ends, so a retry finds
+// the folder held.
 func (s *Service) checkTarget(ctx context.Context, upload Upload) error {
 	if upload.Folder == "" {
 		return nil
@@ -446,10 +449,10 @@ func (s *Service) checkTarget(ctx context.Context, upload Upload) error {
 	err := s.fleet.Folder(asked, upload.Principal, upload.Printer, path.Join(usbRoot, upload.Folder))
 
 	switch {
-	case err == nil, errors.Is(err, ErrFolderUnread):
+	case err == nil:
 		return nil
-	case ctx.Err() == nil && asked.Err() != nil:
-		return nil
+	case errors.Is(err, ErrFolderUnread), ctx.Err() == nil && asked.Err() != nil:
+		return fmt.Errorf("%w: the folder read did not finish", ErrBusy)
 	}
 
 	return err

@@ -71,9 +71,11 @@ asks, and may change it on the extension's Uploads tab.
 
 ### The folder
 
-PrusaSlicer's upload dialog has a folder field. The file goes into that folder
-of the printer's USB drive, at any depth. The module takes a backslash in it
-for a slash, because PrusaSlicer on Windows can write one. The folder never reaches
+PrusaSlicer's upload dialog has one name field. A person types the folder in
+front of the file name with forward slashes, such as `plast/petg/benchy.gcode`.
+The file goes into that folder of the printer's USB drive, at any depth. The
+module takes a backslash for a slash, because PrusaSlicer on Windows can write
+one. The folder never reaches
 a path on this server: Save to storage keeps the file flat in its own folder.
 
 The module does not create the folder, which needs the right to send the
@@ -84,9 +86,12 @@ the printer read it again. Otherwise the printer is asked for at most 15
 seconds. A printer that is busy, offline or denied keeps its present answer.
 Any other failure, or an answer that is not a folder, is a 409. The core does
 not say why a listing failed, so the message does not claim the folder is
-missing. When the 15 seconds run out, the file is sent and waits behind the
-read the printer is still doing, because a slow answer points to a large
-folder. An upload with no folder asks nothing.
+missing. When the 15 seconds run out, or the read ends unfinished, the upload
+gets the busy 409 and nothing is sent. The read holds the printer's one
+command slot, so a send now would wait behind it and reach the accept
+bound. The core goes on with the read, and a retry finds the folder held. A
+folder the printer refuses to open is named in the 409 before any transfer
+starts. An upload with no folder asks nothing.
 
 ### Upload and Print
 
@@ -139,6 +144,7 @@ A refusal is JSON with a `title` and a `message`, and PrusaSlicer shows both:
 | 403 | the key lacks the operate scope, or its person may not operate the printer or write into the Save to storage storage |
 | 404 | no such printer or storage |
 | 409 | the printer is not ready to print, refused the file, did not answer in time, or the printer or the server is busy |
+| 409 | a folder read took over 15 seconds or ended unfinished. Try again |
 | 409 | the Save to storage folder holds every free name |
 | 409 | the printer could not open the folder, which may be missing |
 | 415 | the file is not `.gcode` or `.bgcode` |

@@ -366,7 +366,7 @@
             }
           },
           "409": {
-            "description": "The printer is not ready to print, refused the file, or the printer or the server is busy. Also the printer could not open the folder: it may be missing, and the server cannot tell it from another failure to read it.",
+            "description": "The printer is not ready to print, refused the file, or the printer or the server is busy, which includes a folder read that took over 15 seconds or ended unfinished. Also the printer could not open the folder: it may be missing, and the server cannot tell it from another failure to read it.",
             "content": {
               "application/json": {
                 "schema": {

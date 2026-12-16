@@ -718,9 +718,11 @@ func TestAFolderThatDidNotOpenIsAConflictAndLeavesNothing(t *testing.T) {
 	}
 }
 
-// A read the printer did not finish, or one that outlasts the wait, does not
-// say the folder is missing, so the file is sent.
-func TestAFolderReadThatDoesNotFinishLetsTheFileGo(t *testing.T) {
+// A read the printer did not finish, or one that outlasts the wait, says
+// nothing about the folder and still holds the printer's command slot, so a
+// send would wait behind it. The upload gets the busy reply and nothing is
+// sent.
+func TestAFolderReadThatDoesNotFinishIsBusy(t *testing.T) {
 	for name, set := range map[string]func(*fakeFleet){
 		"unread": func(f *fakeFleet) { f.folderErr = link.ErrFolderUnread },
 		"slow":   func(f *fakeFleet) { f.folderSlow = true },
@@ -733,9 +735,19 @@ func TestAFolderReadThatDoesNotFinishLetsTheFileGo(t *testing.T) {
 			r.stage(body)
 
 			rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
-			if rec.Code != http.StatusCreated || len(r.fleet.landed) != 1 ||
-				r.fleet.landed[0].target != "/usb/plast/benchy.gcode" {
-				t.Fatalf("status %d, landed %v, body %s", rec.Code, r.fleet.landed, rec.Body)
+			if rec.Code != http.StatusConflict ||
+				decode(t, rec)["message"] != "The printer or the server is busy. Try again in a moment." {
+				t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+			}
+
+			if len(r.fleet.printed)+len(r.fleet.landed) != 0 || len(r.files.written) != 0 {
+				t.Fatalf("printed %v, landed %v, written %v", r.fleet.printed, r.fleet.landed, r.files.written)
+			}
+
+			for _, folder := range []string{"print", "incoming"} {
+				if entries, _ := os.ReadDir(filepath.Join(r.data, folder)); len(entries) != 0 {
+					t.Fatalf("%s/ keeps %d entries", folder, len(entries))
+				}
 			}
 		})
 	}
