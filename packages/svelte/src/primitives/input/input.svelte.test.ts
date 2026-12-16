@@ -12,6 +12,12 @@ const control = (): HTMLInputElement => {
 };
 
 describe('Input', () => {
+  it('keeps the 14px of the control scale for a pointer', async () => {
+    await render(Input, { props: { 'aria-label': 'Printer name' } });
+
+    expect(parseFloat(getComputedStyle(control()).fontSize)).toBeCloseTo(14, 0);
+  });
+
   it('takes what is typed into it', async () => {
     await render(Input, { props: { 'aria-label': 'Printer name' } });
 

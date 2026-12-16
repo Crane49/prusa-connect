@@ -106,10 +106,10 @@
   let favoriteName = $state('');
   const uid = $props.id();
   const FIELD =
-    'h-9 w-full min-w-0 rounded-sm bg-secondary px-2 text-sm text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring';
+    'h-9 w-full min-w-0 rounded-sm bg-secondary px-2 text-sm text-foreground outline-none pointer-coarse:text-field focus-visible:ring-1 focus-visible:ring-ring';
 
   const PICKER_FIELD =
-    'h-picker-field w-full min-w-0 rounded-sm bg-secondary ps-3 pe-9 text-sm text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring';
+    'h-picker-field w-full min-w-0 rounded-sm bg-secondary ps-3 pe-9 text-sm text-foreground outline-none pointer-coarse:text-field focus-visible:ring-1 focus-visible:ring-ring';
 
   const swatch = (
     id: FilamentColor[0] | undefined,
@@ -657,7 +657,7 @@
       />
       <!-- eslint-disable-next-line svelte/no-restricted-html-elements -- no primitive draws the borderless 44px picker search -->
       <input
-        class="h-picker-search w-full min-w-0 rounded-sm border-0 bg-transparent ps-picker-control pe-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
+        class="h-picker-search w-full min-w-0 rounded-sm border-0 bg-transparent ps-picker-control pe-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:text-field"
         type="search"
         aria-label={t('printerDetailInfo.filament.search')}
         placeholder={t('printerDetailInfo.filament.search')}

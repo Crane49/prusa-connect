@@ -29,6 +29,7 @@
     'w-full min-w-0 rounded-sm border border-input bg-transparent transition-colors outline-none not-aria-invalid:border-secondary selection:bg-primary selection:text-primary-foreground file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground enabled:bg-secondary disabled:pointer-events-none disabled:text-disabled-foreground dark:not-aria-invalid:not-focus-visible:hover:border-input',
     '@max-3xl/app-shell:min-h-touch-target pointer-coarse:min-h-touch-target',
     CONTROL_SIZES[size],
+    'pointer-coarse:text-field',
     size === 'md' && 'h-input-height',
     'focus-visible:ring-ring focus-visible:ring-offset-background',
     'focus-visible:ring-0 focus-visible:ring-offset-0 not-aria-invalid:focus-visible:border-primary',

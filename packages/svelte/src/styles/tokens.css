@@ -1079,6 +1079,12 @@ body {
   --text-identity-value--line-height: calc(1.25 / 0.8125);
   --text-base: calc(1.2rem * var(--density) * var(--text-scale));
   --text-base--line-height: calc(1.8 / 1.2);
+  /* A field a person types into, on a touch screen. iOS zooms the page when
+     focus lands in a field under 16px, and the text size a reader picks
+     scales every other step, so this one has a floor. A larger setting
+     still grows it. */
+  --text-field: max(16px, calc(1.2rem * var(--density) * var(--text-scale)));
+  --text-field--line-height: var(--text-base--line-height);
   --text-lg: calc(1.35rem * var(--density) * var(--text-scale));
   --text-lg--line-height: calc(2.1 / 1.35);
   --text-xl: calc(1.5rem * var(--density) * var(--text-scale));

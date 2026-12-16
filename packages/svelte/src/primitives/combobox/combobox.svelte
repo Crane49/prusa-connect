@@ -146,6 +146,7 @@
             CONTROL_FILL,
             CONTROL_RING,
             CONTROL_SIZES[size],
+            'pointer-coarse:text-field',
             'w-full cursor-text placeholder:text-muted-foreground',
             className,
           ]}
