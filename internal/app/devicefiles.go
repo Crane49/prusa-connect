@@ -415,12 +415,17 @@ func (d *devices) printerChangedFile(entry *device, change connectorapi.FileChan
 	}
 
 	folder, held := d.listings.resolve(entry.id, parent)
-	if !held {
-		return
+
+	var listing httpapi.DeviceListing
+	if held {
+		listing, held = d.listings.get(entry.id, folder)
 	}
 
-	listing, held := d.listings.get(entry.id, folder)
 	if !held {
+		if change.Removed && change.File.Folder {
+			d.forgetBelowResolved(entry, parent)
+		}
+
 		return
 	}
 
@@ -474,6 +479,28 @@ func (d *devices) printerChangedFile(entry *device, change connectorapi.FileChan
 		return withFile(listing, row)
 	})
 	d.filesChanged(entry, folder, false, false)
+}
+
+// forgetBelowResolved forgets the listings held under the deepest folder of
+// parent that the held rows name, and keeps that folder's own listing. It is
+// for a folder the printer removed when the rows that would give its long name
+// are not held: the listings under it are keyed by long names this server
+// cannot work out from the short path. The storage is the last folder tried,
+// so the storage's own listing stays, and with it the root, whose read takes
+// seconds on a large drive.
+func (d *devices) forgetBelowResolved(entry *device, parent string) {
+	for ancestor := parent; ancestor != ""; {
+		if key, ok := d.listings.resolve(entry.id, ancestor); ok {
+			d.listings.forget(entry.id, func(at string) bool { return strings.HasPrefix(at, key+"/") })
+
+			return
+		}
+
+		var cut bool
+		if ancestor, _, cut = strings.CutLast(ancestor, "/"); !cut {
+			return
+		}
+	}
 }
 
 // rescan reads again, in the background, a held folder the printer said

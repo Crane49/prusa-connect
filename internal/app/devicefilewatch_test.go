@@ -341,3 +341,41 @@ func TestAFolderMadeOverAStaleFileRowIsAFolder(t *testing.T) {
 	require.Len(t, listing.Items, 1)
 	require.True(t, listing.Items[0].Folder, "the stale file row stood in for the new folder")
 }
+
+// A folder the printer reports removed takes the listings held under it even
+// when the listing of its parent is not held. The short path cannot be turned
+// into the long one then, so the listings under the deepest folder that
+// resolves go, and that folder's own listing stays.
+func TestARemovedFolderWhoseParentIsNotHeldTakesItsListings(t *testing.T) {
+	t.Parallel()
+
+	session := newListingSession("SIM-WATCH-REMOVE-ORPHAN")
+	plane, id, _ := arriveListing(t, session, session.patches)
+	entry, ok := plane.entry(id)
+	require.True(t, ok)
+
+	row := httpapi.DeviceFile{Path: "usb/x.gcode", Name: "x.gcode"}
+	holdListing(plane, id, "usb", row)
+	holdListing(plane, id, "usb/plast/petg", httpapi.DeviceFile{Path: "usb/plast/petg/y.gcode", Name: "y.gcode"})
+	holdListing(plane, id, "usb/other", httpapi.DeviceFile{Path: "usb/other/z.gcode", Name: "z.gcode"})
+
+	plane.printerChangedFile(entry, connectorapi.FileChange{
+		File: connectorapi.File{Path: "usb/PLAST~1/PETG", Folder: true}, Removed: true,
+	})
+
+	_, held := plane.listings.get(id, "usb/plast/petg")
+	require.False(t, held, "the listing of a removed folder was kept")
+
+	kept, held := plane.listings.get(id, "usb")
+	require.True(t, held, "the listing of the storage was dropped")
+	require.Equal(t, []httpapi.DeviceFile{row}, kept.Items)
+
+	// A file is a leaf: nothing is held under it.
+	holdListing(plane, id, "usb/plast/petg", httpapi.DeviceFile{Path: "usb/plast/petg/y.gcode", Name: "y.gcode"})
+	plane.printerChangedFile(entry, connectorapi.FileChange{
+		File: connectorapi.File{Path: "usb/PLAST~1/PETG/Y.GCO"}, Removed: true,
+	})
+
+	_, held = plane.listings.get(id, "usb/plast/petg")
+	require.True(t, held, "a removed file dropped the listings of its folder's tree")
+}
