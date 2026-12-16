@@ -52,6 +52,9 @@ type State struct {
 	DataGranted    bool
 	PortGranted    bool
 	AddressGuessed bool
+	// AddressBridged is a guessed address that only the container this module
+	// runs in reaches, so no camera on the network does.
+	AddressBridged bool
 	Cert           []byte
 	// SnapshotInterval is the module's default, in seconds, which a camera
 	// with no interval of its own is told.
@@ -109,6 +112,15 @@ type handlers struct {
 	state func() State
 }
 
+// CameraAddress is the address a camera is told, and empty when none is.
+func (s State) CameraAddress() string {
+	if s.AddressBridged {
+		return ""
+	}
+
+	return s.Address
+}
+
 // Status is what GET /status answers.
 type Status struct {
 	Ready     bool   `json:"ready"`
@@ -121,6 +133,7 @@ type Status struct {
 	DataGranted    bool   `json:"data_granted"`
 	PortGranted    bool   `json:"port_granted"`
 	AddressGuessed bool   `json:"address_guessed"`
+	AddressBridged bool   `json:"address_bridged"`
 	// SnapshotInterval is the module's default, in seconds.
 	SnapshotInterval int `json:"snapshot_interval"`
 }
@@ -129,9 +142,10 @@ func (h handlers) status(w http.ResponseWriter, _ *http.Request) {
 	state := h.state()
 	answer(w, http.StatusOK, Status{
 		Ready: state.Ready, Address: state.Address, Port: state.Port,
-		Listening: state.Listening, Problem: state.Problem, SrvCfg: SrvCfg(state.Address, state.Port),
+		Listening: state.Listening, Problem: state.Problem, SrvCfg: SrvCfg(state.CameraAddress(), state.Port),
 		SnapshotInterval: state.SnapshotInterval,
 		DataGranted:      state.DataGranted, PortGranted: state.PortGranted, AddressGuessed: state.AddressGuessed,
+		AddressBridged: state.AddressBridged,
 	})
 }
 
@@ -237,7 +251,7 @@ func (h handlers) pair(w http.ResponseWriter, r *http.Request, state State) {
 
 	answer(w, http.StatusCreated, Paired{
 		Name: paired.Name, Printer: paired.Printer, Token: paired.Token,
-		SrvCfg: SrvCfg(state.Address, state.Port),
+		SrvCfg: SrvCfg(state.CameraAddress(), state.Port),
 	})
 }
 

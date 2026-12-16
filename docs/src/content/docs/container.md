@@ -79,6 +79,8 @@ services:
     ports:
       # The browser, the API and the printers.
       - "8080:8080"
+      # Only to use the Buddy3D camera extension, which a camera dials here.
+      # - "9443:9443"
     volumes:
       - ./config.yaml:/config/config.yaml:ro
       # The database and the settings the server writes.

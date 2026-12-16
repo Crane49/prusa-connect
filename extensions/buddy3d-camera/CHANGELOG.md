@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.11.3 - 2026-12-15
+
+### Fixed
+
+- A server in a container on a bridge network no longer gives a camera the container's own address. With the address setting empty, the module took the first address of the machine. In a container on a bridge network that address is one only the container reaches. A camera joined the Wi-Fi and stayed offline. The module now sees that every link of its container is a bridge link. It shows the address step as failed and says to set Camera connection address to this machine's address on your network. It writes no `srv_cfg` until the setting names an address. After you set it, pair each camera again, because the certificate changes with the address. A container on the host network or on a macvlan network keeps the address it found.
+
 ## 0.11.2 - 2026-12-14
 
 ### Fixed

@@ -66,7 +66,7 @@ page marks a pairing whose camera is gone and offers to forget it.
 
 | key | default | meaning |
 |---|---|---|
-| `address` | `""` | The address cameras connect to. Empty uses this machine's address. After a change, pair each camera again. |
+| `address` | `""` | Where cameras connect. Empty uses this machine's address. Set it in a bridge container. Pair again after a change. |
 | `snapshot_interval` | `30` | How often a camera sends a picture, in seconds, from 10 to 254. A camera can have its own. |
 
 ## The time server

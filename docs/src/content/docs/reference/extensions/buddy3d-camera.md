@@ -13,7 +13,7 @@ Buddy3D camera is the server a Buddy3D camera talks to in place of Prusa's cloud
 
 To use it:
 
-1. Install it and approve the port it listens on: TCP `9443`, where cameras send their pictures. In a container, publish it, for example `9443:9443`.
+1. Install it and approve the port it listens on: TCP `9443`, where cameras send their pictures. In a container, publish it, for example `9443:9443`, and set the extension's `address` to this machine's address on your network. On a bridge network the container's own address is not one a camera reaches, so the page asks for the setting and gives no file until it is set.
 2. On a printer's Cameras tab, add a camera of the type Buddy3D camera, and pair it in the section under the camera.
 3. Type the Wi-Fi the camera joins, unless it keeps the one it has. Download `local_cfg.tar`, copy it to the root of the camera's SD card and start the camera. The camera needs firmware 3.1.7 or later.
 
@@ -31,7 +31,7 @@ Takes the pictures of a Buddy3D camera on your network, without Prusa's cloud, a
 
 | | |
 |---|---|
-| version | 0.11.2 |
+| version | 0.11.3 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/buddy3d-camera` |
 | namespace | `com.github.aux.prusa3d.buddy3d-camera` |
@@ -61,7 +61,7 @@ An operator writes them under `config:` in the extension's entry of the configur
 
 | key | type | default | what it sets |
 |---|---|---|---|
-| `address` | string | none | The address of this server that cameras connect to. Empty uses this machine's own address, shown in the field. Change it only when cameras reach this server at another address, then pair each camera again. |
+| `address` | string | none | The address of this server that cameras connect to. Empty uses this machine's own address, shown in the field, except in a container on a bridge network, where that address is the container's and no camera reaches it. Set it to this machine's address on your network there, or when cameras reach this server at another address, then pair each camera again. |
 | `snapshot_interval` | int | `30` | How often a camera sends a picture, in seconds, from 10 to 254. A camera can have its own interval, set over its picture. |
 
 ## Routes {#routes}

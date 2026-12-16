@@ -231,6 +231,8 @@ export interface components {
             port_granted: boolean;
             /** @description Whether the address is this machine's first IPv4 address, since the settings name none. */
             address_guessed: boolean;
+            /** @description Whether the guessed address is one only the container this module runs in reaches. No camera is told it, and srv_cfg is empty until the settings name an address. */
+            address_bridged: boolean;
             /** @description The module's default interval, in seconds, for a camera with none of its own. */
             snapshot_interval: number;
         };

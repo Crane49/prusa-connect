@@ -15,6 +15,7 @@ require (
 	github.com/bufbuild/protocompile v0.14.1
 	github.com/coder/websocket v1.8.15
 	github.com/prusa3d/prusa-connect/sdk v0.0.0-00010101000000-000000000000
+	golang.org/x/sys v0.51.0
 	google.golang.org/protobuf v1.36.12
 )
 

@@ -185,6 +185,7 @@
   "buddy3d.check.address.ok": "Kamery se připojují na {address}",
   "buddy3d.check.address.failed": "Pro kamery není žádná adresa",
   "buddy3d.check.address.fix": "Tento počítač nemá IPv4 adresu. Nastav adresu pro připojení kamer na kartě Nastavení.",
+  "buddy3d.check.address.bridged": "Server běží v kontejneru a {address} je jeho adresa uvnitř kontejneru. Kamera ve tvé síti se k ní nepřipojí. Na kartě Nastavení nastav adresu pro připojení kamer na IP adresu počítače, na kterém kontejner běží, například 192.168.1.20, ne localhost ani {address}. Pak zveřejni TCP port {port}, port kamery, a kontejner vytvoř znovu. Kamery, které už jsou spárované, je potřeba spárovat znovu.",
   "buddy3d.check.address.guessed": "Nalezena automaticky. Pokud se k ní kamery nepřipojí, nastav adresu pro připojení kamer na kartě Nastavení.",
   "buddy3d.check.port.ok": "Port pro kamery povolen",
   "buddy3d.check.port.failed": "Port pro kamery není povolen",

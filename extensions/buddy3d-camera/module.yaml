@@ -13,7 +13,7 @@ codeowner: Prusa Research
 # The kind the one instance is declared under. It offers the service runtime,
 # which a module with a process half needs.
 kind: sink
-version: 0.11.2
+version: 0.11.3
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 # The major version of the protocol between this process and the host.
 contract_major: 1
@@ -62,7 +62,7 @@ options:
   - key: address
     type: string
     default: ""
-    summary: The address of this server that cameras connect to. Empty uses this machine's own address, shown in the field. Change it only when cameras reach this server at another address, then pair each camera again.
+    summary: The address of this server that cameras connect to. Empty uses this machine's own address, shown in the field, except in a container on a bridge network, where that address is the container's and no camera reaches it. Set it to this machine's address on your network there, or when cameras reach this server at another address, then pair each camera again.
   - key: snapshot_interval
     type: int
     default: "30"

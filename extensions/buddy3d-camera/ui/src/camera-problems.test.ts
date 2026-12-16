@@ -10,6 +10,7 @@ const status = (): Status => ({
   data_granted: true,
   port_granted: true,
   address_guessed: false,
+  address_bridged: false,
   snapshot_interval: 30,
 });
 const camera = (): PairedCamera => ({
@@ -164,6 +165,7 @@ describe('setupBlocked', () => {
     data_granted: true,
     port_granted: true,
     address_guessed: false,
+    address_bridged: false,
     snapshot_interval: 30,
     ...over,
   });
@@ -193,6 +195,7 @@ describe('setupChecks', () => {
     data_granted: true,
     port_granted: true,
     address_guessed: false,
+    address_bridged: false,
     snapshot_interval: 30,
     ...over,
   });
@@ -227,6 +230,29 @@ describe('setupChecks', () => {
     ).toEqual(['data']);
     expect(failed(status({ listening: false }))).toEqual(['listening']);
     expect(failed(status({ address: '' }))).toEqual(['address']);
+  });
+  it('fails a guessed address only this container reaches', () => {
+    const checks = setupChecks(
+      status({
+        address: '172.19.0.2',
+        address_guessed: true,
+        address_bridged: true,
+        srv_cfg: '',
+      }),
+    );
+    expect(checks.find((check) => check.id === 'address')).toMatchObject({
+      ok: false,
+      fix: 'buddy3d.check.address.bridged',
+      values: { address: '172.19.0.2', port: '9443' },
+    });
+  });
+  it('names the granted port when the address is a bridge one', () => {
+    const checks = setupChecks(
+      status({ address: '172.19.0.2', address_bridged: true, port: 9555 }),
+    );
+    expect(
+      checks.find((check) => check.id === 'address')?.values,
+    ).toEqual({ address: '172.19.0.2', port: '9555' });
   });
   it('hints at a guessed address without failing it', () => {
     const address = setupChecks(status({ address_guessed: true })).find(

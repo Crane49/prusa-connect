@@ -213,7 +213,9 @@ export class Buddy3d {
   /** The address cameras connect to now, for the empty address setting. */
   async address(): Promise<string | undefined> {
     const status = await this.#api.routes.readStatus({});
-    return status.address === '' ? undefined : status.address;
+    return status.address === '' || status.address_bridged
+      ? undefined
+      : status.address;
   }
 
   /** Starts reading while a view is open, and answers how to stop. */

@@ -9,6 +9,9 @@ services:
       # connector's listener.addr and publishes that port here beside this one;
       # there is no second port to publish until it does.
       - "${PCL_API_PORT:-8080}:8080"
+      # The Buddy3D camera extension listens on 9443, where a camera sends its
+      # pictures. Publish it to use that extension in this container.
+      # - "9443:9443"
 
     deploy:
       resources:

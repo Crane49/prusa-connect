@@ -186,6 +186,7 @@
   "buddy3d.check.address.ok": "Cameras connect to {address}",
   "buddy3d.check.address.failed": "No address for cameras",
   "buddy3d.check.address.fix": "This machine has no IPv4 address. Set Camera connection address on the Settings tab.",
+  "buddy3d.check.address.bridged": "This server runs in a container, and {address} is its address inside the container. A camera on your network cannot reach it. Set Camera connection address on the Settings tab to the IP address of the computer that runs the container, for example 192.168.1.20, not localhost or {address}. Then publish TCP port {port}, the camera port, and recreate the container. Cameras that are already paired need pairing again.",
   "buddy3d.check.address.guessed": "Found automatically. If cameras cannot reach it, set Camera connection address on the Settings tab.",
   "buddy3d.check.port.ok": "Camera port allowed",
   "buddy3d.check.port.failed": "Camera port not allowed",
