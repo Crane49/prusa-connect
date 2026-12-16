@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -557,7 +558,7 @@ func TestAStorageOtherThanLocalIsNotFound(t *testing.T) {
 }
 
 // formBody is the form PrusaSlicer 2.5 sends.
-func formBody(t *testing.T, startPrint, folder, name, content string) ([]byte, string) {
+func formBody(t *testing.T, startPrint, folder, name string) ([]byte, string) {
 	t.Helper()
 
 	var buf bytes.Buffer
@@ -571,7 +572,7 @@ func formBody(t *testing.T, startPrint, folder, name, content string) ([]byte, s
 		t.Fatal(err)
 	}
 
-	_, _ = part.Write([]byte(content))
+	_, _ = part.Write([]byte("G28\n"))
 	_ = writer.Close()
 
 	return buf.Bytes(), writer.FormDataContentType()
@@ -579,7 +580,7 @@ func formBody(t *testing.T, startPrint, folder, name, content string) ([]byte, s
 
 func TestAFormWithPrintTrueStartsThePrint(t *testing.T) {
 	r := newRig(t)
-	body, contentType := formBody(t, "true", "", "benchy.gcode", "G28\n")
+	body, contentType := formBody(t, "true", "", "benchy.gcode")
 	r.stage(body)
 
 	rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
@@ -603,7 +604,7 @@ func TestAFormWithPrintTrueStartsThePrint(t *testing.T) {
 
 func TestAFormWithPrintFalseLandsTheFile(t *testing.T) {
 	r := newRig(t)
-	body, contentType := formBody(t, "false", "", "benchy.gcode", "G28\n")
+	body, contentType := formBody(t, "false", "", "benchy.gcode")
 	r.stage(body)
 
 	rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
@@ -629,7 +630,7 @@ func TestAFormLandsInItsFolder(t *testing.T) {
 		for _, start := range []string{"true", "false"} {
 			t.Run(tc.field+" "+start, func(t *testing.T) {
 				r := newRig(t)
-				body, contentType := formBody(t, start, tc.field, "benchy.gcode", "G28\n")
+				body, contentType := formBody(t, start, tc.field, "benchy.gcode")
 				r.stage(body)
 
 				rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
@@ -637,7 +638,7 @@ func TestAFormLandsInItsFolder(t *testing.T) {
 					t.Fatalf("status %d, body %s", rec.Code, rec.Body)
 				}
 
-				sent := append(r.fleet.printed, r.fleet.landed...)
+				sent := slices.Concat(r.fleet.printed, r.fleet.landed)
 				if len(sent) != 1 || sent[0].target != tc.want || (start == "true") != (len(r.fleet.printed) == 1) {
 					t.Fatalf("printed %v, landed %v, want %s", r.fleet.printed, r.fleet.landed, tc.want)
 				}
@@ -658,7 +659,7 @@ func TestAFormWithABadFolderIsRefused(t *testing.T) {
 	} {
 		t.Run(folder, func(t *testing.T) {
 			r := newRig(t)
-			body, contentType := formBody(t, "true", folder, "benchy.gcode", "G28\n")
+			body, contentType := formBody(t, "true", folder, "benchy.gcode")
 			r.stage(body)
 
 			rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
@@ -673,7 +674,7 @@ func TestATargetOverTheCoresLimitIsRefused(t *testing.T) {
 	r := newRig(t)
 	// Each segment is within its bound and the whole target is not.
 	folder := strings.Repeat(strings.Repeat("a", 200)+"/", 4) + strings.Repeat("b", 200)
-	body, contentType := formBody(t, "true", folder, strings.Repeat("n", 100)+".gcode", "G28\n")
+	body, contentType := formBody(t, "true", folder, strings.Repeat("n", 100)+".gcode")
 	r.stage(body)
 
 	rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
@@ -691,7 +692,7 @@ func TestAFolderThatDidNotOpenIsAConflictAndLeavesNothing(t *testing.T) {
 	r.fleet.folderErr = link.ErrNoFolder
 
 	for _, start := range []string{"true", "false"} {
-		body, contentType := formBody(t, start, "plast", "benchy.gcode", "G28\n")
+		body, contentType := formBody(t, start, "plast", "benchy.gcode")
 		r.stage(body)
 
 		rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
@@ -728,7 +729,7 @@ func TestAFolderReadThatDoesNotFinishLetsTheFileGo(t *testing.T) {
 			r := newRig(t)
 			set(r.fleet)
 
-			body, contentType := formBody(t, "false", "plast", "benchy.gcode", "G28\n")
+			body, contentType := formBody(t, "false", "plast", "benchy.gcode")
 			r.stage(body)
 
 			rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
@@ -754,7 +755,7 @@ func TestAFolderCheckKeepsTheRefusalsOfTheDoor(t *testing.T) {
 			r := newRig(t)
 			r.fleet.folderErr = tc.err
 
-			body, contentType := formBody(t, "false", "plast", "benchy.gcode", "G28\n")
+			body, contentType := formBody(t, "false", "plast", "benchy.gcode")
 			r.stage(body)
 
 			rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
@@ -770,7 +771,7 @@ func TestAnUploadWithNoFolderAsksNothing(t *testing.T) {
 	r := newRig(t)
 	r.fleet.folderErr = link.ErrNoFolder
 
-	body, contentType := formBody(t, "true", "", "benchy.gcode", "G28\n")
+	body, contentType := formBody(t, "true", "", "benchy.gcode")
 	r.stage(body)
 
 	rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})

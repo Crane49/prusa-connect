@@ -49,18 +49,44 @@ the module runs, and refuses a request with no key or an unknown one with 401.
 
 | request | PrusaSlicer sends it | the module answers |
 |---|---|---|
-| `GET api/version` | on **Test**, and before each upload | `api`, `text: PrusaLink`, the printer's name and `upload-by-put: true`, or 404 |
+| `GET api/version` | on **Test**, and before each upload | `api`, `text: PrusaLink`, the printer's name and `upload-by-put: false`, or 404 |
 | `GET api/v1/storage` | before the upload dialog | one storage, `/local`, never read-only and never full |
-| `PUT api/v1/files/local/{name}` | 2.6 and later, with the file as the body | 201. With `Print-After-Upload: ?1` the printer starts the file, and without it the file only lands |
-| `POST api/files/local` | 2.5 and older, with the file in a form | the same, with `print=true` in place of the header |
+| `POST api/files/local` | every upload, with the file in a form and the folder in `path` | 201. With `print=true` the printer starts the file, and without it the file only lands |
+| `PUT api/v1/files/local/{name}` | other PrusaLink clients, with the file as the body | the same, with `Print-After-Upload: ?1` in place of `print=true`. It takes no folder |
+
+The version answer says `upload-by-put: false`, so PrusaSlicer 2.6 and later
+send a form like the older releases do. A PUT address with a folder in it has
+more segments than the route, and the core would refuse a large file there at
+1 MiB. The form keeps the folder out of the address. PrusaSlicer reads the
+answer before each upload, so a change takes effect on the next one.
 
 The version answers 404 when the printer is not there or the person may not
 see it, so **Test** fails on a wrong address.
 
 The host writes the body of both upload routes to the module's data folder
 before the module runs, so a file of hundreds of megabytes costs the module no
-memory. The operator approves the limit at install, 1024 MiB as the module
+memory. The form is unpacked into a second file there, so an upload needs
+twice its size on disk while it runs. The operator approves the limit at install, 1024 MiB as the module
 asks, and may change it on the extension's Uploads tab.
+
+### The folder
+
+PrusaSlicer's upload dialog has a folder field. The file goes into that folder
+of the printer's USB drive, at any depth. The module takes a backslash in it
+for a slash, because PrusaSlicer on Windows can write one. The folder never reaches
+a path on this server: Save to storage keeps the file flat in its own folder.
+
+The module does not create the folder, which needs the right to send the
+printer commands. When a folder is named it asks the printer whether it holds
+it, through `core-device.files`, before anything is moved or saved. What the
+server already holds of the folder is enough, so repeated uploads do not make
+the printer read it again. Otherwise the printer is asked for at most 15
+seconds. A printer that is busy, offline or denied keeps its present answer.
+Any other failure, or an answer that is not a folder, is a 409. The core does
+not say why a listing failed, so the message does not claim the folder is
+missing. When the 15 seconds run out, the file is sent and waits behind the
+read the printer is still doing, because a slow answer points to a large
+folder. An upload with no folder asks nothing.
 
 ### Upload and Print
 
@@ -108,11 +134,13 @@ A refusal is JSON with a `title` and a `message`, and PrusaSlicer shows both:
 
 | status | when |
 |---|---|
-| 400 | the name holds a character a printer refuses, the form names a folder, or the file is empty |
+| 400 | the name or the folder holds a character a printer refuses, or the target path is too long, or the file is empty |
+| 400 | a folder segment is empty, is `.` or `..`, or ends in a dot or a space |
 | 403 | the key lacks the operate scope, or its person may not operate the printer or write into the Save to storage storage |
 | 404 | no such printer or storage |
 | 409 | the printer is not ready to print, refused the file, did not answer in time, or the printer or the server is busy |
 | 409 | the Save to storage folder holds every free name |
+| 409 | the printer could not open the folder, which may be missing |
 | 415 | the file is not `.gcode` or `.bgcode` |
 | 503 | the module is starting, the Save to storage storage is gone, or the module failed and logged why |
 
@@ -162,7 +190,7 @@ Off, the file is deleted here once it landed.
 - the data folder, for the staged bodies and the print folder
 - the `operate` check, so a person who may only view a printer is refused
   before the printer is asked
-- the two staged upload routes, with their limit
+- the two staged upload routes, with their limit. The form route now carries every upload from PrusaSlicer, so removing it stops them
 - the `Print-After-Upload` header, which the module requires. Without it,
   Upload and Print would put the file on the printer and still report a
   print. So the server does not start the module until the operator grants

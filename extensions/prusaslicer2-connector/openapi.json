@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "prusaslicer2-connector",
-    "version": "0.1.5",
+    "version": "0.1.6",
     "description": "The PrusaLink routes the prusaslicer2-connector module serves to PrusaSlicer 2, one set for each printer of this server. Every path is relative to the mount the host assigns."
   },
   "security": [
@@ -21,7 +21,7 @@
       "get": {
         "operationId": "linkVersion",
         "summary": "The PrusaLink version of one printer",
-        "description": "PrusaSlicer's connection test. It reads api and text, and from capabilities whether it sends the file with PUT. The printer is read first, so a wrong address or a credential that cannot see the printer fails the test.",
+        "description": "PrusaSlicer's connection test. It reads api and text, and from capabilities whether it sends the file with PUT. The answer is no, so PrusaSlicer sends a form. The printer is read first, so a wrong address or a credential that cannot see the printer fails the test.",
         "parameters": [
           {
             "name": "printer",
@@ -121,7 +121,7 @@
       "put": {
         "operationId": "linkPutFile",
         "summary": "Upload a file, and print it or not",
-        "description": "The body is the file. With Print-After-Upload: ?1 the printer starts it. A printer that holds a file of that name already gets it under a numbered name. Without the header the file lands on the printer and nothing starts. The host writes the body to disk first, up to the limit the operator approved.",
+        "description": "The body is the file. It takes no folder: the file lands in the root of the USB drive. With Print-After-Upload: ?1 the printer starts it. A printer that holds a file of that name already gets it under a numbered name. Without the header the file lands on the printer and nothing starts. The host writes the body to disk first, up to the limit the operator approved.",
         "parameters": [
           {
             "name": "printer",
@@ -265,7 +265,7 @@
       "post": {
         "operationId": "linkPostFile",
         "summary": "Upload a file in a form, and print it or not",
-        "description": "The form PrusaSlicer 2.5 and older send: the file in the part named file, its folder in path and print=true to start it. The rest is as for PUT. A folder is refused.",
+        "description": "The form PrusaSlicer sends because the version answer says no to PUT: the file in the part named file, its folder in path and print=true to start it. The file lands in that folder of the printer's USB drive, and the printer must already hold the folder. The rest is as for PUT.",
         "parameters": [
           {
             "name": "printer",
@@ -306,7 +306,7 @@
                   },
                   "path": {
                     "type": "string",
-                    "description": "The folder. Only an empty folder is taken."
+                    "description": "The folder on the printer's USB drive, relative to its root, with / between names. A backslash is read as a slash. Empty is the root."
                   },
                   "print": {
                     "type": "string",
@@ -326,7 +326,7 @@
             "description": "The printer started the file, or the file is on its way to the printer."
           },
           "400": {
-            "description": "The body is not a form with a file, the form names a folder, or the file name is not one a printer accepts.",
+            "description": "The body is not a form with a file, the folder is not one a printer accepts, or the file name is not one a printer accepts.",
             "content": {
               "application/json": {
                 "schema": {
@@ -366,7 +366,7 @@
             }
           },
           "409": {
-            "description": "The printer is not ready to print, refused the file, or the printer or the server is busy.",
+            "description": "The printer is not ready to print, refused the file, or the printer or the server is busy. Also the printer could not open the folder: it may be missing, and the server cannot tell it from another failure to read it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -651,7 +651,7 @@
             "properties": {
               "upload-by-put": {
                 "type": "boolean",
-                "description": "Always true: the file may come with PUT."
+                "description": "Always false: PrusaSlicer is told to send a form, which carries the folder. The PUT route stays for other clients."
               }
             }
           }

@@ -3,6 +3,16 @@
 What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host.
 
+## 0.1.6 - 2026-12-16
+
+### Fixed
+
+- An upload from PrusaSlicer into a folder now lands in that folder of the printer's USB drive, at any size. Before, a file over 1 MiB got 413 and a smaller one 404. A folder the printer cannot open is refused with a message that says so, and the printer must already hold the folder.
+
+### Changed
+
+- PrusaSlicer 2.6 and later now sends the file as a form too. So the limit of the form route applies to every upload from PrusaSlicer, and an upload needs twice its size on this server while it runs. An operator who removed that route has to allow it again. The PUT route stays for other PrusaLink clients and takes no folder.
+
 ## 0.1.5 - 2026-12-16
 
 ### Fixed

@@ -31,7 +31,7 @@ Lets PrusaSlicer 2.4 and later send a print to each printer of this server as it
 
 | | |
 |---|---|
-| version | 0.1.5 |
+| version | 0.1.6 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/prusaslicer2-connector` |
 | namespace | `com.github.aux.prusa3d.prusaslicer2-connector` |
@@ -48,7 +48,7 @@ Lets PrusaSlicer 2.4 and later send a print to each printer of this server as it
 ## What it needs {#what-it-needs}
 
 - a server release `>=0.1.0-beta.2`
-- the server methods `access.check`, `device.get`, `device.print`, `device.send`, `storage.stat`, `storage.write`
+- the server methods `access.check`, `device.files`, `device.get`, `device.print`, `device.send`, `storage.stat`, `storage.write`
 - to ask whether a person may `operate`, approved at install
 - a data directory of its own, which an update and a removal keep
 - routes whose request body the server writes into its data directory, with the largest body each asks for: `PUT /printers/{printer}/api/v1/files/{storage}/{name} up to 1024 MiB`, `POST /printers/{printer}/api/files/{storage} up to 1024 MiB`

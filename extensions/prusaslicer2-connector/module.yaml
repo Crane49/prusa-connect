@@ -9,7 +9,7 @@ title: PrusaSlicer 2 Connector
 summary: Lets PrusaSlicer 2.4 and later send a print to each printer of this server as it sends one to a printer with PrusaLink.
 codeowner: Prusa Research
 kind: sink
-version: 0.1.5
+version: 0.1.6
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 contract_major: 1
 openapi: openapi.json
@@ -47,18 +47,19 @@ needs:
 
 routes:
   # The G-code. The host writes it into staged/ of the data folder. The
-  # operator approves the limit at install and may change it later. PrusaSlicer
-  # 2.6 and later sends the file with PUT, and older releases with POST in a
-  # form.
+  # operator approves the limit at install and may change it later. The
+  # version answer tells PrusaSlicer to send a form, so POST carries every
+  # upload from PrusaSlicer. PUT stays for other PrusaLink clients and takes
+  # no folder.
   staged:
     - method: PUT
       path: /printers/{printer}/api/v1/files/{storage}/{name}
       max_mib: 1024
-      title: Upload from PrusaSlicer 2.6 and later
+      title: Upload from other PrusaLink clients
     - method: POST
       path: /printers/{printer}/api/files/{storage}
       max_mib: 1024
-      title: Upload from PrusaSlicer 2.5 and older
+      title: Upload from PrusaSlicer
   # The one header the module reads beyond the usual ones. PrusaSlicer says
   # with it whether the printer starts the file. Without it every Upload and
   # Print would only keep the file and still answer success, so the module

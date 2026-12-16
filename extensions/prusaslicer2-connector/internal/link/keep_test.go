@@ -269,7 +269,7 @@ func TestAKeptFormUploadSavesFlatAndSendsToTheFolder(t *testing.T) {
 	r := newRig(t)
 	r.keep(`{"storage": "local", "folder": "prints"}`)
 
-	body, contentType := formBody(t, "false", "plast/petg", "benchy.gcode", "G28\n")
+	body, contentType := formBody(t, "false", "plast/petg", "benchy.gcode")
 	r.stage(body)
 
 	rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
