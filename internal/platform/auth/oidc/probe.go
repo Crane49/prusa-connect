@@ -3,6 +3,7 @@ package oidc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -153,25 +154,12 @@ func readOAuthError(response *http.Response) ([]byte, oauthError) {
 // client id and the redirect address. One that answers 4xx refused them,
 // which is how most issuers report an address that is not registered. An
 // issuer may also show that refusal on a page it answers 200 with, so a pass
-// here is not proof.
+// here is not proof. Microsoft Entra ID answers 200 for any address, so
+// probeEntraRedirect asks it again.
 func (c *Client) ProbeRedirect(ctx context.Context) Finding {
-	pkce, err := NewPKCE()
+	response, err := c.openAuthorization(ctx, false)
 	if err != nil {
-		return Finding{Verdict: VerdictUnknown, Detail: err.Error()}
-	}
-
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		c.AuthorizationURL("prusa-connect-probe", "prusa-connect-probe", pkce), nil)
-	if err != nil {
-		return Finding{Verdict: VerdictUnknown, Detail: err.Error()}
-	}
-
-	stay := *c.http
-	stay.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
-	response, err := stay.Do(request)
-	if err != nil {
-		return Finding{Verdict: VerdictFailed, Detail: fmt.Sprintf("get %s: %v", c.meta.AuthorizationEndpoint, err)}
+		return probeError(err)
 	}
 	defer func() { _ = response.Body.Close() }()
 
@@ -193,12 +181,105 @@ func (c *Client) ProbeRedirect(ctx context.Context) Finding {
 
 		return Finding{Verdict: VerdictPassed, Detail: "the issuer sends the browser on to sign in"}
 	case response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices:
+		if response.Header.Get(entraServerHeader) != "" {
+			return c.probeEntraRedirect(ctx)
+		}
+
 		return Finding{Verdict: VerdictPassed, Detail: "the issuer answered with a page"}
 	case response.StatusCode >= http.StatusBadRequest && response.StatusCode < http.StatusInternalServerError:
 		return Finding{Verdict: VerdictFailed, Detail: statusAnd(response.StatusCode, titleOf(body), nil)}
 	default:
 		return Finding{Verdict: VerdictUnknown, Detail: statusAnd(response.StatusCode, titleOf(body), nil)}
 	}
+}
+
+// entraServerHeader is the header every answer of Microsoft Entra ID's sign-in
+// service carries.
+const entraServerHeader = "X-Ms-Ests-Server"
+
+// probeEntraRedirect asks Entra for a silent sign-in (prompt=none). Entra shows
+// its sign-in page for any redirect address and names one it does not know
+// only after the user signs in. A silent sign-in cannot sign anyone in, so
+// Entra sends the browser back with login_required, and it does that only to
+// an address registered for the client. It keeps the browser on its own page
+// for any other address.
+func (c *Client) probeEntraRedirect(ctx context.Context) Finding {
+	response, err := c.openAuthorization(ctx, true)
+	if err != nil {
+		return probeError(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	body, _ := io.ReadAll(io.LimitReader(response.Body, maxProbeBytes))
+	location := response.Header.Get("Location")
+
+	switch {
+	case response.StatusCode >= http.StatusMultipleChoices && response.StatusCode < http.StatusBadRequest &&
+		strings.HasPrefix(location, c.config.RedirectURI):
+		return Finding{
+			Verdict: VerdictPassed,
+			Detail:  "Microsoft Entra ID sends the browser back to " + c.config.RedirectURI,
+		}
+	case response.StatusCode >= http.StatusMultipleChoices && response.StatusCode < http.StatusBadRequest &&
+		errorPage(location):
+		return Finding{Verdict: VerdictFailed, Detail: "the issuer sends the browser to an error page: " + location}
+	case response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices:
+		return Finding{
+			Verdict: VerdictFailed,
+			Detail: "Microsoft Entra ID does not send the browser back to " + c.config.RedirectURI +
+				": the client id or the redirect address is not registered",
+		}
+	case location != "":
+		return Finding{Verdict: VerdictUnknown, Detail: "Microsoft Entra ID sends the browser to " + location}
+	default:
+		return Finding{Verdict: VerdictUnknown, Detail: statusAnd(response.StatusCode, titleOf(body), nil)}
+	}
+}
+
+// errNotAsked is a probe request that could not be built, so the issuer was
+// never asked and its answer is unknown.
+var errNotAsked = errors.New("the probe request could not be built")
+
+// probeError is the verdict on a request that got no answer: unknown when it
+// was never sent, and failed when the issuer could not be reached.
+func probeError(err error) Finding {
+	if errors.Is(err, errNotAsked) {
+		return Finding{Verdict: VerdictUnknown, Detail: err.Error()}
+	}
+
+	return Finding{Verdict: VerdictFailed, Detail: err.Error()}
+}
+
+// openAuthorization opens the authorization endpoint without following a
+// redirect, asking for a silent sign-in when silent is set. The caller closes
+// the answer's body.
+func (c *Client) openAuthorization(ctx context.Context, silent bool) (*http.Response, error) {
+	pkce, err := NewPKCE()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errNotAsked, err)
+	}
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		c.AuthorizationURL("prusa-connect-probe", "prusa-connect-probe", pkce), nil)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errNotAsked, err)
+	}
+
+	if silent {
+		query := request.URL.Query()
+		query.Set("prompt", "none")
+		request.URL.RawQuery = query.Encode()
+	}
+
+	stay := *c.http
+	stay.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	response, err := stay.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("get %s: %w", c.meta.AuthorizationEndpoint, err)
+	}
+
+	return response, nil
 }
 
 // errorPage reports a redirect to the issuer's own error page, which is how
