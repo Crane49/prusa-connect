@@ -86,6 +86,21 @@
 <Story name="Prepare The File" args={{ ...ports, connection }} />
 
 <Story
+  name="Prepare The File In A Container"
+  args={{
+    ...ports,
+    connection: {
+      ...connection,
+      host: '192.168.1.9',
+      wsUrl: 'ws://192.168.1.9:8080/p/ws',
+      registerUrl: 'http://192.168.1.9:8080/p/register',
+      contained: true,
+    },
+    addressHref: '/settings/server/network',
+  }}
+/>
+
+<Story
   name="Prepare The File – Own Authority"
   args={{
     ...ports,

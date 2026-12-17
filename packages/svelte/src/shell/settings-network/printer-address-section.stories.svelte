@@ -126,6 +126,16 @@
   />
 </Story>
 
+<Story name="Automatic In A Container On A Network Page" asChild>
+  <PrinterAddressSection
+    source={sourceOf({
+      hosts: [],
+      contained: true,
+    })}
+    page={lan}
+  />
+</Story>
+
 <Story name="Saving" asChild>
   <PrinterAddressSection
     source={sourceOf(

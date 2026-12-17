@@ -717,6 +717,22 @@ describe('AddPrinterScreen, the address in the file', () => {
     },
   );
 
+  it('names the port and says to change it when the page address is all a container can give', async () => {
+    await render(AddPrinterScreen, {
+      props: screen({
+        connection: { ...lan, reason: 'page', contained: true },
+      }),
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          /Printers will connect to 192\.168\.1\.9, port 8080 \(this page's address\)\. If you published another port for printers, change this address\./,
+        ),
+      )
+      .toBeVisible();
+  });
+
   it('links to where the address is changed, when the host names the place', async () => {
     const { rerender } = await render(AddPrinterScreen, {
       props: screen({

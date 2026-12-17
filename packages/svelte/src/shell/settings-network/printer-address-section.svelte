@@ -220,9 +220,11 @@
               <Label variant="option" for={`${id}-automatic`}>
                 {t('settingsNetwork.printerAddress.auto.label')}
               </Label>
-              <Badge variant="secondary" size="sm">
-                {t('settingsNetwork.printerAddress.auto.badge')}
-              </Badge>
+              {#if !held.contained}
+                <Badge variant="secondary" size="sm">
+                  {t('settingsNetwork.printerAddress.auto.badge')}
+                </Badge>
+              {/if}
             </div>
             <span
               id={`${id}-automatic-hint`}
@@ -230,9 +232,12 @@
             >
               {automatic.reason === 'unreachable'
                 ? t('settingsNetwork.printerAddress.unreachable')
-                : t('settingsNetwork.printerAddress.auto.hint', {
-                    address: automatic.origin.host,
-                  })}
+                : t(
+                    held.contained
+                      ? 'settingsNetwork.printerAddress.auto.hintContained'
+                      : 'settingsNetwork.printerAddress.auto.hint',
+                    { address: automatic.origin.host },
+                  )}
             </span>
           </div>
         </div>

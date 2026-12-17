@@ -97,6 +97,12 @@ export interface AutoConnect {
   /** Why the file names this host. */
   reason: AddressReason;
   /**
+   * True when the server runs in a container and so cannot see the ports it
+   * is published on. The address of the page is then a guess at the one
+   * printers use, and the screen says so.
+   */
+  contained?: boolean | undefined;
+  /**
    * True when the server's configuration file names the address, so this
    * page cannot change it.
    */

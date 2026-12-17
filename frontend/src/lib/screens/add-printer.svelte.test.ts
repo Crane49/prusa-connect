@@ -424,6 +424,21 @@ describe('the add-printer page', () => {
         .toBeVisible();
     });
 
+    it('says the page address is a guess when the server runs in a container', async () => {
+      await openAt(
+        'http://192.168.1.9:8080/printers/add',
+        held({ hosts: [], contained: true }),
+      );
+
+      await expect
+        .element(
+          page.getByText(
+            /port 8080 \(this page's address\)\. If you published another port for printers, change this address\./,
+          ),
+        )
+        .toBeVisible();
+    });
+
     it('warns about a saved .local name', async () => {
       await openAt(
         LAN,

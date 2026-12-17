@@ -106,6 +106,23 @@ describe('PrinterAddressSection', () => {
       .toBeVisible();
   });
 
+  it('does not recommend Automatic from a container, where it can only copy the page address', async () => {
+    await open({ ...AUTOMATIC, hosts: [], contained: true }, LAN);
+
+    await expect.element(radio(/^Automatic/)).toBeChecked();
+    await expect.element(page.getByText('Recommended')).not.toBeInTheDocument();
+    await expect
+      .element(
+        page.getByText(
+          "Uses this page's address. Now 192.168.1.9:8080. If printers connect on another port, choose Other address.",
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(page.getByText(/Follows this server/))
+      .not.toBeInTheDocument();
+  });
+
   it('lists one row per network address with its interface and what fixed means', async () => {
     await open({
       ...AUTOMATIC,

@@ -28,6 +28,7 @@
   "settingsNetwork.origins.removeNamed": "Remove {origin}",
   "settingsNetwork.printerAddress.auto.badge": "Recommended",
   "settingsNetwork.printerAddress.auto.hint": "Follows this server. Now {address}",
+  "settingsNetwork.printerAddress.auto.hintContained": "Uses this page's address. Now {address}. If printers connect on another port, choose Other address.",
   "settingsNetwork.printerAddress.auto.label": "Automatic",
   "settingsNetwork.printerAddress.fixed.hint": "Fixed. Stays even if the server's address changes.",
   "settingsNetwork.printerAddress.heading": "Address for printers",

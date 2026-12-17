@@ -88,6 +88,7 @@
     wsUrl: `${tls ? 'wss' : 'ws'}://${address.host}${WEBSOCKET_PATH}`,
     registerUrl: `${address.origin}${REGISTER_PATH}`,
     reason: target.reason,
+    contained: held?.contained,
     fixed,
     stale,
   });

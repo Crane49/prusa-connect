@@ -3,6 +3,7 @@
   "addPrinter.address.configured": "Printers will connect to {host} (set in config.yaml).",
   "addPrinter.address.detected": "Printers will connect to {host} (found by the server, check it).",
   "addPrinter.address.page": "Printers will connect to {host} (this page's address).",
+  "addPrinter.address.pageContained": "Printers will connect to {host}, port {port} (this page's address). If you published another port for printers, change this address.",
   "addPrinter.address.saved": "Printers will connect to {host} (saved in settings).",
   "addPrinter.approve": "Approve",
   "addPrinter.approveFor": "Approve {printer}, code {code}",

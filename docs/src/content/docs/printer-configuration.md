@@ -306,7 +306,10 @@ only selects, and **Save** stores the choice once it differs from what the
 server holds.
 
 - **Automatic** is recommended. It stores nothing, so the address follows the
-  server, and the row shows the address in use now.
+  server, and the row shows the address in use now. A server in a container
+  cannot see the ports it is published on, so there Automatic is not
+  recommended: it uses the address of the page. When printers connect on
+  another port, choose **Other address**.
 - One row per network address of the server, with the name of its interface.
   The row shows the origin a printer dials at that address. The server builds
   it from the listener printers use: its scheme, and the port of their own

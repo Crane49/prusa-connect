@@ -68,7 +68,13 @@
       case 'saved':
         return t('addPrinter.address.saved', { host });
       case 'page':
-        return t('addPrinter.address.page', { host });
+        return connection.contained === true
+          ? t('addPrinter.address.pageContained', {
+              host,
+              // Text, so the message does not group the digits as 8,080.
+              port: String(connection.port),
+            })
+          : t('addPrinter.address.page', { host });
       case 'detected':
         return t('addPrinter.address.detected', { host });
       case 'unreachable':
