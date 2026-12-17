@@ -247,8 +247,10 @@ meaning on the wire that nothing produces.
      |    builds the frame, puts it on the queue, waits for the event that
      |    carries its id. A command offered while the printer is away waits
      |    for it rather than failing: the caller's context bounds the wait.
-     |    START_PRINT is the exception: it is refused at once with
-     |    SESSION_ENDED while the printer is away
+     |    Two cases are answered at once and not queued. START_PRINT is
+     |    refused with SESSION_ENDED while the printer is away. A person's
+     |    command is refused with COMMAND_REFUSED_WITHOUT_REASON while the
+     |    printer runs a filament load, unload or change
      v
  [6] Session.pump -> deliver
                                       internal/connector/xbuddy/session.go:651

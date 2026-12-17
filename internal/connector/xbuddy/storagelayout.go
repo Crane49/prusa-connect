@@ -90,14 +90,15 @@ func sameMountpoint(storage connectorapi.Storage) func(connectorapi.Storage) boo
 // probeFolderStorages asks the machine about each folder its layout reports as
 // a storage, and holds whether it lists. A machine with no such folder is
 // asked nothing. An unanswered probe leaves the last answer standing, because
-// it says nothing about the drive.
+// it says nothing about the drive, and so does one refused for a filament
+// command the printer took after the SEND_INFO.
 func (s *Session) probeFolderStorages(ctx context.Context) {
 	for _, folder := range s.storageLayout().folders {
 		result, err := s.Do(ctx, connectorapi.Command{
 			Verb: connectorapi.VerbSendFileInfo,
 			Args: map[string]string{"path": folder.Mountpoint},
 		})
-		if err != nil {
+		if err != nil || refusedUnasked(result) {
 			continue
 		}
 

@@ -467,10 +467,14 @@ func (p *Printer) startFilament(id uint32, line string) bool {
 	p.busyUntil = op.end
 	p.state = stateBusy
 
-	// A paused print keeps the Printing FSM open, so the firmware reports a
-	// load then as PRINTING (get_state in src/state/printer_state.cpp).
+	// A paused print keeps the Printing FSM open. The firmware source reports
+	// the load dialog over it as ATTENTION, and as PRINTING with the MMU on
+	// (get_state in src/state/printer_state.cpp).
 	if p.busyResume == statePaused {
-		p.state = statePrinting
+		p.state = stateAttention
+		if p.hasMMU() {
+			p.state = statePrinting
+		}
 	}
 
 	return true
@@ -571,7 +575,10 @@ func (p *Printer) finishFilamentLocked() {
 	}
 
 	p.filamentOp = nil
-	p.filamentDone = append(p.filamentDone, op.id)
+
+	if !p.filamentEndLost {
+		p.filamentDone = append(p.filamentDone, op.id)
+	}
 }
 
 // takeFilamentDone returns the ids of the frames whose load or unload ended

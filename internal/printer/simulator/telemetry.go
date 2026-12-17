@@ -543,6 +543,13 @@ func (p *Printer) SetJobID(id uint32) {
 	p.nextJobID = id
 }
 
+// loadsOverAPrint reports whether a load or unload runs on a paused print,
+// which a printer without an MMU reports as ATTENTION. The caller holds the
+// lock.
+func (p *Printer) loadsOverAPrint() bool {
+	return p.filamentOp != nil && p.busyResume == statePaused
+}
+
 // startJob begins a print and reports whether the printer was free to take one.
 // A machine already printing has one job, so a second START_PRINT is refused
 // and does not replace what is on the bed.
@@ -550,7 +557,7 @@ func (p *Printer) startJob(id uint32, path string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if p.state == statePrinting || p.state == statePaused {
+	if p.state == statePrinting || p.state == statePaused || p.loadsOverAPrint() {
 		return false
 	}
 
@@ -600,7 +607,7 @@ func (p *Printer) setIdleState(state string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if p.state == statePrinting || p.state == statePaused {
+	if p.state == statePrinting || p.state == statePaused || p.loadsOverAPrint() {
 		return false
 	}
 

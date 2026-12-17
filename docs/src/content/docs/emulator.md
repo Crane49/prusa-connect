@@ -177,8 +177,8 @@ command for it: `M701` and `M702`. `O` on a load is the colour, the decimal
 number of `0xrrggbb`. The printer heats the nozzle for the first
 half of the load and moves the filament for the second half. It reports `BUSY`
 for the whole time and sends `FINISHED` and a fresh `INFO` at the end. On a
-paused print it reports `PRINTING` instead, as the firmware does, and `PAUSED`
-again at the end. While a
+paused print it reports `ATTENTION` instead, or `PRINTING` with the MMU on, as
+the firmware source says, and `PAUSED` again at the end. While a
 load or unload runs it refuses every other command, as the firmware does. On an
 MMU, `M701` loads only the slot that `P` names. Without `P` it does nothing.
 `M702` unloads the slot `T` names, or with no `T` the slot the last load

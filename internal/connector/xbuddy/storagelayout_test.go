@@ -128,3 +128,53 @@ func TestAnHT90WithNoStorageListKeepsItsStorages(t *testing.T) {
 		})
 	}
 }
+
+// The driver asks for the storages again on a root listing, and on the HT90
+// that probes the drive's folder. During a load that ask is refused at once,
+// without a place in the queue, and the drive is still reported.
+func TestAnHT90KeepsItsDriveWhileItLoadsFilament(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		rig := start(t, "MK4", withAutoRegistration, withReceiveBuffer, withPrinter(func(cfg *simulator.Config) {
+			cfg.PrinterType = "6.1.0"
+			cfg.Storages = []simulator.Storage{{Mountpoint: "/local", Type: "LOCAL", FreeSpace: 1 << 30}}
+			cfg.Files = []simulator.File{
+				{Path: "/local/usb", Folder: true},
+				{Path: "/local/usb/part.gcode", Size: 4096},
+			}
+			cfg.ToolTree, cfg.FilamentDuration = true, personAtThePrinter
+		}))
+		defer rig.stop(t)
+
+		session := rig.connect(t)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+
+		loaded := loadInBackground(t, rig, session)
+		files := filesOf(t, rig.spy.inner)
+
+		started := time.Now()
+
+		if _, err := files.List(rig.ctx, ""); err != nil {
+			t.Fatalf("list the root during the load: %v", err)
+		}
+
+		if waited := time.Since(started); waited != 0 {
+			t.Errorf("the root listing during a load answered after %v, want at once", waited)
+		}
+
+		storages, err := files.Storages(rig.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got, want := storageNames(storages), []string{"local:LOCAL", "usb:USB"}; !slices.Equal(got, want) {
+			t.Errorf("during a load the HT90 reports storages %v, want %v", got, want)
+		}
+
+		if err = <-loaded; err != nil {
+			t.Fatalf("load: %v", err)
+		}
+	})
+}

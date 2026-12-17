@@ -169,6 +169,12 @@ func (s *Session) noteMachineState(state string) {
 		return
 	}
 
+	if watch := s.printWatch.Load(); watch != nil {
+		watch.note(connectorapi.StateName(state))
+	}
+
+	s.nudgeFilament()
+
 	end := state
 	if s.printWasAbandoned(previous, state) {
 		end = stateStopped

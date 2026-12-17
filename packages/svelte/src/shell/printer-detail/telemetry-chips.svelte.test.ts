@@ -519,18 +519,15 @@ describe('TelemetryChips', () => {
   });
 
   // A load holds the printer until it finishes, which may wait for a person
-  // at the printer, so the chip says so and holds the other buttons.
+  // at the printer. The store sends other verbs meanwhile, so the chip says
+  // a load is running and holds the buttons of its own menu.
   it('says a load is running and sends nothing until it ends', async () => {
     const onCommand = vi.fn();
     const { rerender } = await render(TelemetryChips, {
       props: {
         telemetry: silent,
         device: filament,
-        commands: {
-          onCommand,
-          sending: true,
-          pending: 'core.command.load_filament',
-        },
+        commands: { onCommand, pending: 'core.command.load_filament' },
       },
     });
 
@@ -772,11 +769,7 @@ describe('TelemetryChips', () => {
         props: {
           telemetry: silent,
           device: changer,
-          commands: {
-            onCommand,
-            sending: true,
-            pending: 'core.command.change_filament',
-          },
+          commands: { onCommand, pending: 'core.command.change_filament' },
         },
       });
 
@@ -1241,6 +1234,31 @@ describe('TelemetryChips', () => {
         'core.command.load_filament',
         { filament: 'PETG' },
       );
+    });
+
+    // The store sends other verbs while the printer runs a load, so the chip
+    // itself keeps the picker away until the load ends.
+    it('draws no picker while the printer runs a load', async () => {
+      await render(FilamentPickerProbe, {
+        props: {
+          telemetry: silent,
+          device: colored,
+          commands: {
+            onCommand: vi.fn(),
+            pending: 'core.command.load_filament',
+          },
+          pick: orange,
+        },
+      });
+
+      await page.getByRole('button', { name: /Loading filament/ }).click();
+      const surface = await openSurface();
+      await expect
+        .element(surface.getByRole('button', { name: 'PETG' }))
+        .toBeDisabled();
+      await expect
+        .element(surface.getByRole('button', { name: 'Orange spool' }))
+        .not.toBeInTheDocument();
     });
 
     // A pick is sent at once, so no picker is drawn where nothing can be

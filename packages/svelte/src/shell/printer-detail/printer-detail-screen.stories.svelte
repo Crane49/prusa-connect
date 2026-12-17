@@ -430,17 +430,14 @@
 </Story>
 
 <!-- A load runs until the printer finishes it, which may wait for a person
-     at the printer: the material chip says so and the buttons wait. -->
+     at the printer: the material chip says so and its own buttons wait.
+     Every other control still sends. -->
 <Story name="Loading Filament" asChild>
   <PrinterDetailScreen
     deviceId={oneHeadWithAFeeder.id}
     device={oneHeadWithAFeeder}
     telemetry={toolTelemetry}
-    commands={{
-      ...commands,
-      sending: true,
-      pending: 'core.command.load_filament',
-    }}
+    commands={{ ...commands, pending: 'core.command.load_filament' }}
     printerCount={1}
     tab="status"
     {onTabChange}
@@ -466,17 +463,13 @@
 </Story>
 
 <!-- A change runs until the printer finishes both the unload and the load:
-     the material chip says so and the buttons wait. -->
+     the material chip says so and its own buttons wait. -->
 <Story name="Changing Filament" asChild>
   <PrinterDetailScreen
     deviceId={loadedHead.id}
     device={loadedHead}
     {telemetry}
-    commands={{
-      ...commands,
-      sending: true,
-      pending: 'core.command.change_filament',
-    }}
+    commands={{ ...commands, pending: 'core.command.change_filament' }}
     printerCount={1}
     tab="status"
     {onTabChange}

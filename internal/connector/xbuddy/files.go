@@ -104,7 +104,7 @@ func (s *Session) listDirectory(
 		// error state" and no machine reason at all. The machine reason is the
 		// field to branch on; the human one is also the fault's message,
 		// because the message is the detail a person reads under the title.
-		said := humanReason(result.Raw)
+		said := whyRefused(result)
 
 		message := said
 		if message == "" {

@@ -104,7 +104,7 @@ func (s *Session) sendStopTransfer(ctx context.Context, on *link, what slog.Attr
 			}()
 		}
 
-		if _, err := s.Do(bounded, connectorapi.Command{Verb: VerbStopTransfer}); err != nil {
+		if _, err := s.Do(asOwn(bounded), connectorapi.Command{Verb: VerbStopTransfer}); err != nil {
 			s.logDebug(detached, "the printer was not told to stop a transfer nobody is waiting for",
 				what, slog.String("error", err.Error()))
 		}

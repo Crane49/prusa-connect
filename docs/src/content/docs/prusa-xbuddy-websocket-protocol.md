@@ -770,11 +770,45 @@ G-code ends, for at most the command deadline.
 
 A filament load, unload or change, `M701`, `M702` or `M1600`, settles on
 `FINISHED`, `FAILED` or `REJECTED` instead. It runs for minutes, and `ACCEPTED` says nothing
-about whether the filament moved. The server waits for it for at most ten
-minutes, or the command deadline if that is longer. An unload heats the nozzle
-first, and a load waits for a person at the printer. Other commands wait in the
-queue meanwhile. The HTTP caller of `POST /api/v1/devices/{id}/commands` does
-not wait that long. It is answered on `ACCEPTED` with `"ok": true`,
+about whether the filament moved. An unload heats the nozzle first, and a load
+waits for a person at the printer, for as long as that person takes. The
+printer reports `BUSY` for all of it. A load, unload or change sent while the
+screen of a print is open is the exception. That is a paused print, and a print
+that ended and still shows its last screen. The firmware source reports it then
+as `PRINTING` with the MMU on, and also while the printer asks for the filament
+type. Without the MMU it is `ATTENTION` otherwise, and some questions of the MMU
+are `ATTENTION` too. This was read from the source and not measured on a
+printer.
+
+The server gives the printer ten minutes, or the command deadline if that is
+longer, to answer `ACCEPTED` and report such a state. From then on it waits for
+as long as the printer stays in that state, up to twelve hours. A printer that
+goes back to its earlier state has the rest of that first time, and at least
+one command deadline, to send the answer. A
+wait that ends without an answer settles the command as `timed_out` with
+`core.printer/COMMAND_UNANSWERED`. A connection that drops during the wait ends
+it too, so a load the printer finishes after it reconnects is recorded as
+outcome unknown.
+
+The wait ends in the same way, and at once, when the printer goes on to print.
+A print would otherwise find its queue held and its pause and stop refused.
+For a command sent to a printer that reported `IDLE`, any `PRINTING` report is
+a print. For a command sent in another state, a `PRINTING` report counts only
+after the printer left the states the command is sent in and reported one of
+them again.
+
+The printer refuses every other command until the filament command ends. So a
+command a person sends meanwhile is not sent. The server answers it at once as
+refused, with `core.printer/COMMAND_REFUSED_WITHOUT_REASON`, as the printer
+would. A command that waited when the printer answered `ACCEPTED` is refused
+then. A file listing, an upload or a file change a person asks for is refused
+with its own code, and the reason says the printer is busy with filament. A
+background read, such as a file listing the server reads ahead, waits in the
+queue, unless a person starts to wait for it. The server's own `STOP_TRANSFER`
+waits there too.
+
+The HTTP caller of `POST /api/v1/devices/{id}/commands` does
+not wait for the filament command to end. It is answered on `ACCEPTED` with `"ok": true`,
 `"pending": true` and the `command_id`, and reads how the load ended from
 `GET /api/v1/commands/{command_id}` once its `status` is set.
 

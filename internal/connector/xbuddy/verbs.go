@@ -196,8 +196,8 @@ type verb struct {
 	// FINISHED or FAILED that ends it, and not by the ACCEPTED that starts it.
 	// M701 and M702 run for minutes, the firmware refuses every other command
 	// until they end, and an ACCEPTED says nothing about whether the load or
-	// unload happened. Such a verb waits for the filament deadline: see
-	// Session.deadlineFor.
+	// unload happened. Such a verb waits for as long as the printer works on
+	// it: see Session.awaitFilament.
 	settlesOnFinish bool
 	// settlesOnWrite marks a verb the firmware carries out without answering.
 	// M997 resets the board within milliseconds of reading it and the socket

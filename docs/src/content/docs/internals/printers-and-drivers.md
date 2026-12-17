@@ -205,8 +205,24 @@ sequenceDiagram
    `awaitRunning` holds the queue until then, for at most the same deadline.
    `LOAD_FILAMENT`, `UNLOAD_FILAMENT` and `CHANGE_FILAMENT` are marked
    `settlesOnFinish`: their `ACCEPTED` answers nothing, and the call waits for
-   `FINISHED`, `FAILED` or `REJECTED` for ten minutes or the command deadline,
-   whichever is longer.
+   `FINISHED`, `FAILED` or `REJECTED` in `awaitFilament`. The printer has ten
+   minutes, or the command deadline if that is longer, to start. A working
+   state is `BUSY`. Over the screen of a print it is `PRINTING` with the MMU
+   on or while the printer asks for the filament type, and `ATTENTION`
+   otherwise, as the firmware source says. Once the
+   printer took the command and reports one, the call waits for as long as it
+   does, up to `filamentCeiling`, twelve hours. A printer that leaves that
+   state has the rest of its time to start, and at least one command deadline,
+   to answer. `printWatch` ends the wait at once when the printer goes on to
+   print, so a print does not find the queue held. `noteMachineState` gives it
+   every state the printer reports, in order.
+   Until the call ends, `Do` sends no command of a person's and answers it at
+   once with `COMMAND_REFUSED_WITHOUT_REASON`, as the printer would: see
+   `refusedForFilament`. `markStarted` answers a person's command that
+   already waits in the same way. A listing, a transfer and a file change
+   carry `filamentReason` in their own refusal. A command marked
+   `lane.Background` still waits in the queue, until a person starts to wait
+   for it. So does the driver's own `STOP_TRANSFER`, sent under `asOwn`.
    The `ACCEPTED` closes the `lane.Started` mark the host put on the context.
    `Command` then answers its HTTP caller pending with the command id, and the
    settled frame is written when the load ends.

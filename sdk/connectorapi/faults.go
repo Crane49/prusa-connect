@@ -121,7 +121,9 @@ var (
 	// CommandRefusedWithoutReason reports a device that refused a command and
 	// gave no reason. The text a person reads says the printer is busy with
 	// another command. A driver must not put words of its own in
-	// machine_reason. The command did not run, so a retry is safe.
+	// machine_reason. The command did not run, so a retry is safe. A driver
+	// may answer it without sending the command, while the device runs a
+	// command during which it refuses every other one this way.
 	CommandRefusedWithoutReason = fault.Register(
 		fault.DomainPrinter(), "COMMAND_REFUSED_WITHOUT_REASON", statusConflict, fault.Document(
 			"The printer is busy with another command and refused this one",

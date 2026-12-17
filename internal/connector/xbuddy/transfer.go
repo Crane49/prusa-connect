@@ -408,7 +408,7 @@ func refusedStart(path string, result connectorapi.Result) error {
 		With(
 			fault.StringParam("path", path),
 			fault.StringParam("machine_reason", result.MachineReason),
-			fault.StringParam("reason", explainedStart(humanReason(result.Raw))),
+			fault.StringParam("reason", explainedStart(whyRefused(result))),
 		).
 		Wrap(connectorapi.ErrTransferRefused)
 }

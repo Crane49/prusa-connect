@@ -163,6 +163,12 @@ type Session struct {
 	// it is on now. A state from before a reconnect is not this printer's
 	// answer: it may have started a print from its own screen meanwhile.
 	stateHeard atomic.Bool
+	// filamentMoved wakes the pump when the printer's state moves or the
+	// printer takes a verb marked settlesOnFinish. See Session.awaitFilament.
+	filamentMoved chan struct{}
+	// printWatch follows the printer's states while deliver has a verb marked
+	// settlesOnFinish on the wire, and is nil at any other time.
+	printWatch atomic.Pointer[printWatch]
 	// jobState is the word this session last wrote to /job/state, nil before it
 	// has written one. It is what lets the end of a print stick: see
 	// noteThePrintEnded.
@@ -337,6 +343,8 @@ type call struct {
 	// background marks a command no person is waiting for. It is guarded by
 	// the queue's lock and cleared when the command is promoted.
 	background bool
+	// own marks a command sent under asOwn.
+	own bool
 	// started is the host's mark for a command the printer has taken, closed
 	// on the ACCEPTED of a verb marked settlesOnFinish. It is nil when the
 	// host did not ask.
@@ -346,6 +354,9 @@ type call struct {
 	// so a caller that took the result reads it without the lock. See
 	// Session.awaitEnd.
 	run *running
+	// taken is set on the ACCEPTED of a verb marked settlesOnFinish. A state
+	// the printer reports before it is not this command's work.
+	taken atomic.Bool
 
 	// result carries exactly one outcome and is buffered, so whoever settles
 	// the call never blocks on a caller that has already given up.
@@ -414,6 +425,7 @@ func newSession(cfg settings) *Session {
 		queue:           newCommandQueue(cfg.queueDepth),
 		transferMoved:   make(chan struct{}, 1),
 		refresh:         make(chan struct{}, 1),
+		filamentMoved:   make(chan struct{}, 1),
 		inbox:           make(chan connectorapi.StatePatch, patchBacklogFor(cfg.identity.Model)),
 		patches:         make(chan connectorapi.StatePatch),
 		filled:          make(chan struct{}, 1),
@@ -523,7 +535,8 @@ func (s *Session) noteChange() {
 // A command offered while the printer is away waits for it rather than failing.
 // That is the queue-and-drain rule, and it is bounded by ctx and by the queue
 // depth rather than by a printer being present. A presentOnly verb, the print
-// start, is the exception: it is refused at once instead.
+// start, is the exception: it is refused at once instead. So is a person's
+// command while the printer runs a filament command: see refusedForFilament.
 //
 // A caller whose context is already over is refused before anything reaches the
 // wire. The wait at the end reads ctx too, but a select whose cases are both
@@ -553,6 +566,13 @@ func (s *Session) do(
 		return connectorapi.Result{}, err
 	}
 
+	bg := lane.BackgroundOf(ctx)
+	own := ctx.Value(ownKey{}) != nil
+
+	if bg == nil && !own && s.runsFilament() {
+		return refusedForFilament(), nil
+	}
+
 	cmd, answer, answered, err := s.shortNamed(ctx, cmd)
 	if answered {
 		return answer, err
@@ -567,8 +587,7 @@ func (s *Session) do(
 		return connectorapi.Result{}, err
 	}
 
-	bg := lane.BackgroundOf(ctx)
-	pending.background = bg != nil
+	pending.background, pending.own = bg != nil, own
 	pending.started = lane.StartedOf(ctx)
 
 	if !s.queue.push(pending) {
@@ -594,6 +613,8 @@ func (s *Session) do(
 		pending.settle(outcome{err: s.neverSent(cmd.Verb)})
 	}
 
+	s.refuseQueuedBehindFilament(pending)
+
 	// There is no case for s.done here on purpose. A command the pump has
 	// already written is settled by whoever is waiting for its answer, and a
 	// second branch racing that one would tell a caller nothing was sent when
@@ -605,7 +626,7 @@ func (s *Session) do(
 	for {
 		select {
 		case <-promoted:
-			s.queue.promote(pending)
+			s.promote(pending)
 
 			promoted = nil
 		case <-gone:
@@ -732,6 +753,8 @@ func (s *Session) deliver(pending *call) {
 	default:
 	}
 
+	defer s.printWatch.Store(nil)
+
 	for {
 		current, ok := s.setterLink(pending)
 		if !ok {
@@ -766,6 +789,7 @@ func (s *Session) deliver(pending *call) {
 
 		frame := s.frameNow(pending, current)
 
+		s.watchForPrint(pending.verb)
 		s.track(pending)
 
 		s.openQuiet(pending, current)
@@ -807,6 +831,12 @@ func (s *Session) awaitAnswer(pending *call, current *link) {
 	// rather than a caller that has gone.
 	defer s.forget(pending.id)
 
+	if wireTable[pending.verb].settlesOnFinish {
+		s.awaitFilament(pending, current)
+
+		return
+	}
+
 	// The deadline is this session's own and is not the caller's. A printer that
 	// answers pings and never answers the command keeps its connection healthy,
 	// so without this the pump holds that one command until whoever sent it
@@ -842,23 +872,6 @@ func (s *Session) awaitAnswer(pending *call, current *link) {
 	case <-s.done:
 		pending.settle(s.connectionEnded(pending))
 	}
-}
-
-// track files a command as the one on the wire.
-func (s *Session) track(pending *call) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.inflight[pending.id] = pending
-}
-
-// forget drops a command nobody is waiting for any more, so an event that
-// arrives late finds nothing rather than a caller that has gone.
-func (s *Session) forget(id uint32) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	delete(s.inflight, id)
 }
 
 // answer hands one event to the command waiting for it. An id nothing is
@@ -898,7 +911,7 @@ func (s *Session) settleAnswer(id uint32, name string, settled func(*call) outco
 	// caller before the load ends.
 	if waiting && name == eventAccepted && (!pending.gcode || wireTable[pending.verb].settlesOnFinish) {
 		s.mu.Unlock()
-		pending.markStarted()
+		s.markStarted(pending)
 
 		return
 	}
@@ -921,15 +934,6 @@ func (s *Session) settleAnswer(id uint32, name string, settled func(*call) outco
 	}
 
 	pending.settle(settled(pending))
-}
-
-func (s *Session) closed() bool {
-	select {
-	case <-s.done:
-		return true
-	default:
-		return false
-	}
 }
 
 // patchPump is the only writer to patches, and therefore the only thing that

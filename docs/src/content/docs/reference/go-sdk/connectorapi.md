@@ -873,7 +873,7 @@ var CommandRefusedWithoutReason = fault.Register(
     ))
 ```
 
-CommandRefusedWithoutReason reports a device that refused a command and gave no reason. The text a person reads says the printer is busy with another command. A driver must not put words of its own in machine\_reason. The command did not run, so a retry is safe.
+CommandRefusedWithoutReason reports a device that refused a command and gave no reason. The text a person reads says the printer is busy with another command. A driver must not put words of its own in machine\_reason. The command did not run, so a retry is safe. A driver may answer it without sending the command, while the device runs a command during which it refuses every other one this way.
 
 ### `CommandFailed` {#connectorapi-commandfailed}
 

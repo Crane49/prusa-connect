@@ -233,20 +233,6 @@
   // and anything else would make the printer refuse the whole load.
   const COLOR = /^#[\da-f]{6}$/i;
   const colored = $derived(declaresArgument(device, fillVerb, 'color'));
-  // A picker is offered only where a pick can be sent at once.
-  const picking = $derived(
-    filamentPicker !== undefined && typed && !blocked(fill, busy),
-  );
-
-  // An unload takes a head and never a slot: the head holds the filament of
-  // one slot at a time.
-  const unloadArguments = $derived(
-    target?.argument === 'tool' &&
-      declaresArgument(device, VERBS.unloadFilament, 'tool')
-      ? targetArgument
-      : undefined,
-  );
-
   // A load or unload runs until the printer finishes it, which may wait for
   // a person at the printer.
   const RUNNING: Readonly<Record<string, string>> = {
@@ -256,6 +242,23 @@
   };
   const filamentRunning = $derived(
     commands?.pending === undefined ? undefined : RUNNING[commands.pending],
+  );
+
+  // Other verbs are sent while a load runs. The filament menu holds its own
+  // buttons until the load ends, so no second load goes out behind it.
+  const filamentBusy = $derived(busy || filamentRunning !== undefined);
+  // A picker is offered only where a pick can be sent at once.
+  const picking = $derived(
+    filamentPicker !== undefined && typed && !blocked(fill, filamentBusy),
+  );
+
+  // An unload takes a head and never a slot: the head holds the filament of
+  // one slot at a time.
+  const unloadArguments = $derived(
+    target?.argument === 'tool' &&
+      declaresArgument(device, VERBS.unloadFilament, 'tool')
+      ? targetArgument
+      : undefined,
   );
 
   // The printer and the head the open menu is for.
@@ -456,7 +459,7 @@
       <Button
         variant="secondary"
         size="sm"
-        disabled={blocked(fill, busy)}
+        disabled={blocked(fill, filamentBusy)}
         onclick={() => {
           void sendFilament(fillVerb, loadArguments(preset.material));
         }}
@@ -703,7 +706,7 @@
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={blocked(fill, busy)}
+                disabled={blocked(fill, filamentBusy)}
                 onclick={() => {
                   void sendFilament(fillVerb, loadArguments());
                 }}
@@ -722,7 +725,7 @@
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={blocked(fill, busy) || writing}
+                disabled={blocked(fill, filamentBusy) || writing}
                 onclick={() => {
                   void sendFilament(fillVerb, loadArguments());
                 }}
@@ -758,7 +761,7 @@
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={blocked(unload, busy) || writing}
+                disabled={blocked(unload, filamentBusy) || writing}
                 onclick={() => {
                   void sendFilament(VERBS.unloadFilament, unloadArguments);
                 }}

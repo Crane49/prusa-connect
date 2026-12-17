@@ -329,12 +329,18 @@ func (s *Session) askStorages(ctx context.Context, bound time.Duration) error {
 	}
 }
 
+// flyAsk sends the SEND_INFO and, once it is answered, the folder probes. A
+// refused SEND_INFO probes nothing, since a refusal says nothing about the
+// drive, and the last answer stands. While the printer runs a filament
+// command that refusal comes at once and holds no place in the queue.
 func (s *Session) flyAsk(ctx context.Context, ask *storagesAsk, bound time.Duration) {
 	asked, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 
-	_, ask.err = s.Do(asked, connectorapi.Command{Verb: connectorapi.VerbSendInfo})
-	if ask.err == nil {
+	var result connectorapi.Result
+
+	result, ask.err = s.Do(asked, connectorapi.Command{Verb: connectorapi.VerbSendInfo})
+	if ask.err == nil && result.OK {
 		s.probeFolderStorages(asked)
 	}
 

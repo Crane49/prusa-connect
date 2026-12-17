@@ -57,7 +57,7 @@ func (s *Session) manage(ctx context.Context, verb connectorapi.Capability, path
 			With(
 				fault.StringParam("path", path),
 				fault.StringParam("machine_reason", result.MachineReason),
-				fault.StringParam("reason", explained(humanReason(result.Raw))),
+				fault.StringParam("reason", explained(whyRefused(result))),
 			).
 			Wrap(connectorapi.ErrFileChangeRefused)
 	}

@@ -12,7 +12,9 @@ import (
 // Background marks a command no person is waiting for, such as a listing read
 // to warm a cache. A driver that serialises commands may send a person's
 // command ahead of it, until Promote says a person has started waiting on it
-// after all. A driver that has one lane ignores the mark.
+// after all. A driver may also answer a person's command at once in a state
+// where a background one still waits. A driver that has one lane ignores the
+// mark.
 type Background struct {
 	promoted chan struct{}
 	once     sync.Once

@@ -277,37 +277,59 @@ func TestM701StartsOnlyWhereTheFirmwareLoads(t *testing.T) {
 }
 
 // A paused print keeps the firmware's Printing FSM open, so an M701 sent then
-// runs and the printer reports PRINTING until the load ends, and PAUSED again
-// after (get_state in src/state/printer_state.cpp). The print does not move on
-// meanwhile.
+// runs under it. The firmware source reports the load dialog as ATTENTION
+// then, and as PRINTING with the MMU on (get_state and
+// load_unload_attention_while_printing in src/state/printer_state.cpp). The
+// printer is PAUSED again after, and the print does not move on meanwhile.
 func TestM701LoadsOnAPausedPrinterAndKeepsThePrint(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		p := newTreePrinter(t, "COREONE", false)
-		p.cfg.FilamentDuration = 2 * time.Second
-		p.state = statePaused
-		p.job = job{id: 1, path: "/usb/a.bgcode", frames: 10, printed: 3}
+	for _, tc := range []struct {
+		name, model, line, during string
+		mmu                       bool
+	}{
+		{name: "no MMU", model: "COREONE", line: `M701 S"PETG" W2`, during: stateAttention},
+		{name: "MMU on", model: "MK4S", line: `M701 S"PETG" P0 W2`, during: statePrinting, mmu: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-		if !p.beginFilament(7, []byte(`M701 S"PETG" W2`)) {
-			t.Fatal("M701 started nothing on a paused printer")
-		}
+			synctest.Test(t, func(t *testing.T) {
+				p := newTreePrinter(t, tc.model, tc.mmu)
+				p.cfg.FilamentDuration = 2 * time.Second
+				p.state = statePaused
+				p.job = job{id: 1, path: "/usb/a.bgcode", frames: 10, printed: 3}
 
-		if p.advance(); p.State() != statePrinting || p.job.printed != 3 {
-			t.Errorf("while loading the printer is %s at frame %d, want PRINTING at 3", p.State(), p.job.printed)
-		}
+				if !p.beginFilament(7, []byte(tc.line)) {
+					t.Fatal("M701 started nothing on a paused printer")
+				}
 
-		time.Sleep(2 * time.Second)
+				if p.advance(); p.State() != tc.during || p.job.printed != 3 {
+					t.Errorf("while loading the printer is %s at frame %d, want %s at 3",
+						p.State(), p.job.printed, tc.during)
+				}
 
-		if done := p.takeFilamentDone(); len(done) != 1 || done[0] != 7 {
-			t.Errorf("the frames owed a FINISHED are %v, want [7]", done)
-		}
+				if p.startJob(2, "/usb/b.bgcode") || p.setIdleState(stateReady) {
+					t.Error("while loading on a paused print the printer took a new print or was set ready")
+				}
 
-		if spool, _ := p.Spool("0"); spool.Material != "PETG" || p.State() != statePaused || p.job.printed != 3 {
-			t.Errorf("after the load the tool holds %+v and the printer is %s at frame %d",
-				spool, p.State(), p.job.printed)
-		}
-	})
+				time.Sleep(2 * time.Second)
+
+				if done := p.takeFilamentDone(); len(done) != 1 || done[0] != 7 {
+					t.Errorf("the frames owed a FINISHED are %v, want [7]", done)
+				}
+
+				if p.State() != statePaused || p.job.printed != 3 {
+					t.Errorf("after the load the printer is %s at frame %d", p.State(), p.job.printed)
+				}
+
+				// With an MMU the type belongs to the slot, which other tests read.
+				if spool, _ := p.Spool("0"); !tc.mmu && spool.Material != "PETG" {
+					t.Errorf("after the load the tool holds %+v, want PETG", spool)
+				}
+			})
+		})
+	}
 }
 
 // On an MMU, M702 unloads the slot T names, else the slot in the nozzle,

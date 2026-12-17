@@ -349,8 +349,9 @@ func settleStatus(ctx context.Context, result connectorapi.Result, err error) (s
 // in the access log. The window is the first invocation's lifetime. The
 // caller's context bounds it until the printer takes the command, and for a
 // printer that is away the context is the only bound. A filament load answered
-// pending holds the key until the driver settles it, which is up to the
-// driver's filament deadline of ten minutes.
+// pending holds the key until the driver settles it. The driver waits for as
+// long as the printer works on the load, up to its ceiling of twelve hours or
+// until the printer goes on to print.
 //
 // Dedup across a restart is not promised and nothing here may promise it. The
 // requested frame is in memory for up to the feed's flush interval, nothing in

@@ -163,9 +163,11 @@ func doc() extension.Doc {
 					"a large folder listing. A " +
 					"G-code command is answered when the printer accepts it, and the printer refuses " +
 					"every other command until it finishes, so this also bounds how long the next " +
-					"command is held while a G-code command runs. A filament load or unload is " +
-					"answered only when the printer finishes it, and waits ten minutes or this " +
-					"deadline, whichever is longer.",
+					"command is held while a G-code command runs. A filament load, unload or change " +
+					"is answered only when the printer finishes it. It waits ten minutes or this " +
+					"deadline, whichever is longer, for the printer to start, and then for as long " +
+					"as the printer works on it, up to twelve hours or until the printer goes on " +
+					"to print.",
 			},
 			{
 				Key:     "start_print_deadline",

@@ -190,6 +190,9 @@ type Printer struct {
 	offline bool
 	online  chan struct{}
 	delay   time.Duration
+	// filamentEndLost is whether a load or unload ends with no FINISHED. See
+	// LoseFilamentEnd.
+	filamentEndLost bool
 	// startStall is how long a valid START_PRINT holds the whole printer,
 	// stallFrame whether one telemetry frame leaves first, and stalled is true
 	// while it holds. See SetStartStall.
