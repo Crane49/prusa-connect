@@ -50,13 +50,15 @@ paths. It asks for four things and writes them as keys:
 The wizard reads the issuer's discovery document before it restarts. It
 refuses an issuer it cannot read, one whose document names another issuer, and
 one whose document lists its PKCE methods without S256. A document that does
-not list its PKCE methods at all is taken only with a client secret, and
-Microsoft Entra ID publishes such a document. The login sends an S256 challenge
-either way. A start checks the document by the same rules.
+not list its PKCE methods at all is taken only with a client secret. Microsoft
+Entra ID publishes such a document. The login sends an S256 challenge either
+way. For such an issuer, though, the client secret protects the code exchange,
+and this server cannot tell whether the issuer checks PKCE. A start checks the
+document by the same rules.
 
 **Public or confidential client.** Every login is an authorization code
-exchange protected by PKCE. A *public* client stops there and sends only its
-client id. A *confidential* client also proves itself with its client secret.
+exchange that sends a PKCE challenge. A *public* client stops there and sends
+only its client id. A *confidential* client also proves itself with its client secret.
 This server sends it as HTTP Basic authentication on the token request, as
 RFC 6749 section 2.3.1 describes, and never in the form body. Set
 `client_secret` exactly when the provider issued one:

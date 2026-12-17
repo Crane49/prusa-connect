@@ -27,7 +27,7 @@ type SetupOIDCStep struct {
 // SetupOIDCCheck is what trying the provider found.
 type SetupOIDCCheck struct {
 	Issuer    string        `json:"issuer,omitempty" doc:"The issuer the provider's discovery document names, when it was read."`
-	Discovery SetupOIDCStep `json:"discovery"        doc:"Whether the discovery document was read and offers what a sign-in needs: the same issuer, the endpoints and S256 PKCE."`
+	Discovery SetupOIDCStep `json:"discovery"        doc:"Whether the discovery document was read and offers what a sign-in needs: the same issuer, the endpoints, and S256 PKCE or, with a client secret, no PKCE methods listed."`
 	Client    SetupOIDCStep `json:"client"           doc:"Whether the token endpoint accepts the client id and secret. It is sent a code nobody issued, so a provider that took the client refuses the code instead."`
 	Redirect  SetupOIDCStep `json:"redirect"         doc:"Whether the authorization endpoint takes the client id and redirect address. A pass is likely but not proof: a provider may refuse on a page it answers 200 with."`
 }

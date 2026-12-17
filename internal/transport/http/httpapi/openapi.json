@@ -12131,7 +12131,7 @@
           },
           "discovery": {
             "$ref": "#/components/schemas/SetupOIDCStep",
-            "description": "Whether the discovery document was read and offers what a sign-in needs: the same issuer, the endpoints and S256 PKCE."
+            "description": "Whether the discovery document was read and offers what a sign-in needs: the same issuer, the endpoints, and S256 PKCE or, with a client secret, no PKCE methods listed."
           },
           "issuer": {
             "description": "The issuer the provider's discovery document names, when it was read.",

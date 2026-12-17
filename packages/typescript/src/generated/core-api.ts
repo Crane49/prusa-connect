@@ -8361,7 +8361,7 @@ export interface components {
         SetupOIDCCheck: {
             /** @description Whether the token endpoint accepts the client id and secret. It is sent a code nobody issued, so a provider that took the client refuses the code instead. */
             client: components["schemas"]["SetupOIDCStep"];
-            /** @description Whether the discovery document was read and offers what a sign-in needs: the same issuer, the endpoints and S256 PKCE. */
+            /** @description Whether the discovery document was read and offers what a sign-in needs: the same issuer, the endpoints, and S256 PKCE or, with a client secret, no PKCE methods listed. */
             discovery: components["schemas"]["SetupOIDCStep"];
             /** @description The issuer the provider's discovery document names, when it was read. */
             issuer?: string;
