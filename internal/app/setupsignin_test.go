@@ -151,3 +151,39 @@ func TestAProviderThatSignsWithTheSecretNeedsTheSecret(t *testing.T) {
 	require.Contains(t, check.Discovery.Detail, "no client secret is set")
 	require.Equal(t, "skipped", check.Client.Status)
 }
+
+// TestAProviderThatDoesNotListItsPKCEMethodsNeedsTheSecret: Microsoft Entra ID
+// publishes no code_challenge_methods_supported key. The wizard's test and its
+// confirm take such a provider with a client secret and refuse it without
+// one, as the next start does.
+func TestAProviderThatDoesNotListItsPKCEMethodsNeedsTheSecret(t *testing.T) {
+	t.Parallel()
+
+	var server *httptest.Server
+
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer":                                server.URL,
+			"authorization_endpoint":                server.URL + "/oauth2/v2.0/authorize",
+			"token_endpoint":                        server.URL + "/oauth2/v2.0/token",
+			"jwks_uri":                              server.URL + "/discovery/v2.0/keys",
+			"id_token_signing_alg_values_supported": []string{"RS256"},
+		})
+	}))
+	t.Cleanup(server.Close)
+
+	probe := httpapi.SetupOIDCProbe{
+		Issuer: server.URL, ClientID: "prusa-connect", RedirectURI: "http://localhost:8080/api/v1/auth/callback",
+	}
+
+	public := checkOIDC(t.Context(), probe)
+	require.Equal(t, "failed", public.Discovery.Status)
+	require.Contains(t, public.Discovery.Detail, "Set the client secret")
+	require.Equal(t, "skipped", public.Client.Status)
+	require.Error(t, discoverIssuer(t.Context(), server.URL, false))
+
+	probe.ClientSecret = "the-secret"
+	confidential := checkOIDC(t.Context(), probe)
+	require.Equal(t, "passed", confidential.Discovery.Status, confidential.Discovery.Detail)
+	require.NoError(t, discoverIssuer(t.Context(), server.URL, true))
+}

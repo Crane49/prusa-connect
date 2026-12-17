@@ -96,7 +96,7 @@ type firstRun struct {
 	apiFlag string
 	// discover reads an issuer's discovery document, so an issuer the next
 	// start could not reach is refused while the person is still on the page.
-	discover func(ctx context.Context, issuer string) error
+	discover func(ctx context.Context, issuer string, haveSecret bool) error
 	// listening is the address the API listens on.
 	listening string
 }

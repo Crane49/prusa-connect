@@ -91,7 +91,7 @@ func New(ctx context.Context, config Config) (*Client, error) {
 		scopes = []string{"openid", "profile", "email"}
 	}
 
-	meta, err := Discover(ctx, httpClient, config.Issuer)
+	meta, err := Discover(ctx, httpClient, config.Issuer, config.ClientSecret != "")
 	if err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -59,24 +60,69 @@ func TestDiscoverRefusesADocumentThisClientCannotSafelyUse(t *testing.T) {
 		},
 	}
 
+	// A client secret changes none of these refusals.
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		for _, secret := range []string{"", "the-secret"} {
+			t.Run(fmt.Sprintf("%s, secret %q", tc.name, secret), func(t *testing.T) {
+				t.Parallel()
 
-			server := serveDocument(t, tc.document)
+				server := serveDocument(t, tc.document)
 
-			_, err := Discover(t.Context(), server.Client(), server.URL)
-			require.ErrorIs(t, err, tc.want)
+				_, err := Discover(t.Context(), server.Client(), server.URL, secret != "")
+				require.ErrorIs(t, err, tc.want)
 
-			_, err = New(t.Context(), Config{
-				Issuer:      server.URL,
-				ClientID:    "prusa-connect",
-				RedirectURI: "http://localhost:8080/callback",
-				HTTPClient:  server.Client(),
+				_, err = New(t.Context(), Config{
+					Issuer:       server.URL,
+					ClientID:     "prusa-connect",
+					ClientSecret: secret,
+					RedirectURI:  "http://localhost:8080/callback",
+					HTTPClient:   server.Client(),
+				})
+				require.ErrorIs(t, err, tc.want, "New must refuse at construction, not at the first login")
 			})
-			require.ErrorIs(t, err, tc.want, "New must refuse at construction, not at the first login")
-		})
+		}
 	}
+}
+
+// Microsoft Entra ID publishes no code_challenge_methods_supported key and
+// supports S256. A confidential client takes such a document and still sends
+// an S256 challenge. A public client has only PKCE to protect the code, so it
+// refuses and says the client secret is what is missing.
+func TestDiscoverTakesADocumentThatDoesNotListItsPKCEMethodsOnlyWithASecret(t *testing.T) {
+	t.Parallel()
+
+	server := serveDocument(t, entraDocument)
+
+	_, err := Discover(t.Context(), server.Client(), server.URL, false)
+	require.ErrorIs(t, err, ErrUnlistedPKCE)
+	require.ErrorContains(t, err, "Set the client secret")
+	require.NotErrorIs(t, err, ErrNoS256)
+
+	_, err = New(t.Context(), Config{
+		Issuer:      server.URL,
+		ClientID:    "prusa-connect",
+		RedirectURI: "http://localhost:8080/callback",
+		HTTPClient:  server.Client(),
+	})
+	require.ErrorIs(t, err, ErrUnlistedPKCE)
+
+	meta, err := Discover(t.Context(), server.Client(), server.URL, true)
+	require.NoError(t, err)
+	require.Nil(t, meta.CodeChallengeMethodsSupported)
+
+	client, err := New(t.Context(), Config{
+		Issuer:       server.URL,
+		ClientID:     "prusa-connect",
+		ClientSecret: "the-secret",
+		RedirectURI:  "http://localhost:8080/callback",
+		HTTPClient:   server.Client(),
+	})
+	require.NoError(t, err)
+	require.NoError(t, client.CheckAlgorithms())
+
+	pkce, err := NewPKCE()
+	require.NoError(t, err)
+	require.Contains(t, client.AuthorizationURL("the-state", "the-nonce", pkce), "code_challenge_method=S256")
 }
 
 // Providers disagree about a trailing slash, so it is not treated as a
@@ -88,7 +134,7 @@ func TestDiscoverAcceptsATrailingSlashDifference(t *testing.T) {
 		return document(base, map[string]any{"issuer": base + "/"})
 	})
 
-	meta, err := Discover(t.Context(), server.Client(), server.URL)
+	meta, err := Discover(t.Context(), server.Client(), server.URL, false)
 	require.NoError(t, err)
 	require.Equal(t, server.URL+"/", meta.Issuer)
 }
@@ -177,6 +223,19 @@ func document(base string, override map[string]any) map[string]any {
 	maps.Copy(doc, override)
 
 	return doc
+}
+
+// entraDocument has the keys of a Microsoft Entra ID v2.0 discovery document
+// that this client reads. It has no code_challenge_methods_supported key.
+func entraDocument(base string) map[string]any {
+	return map[string]any{
+		"issuer":                                base,
+		"authorization_endpoint":                base + "/oauth2/v2.0/authorize",
+		"token_endpoint":                        base + "/oauth2/v2.0/token",
+		"jwks_uri":                              base + "/discovery/v2.0/keys",
+		"userinfo_endpoint":                     "https://graph.microsoft.com/oidc/userinfo",
+		"id_token_signing_alg_values_supported": []string{"RS256"},
+	}
 }
 
 func serveDocument(t *testing.T, build func(base string) map[string]any) *httptest.Server {

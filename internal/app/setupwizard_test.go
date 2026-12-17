@@ -259,10 +259,13 @@ func TestAWizardForAnIssuerNamesTheAdministratorBySubject(t *testing.T) {
 	dir := t.TempDir()
 	install, restarts := wizardInstall(t, dir)
 
-	var asked string
+	var (
+		asked      string
+		haveSecret bool
+	)
 
-	install.first.discover = func(_ context.Context, issuer string) error {
-		asked = issuer
+	install.first.discover = func(_ context.Context, issuer string, secret bool) error {
+		asked, haveSecret = issuer, secret
 
 		return nil
 	}
@@ -272,6 +275,7 @@ func TestAWizardForAnIssuerNamesTheAdministratorBySubject(t *testing.T) {
 	require.True(t, result.Restarting)
 	require.Equal(t, 1, *restarts)
 	require.Equal(t, "https://sso.example.com/realms/home", asked)
+	require.True(t, haveSecret, "the confirm checked the issuer as a client with no secret")
 
 	pending, err := os.ReadFile(firstRunPath(install.first.configPath))
 	require.NoError(t, err)
@@ -312,7 +316,7 @@ func TestAWizardTakesASubjectTheGraphCannotNameAsItIs(t *testing.T) {
 
 			dir := t.TempDir()
 			install, restarts := wizardInstall(t, dir)
-			install.first.discover = func(context.Context, string) error { return nil }
+			install.first.discover = func(context.Context, string, bool) error { return nil }
 
 			decision := oidcDecision(dir, "https://sso.example.com/")
 			decision.Configuration["core.principal"] = subject
@@ -369,7 +373,7 @@ func TestAnIssuerOrSubjectTheNextStartRefusesWritesNothing(t *testing.T) {
 
 			dir := t.TempDir()
 			install, restarts := wizardInstall(t, dir)
-			install.first.discover = func(context.Context, string) error {
+			install.first.discover = func(context.Context, string, bool) error {
 				if name == "an issuer that cannot be read" {
 					return errors.New("fetch https://sso.example.com: connection refused")
 				}

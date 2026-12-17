@@ -49,7 +49,10 @@ paths. It asks for four things and writes them as keys:
 
 The wizard reads the issuer's discovery document before it restarts. It
 refuses an issuer it cannot read, one whose document names another issuer, and
-one that does not offer S256 PKCE.
+one whose document lists its PKCE methods without S256. A document that does
+not list its PKCE methods at all is taken only with a client secret, and
+Microsoft Entra ID publishes such a document. The login sends an S256 challenge
+either way. A start checks the document by the same rules.
 
 **Public or confidential client.** Every login is an authorization code
 exchange protected by PKCE. A *public* client stops there and sends only its
@@ -65,6 +68,7 @@ RFC 6749 section 2.3.1 describes, and never in the form body. Set
 | Keycloak | "Client authentication" off | none, a public client |
 | Authentik | client type "Confidential" (the default) | required |
 | Authentik | client type "Public" | none |
+| Microsoft Entra ID | app registration with the "Web" platform, issuer `https://login.microsoftonline.com/<tenant ID>/v2.0` | required; its discovery document does not list its PKCE methods |
 
 **Test the provider before you confirm.** The provider step has a **Test
 the provider** button, which is `POST /api/v1/setup/oidc` behind the setup
@@ -72,7 +76,7 @@ code. It does not sign anyone in and saves nothing, and reports three steps:
 
 | Step | What it does | What it proves |
 |---|---|---|
-| Discovery | reads `/.well-known/openid-configuration` | the issuer answers, names itself, and offers S256 PKCE |
+| Discovery | reads `/.well-known/openid-configuration` | the issuer answers, names itself, and offers S256 PKCE, or lists no PKCE methods and a client secret is set |
 | Client | sends the token endpoint a made-up authorization code, with the secret | `invalid_grant` means the client id and secret were taken, and `invalid_client` that they were not |
 | Redirect | opens the authorization endpoint and follows no redirect | a 4xx or the provider's own error page means the client id or the redirect address is refused |
 
