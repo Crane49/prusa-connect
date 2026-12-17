@@ -252,8 +252,9 @@ base-commit shape they were built with, and moving them is an open item below
 rather than a rule this record states.
 
 The base is `WRITING_STYLE_BASE`, or the branch's upstream, which is the range
-`scripts/check-changelog.sh` already reads. Where neither resolves, the three
-count and print and refuse nothing, and the run says so on its own line.
+`scripts/check-changelog.sh` already reads. A branch with no upstream uses the
+merge base of `origin/main` and `HEAD`. Where none of the three resolves, the
+three count and print and refuse nothing, and the run says so on its own line.
 
 Two costs come with that shape, and both are open items below. A file nobody
 edits is never read, and a shallow checkout resolves no base.

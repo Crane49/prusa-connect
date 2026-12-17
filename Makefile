@@ -43,11 +43,14 @@ help: ## print this list of targets
 	@echo "  grep -E '^[a-zA-Z0-9_-]+:' Makefile"
 
 # This needs only Go installed. `make build` also builds the web app and the
-# documentation site when the configuration asks for them.
+# documentation site when the configuration asks for them. A checkout that has
+# not built the app serves no page, so the recipe warns about it.
 run: sync-version ## (go) build the core and run it in the foreground on the address in config.yaml
 	@TAGS="$$(go run ./cmd/detect-build-tags --config "$(CONFIG_FILE)" --variant full --extra "$(EXTRA_BUILD_TAGS)")"; \
 	echo "Building with tags: full $$TAGS"; \
 	go build -tags "full $$TAGS" -ldflags="$(VERSION_LDFLAGS)" -o bin/server ./cmd/prusa-connect
+	@[ -f $(APP_EMBED_DIR)/index.html ] || [ -f $(APP_EMBED_DIR)/index.html.gz ] || \
+		echo "WARN  the web app is not built, so the core serves no page. Run 'make embed-app' or 'make build' first."
 	@echo "Starting the core. Ctrl+C stops it."
 	@./bin/server core --config "$(CONFIG_FILE)"
 
