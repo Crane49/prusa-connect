@@ -28,6 +28,8 @@ make mockup-up
 It builds one image and starts four containers from it. The image carries the
 demo binary with the web app inside it, the shipping binary and the Fractal
 module laid out as a release.
+The build keeps pnpm's store and Go's module and build caches on your machine
+between runs, so an edit to one Go file rebuilds only what it touches.
 Each container installs that release at its start with the shipping binary's
 own command:
 
