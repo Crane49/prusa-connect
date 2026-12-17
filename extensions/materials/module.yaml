@@ -42,6 +42,12 @@ needs:
   database: true
   # The catalogue ZIP, up to 64 MiB, is downloaded here and removed once read.
   data: true
+  # The catalogue import reads every material into memory, then builds the rows
+  # for the database while that copy is still alive. On Linux that peaks near
+  # 80 MiB. On Windows a beta report shows the module stopped for passing the
+  # 128 MiB a module gets when it asks for nothing, most likely because Windows
+  # counts memory a process has committed, not only what it has touched.
+  memory_mib: 256
 
 # Where the fragment describing the routes is, inside this repository.
 openapi: openapi.json

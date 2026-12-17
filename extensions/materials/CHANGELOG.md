@@ -24,6 +24,10 @@ refusal. Name the route and the setting key, never a function or a file.
 
 - A choice that waits for a load is no longer lost when Materials reads the printers again after a gap in the core's event stream. It is discarded with the reason `load-interrupted`, so the tool's tile says the printer did not finish.
 
+### Fixed
+
+- Materials asks for a memory budget of 256 MiB, up from the 128 MiB default. An update lists it as a new request, and a `memory_mib` the operator set stays. Before, loading the OpenPrintTag catalogue could stop the module with `over-memory` on Windows.
+
 ## 0.3.6 - 2026-12-11
 
 ### Fixed
