@@ -31,6 +31,13 @@ export type MaintenanceAction =
   | 'restore'
   | 'stage';
 
+// The actions the Backups screen offers. Their refusal is shown there.
+const BACKUP_ACTIONS: ReadonlySet<MaintenanceAction> = new Set([
+  'backup',
+  'delete-backup',
+  'restore',
+]);
+
 /** The update server refused the release list because this server asked too often. */
 export const UPGRADE_SERVER_LIMITED_FAULT =
   'core.resource/UPGRADE_SERVER_LIMITED' satisfies ErrorCode;
@@ -92,6 +99,7 @@ export class Maintenance {
   // anyone had read it.
   #actionError = $state<DataFault | undefined>(undefined);
   #errorFrom = $state<MaintenanceAction | undefined>(undefined);
+  #madeBackup = $state<string | undefined>(undefined);
   #flight: Promise<void> | undefined;
   // The value of the upgrades switch the load in flight started for.
   #flightFor: boolean | undefined;
@@ -180,6 +188,26 @@ export class Maintenance {
   /** The refusal of the last action, or else the error of the last read. */
   get error(): DataFault | undefined {
     return this.#actionError ?? this.#loadError;
+  }
+  /**
+   * The refusal of the last action when it created, restored or deleted a
+   * backup. The Backups screen shows it beside the buttons that ask.
+   */
+  get backupRefusal(): DataFault | undefined {
+    return this.#errorFrom !== undefined && BACKUP_ACTIONS.has(this.#errorFrom)
+      ? this.#actionError
+      : undefined;
+  }
+  /**
+   * `error` without the refusal of a backup action, which the Backups screen
+   * shows instead.
+   */
+  get updateError(): DataFault | undefined {
+    return this.backupRefusal === undefined ? this.error : this.#loadError;
+  }
+  /** The identifier of the backup the last create made, until the next action. */
+  get madeBackup(): string | undefined {
+    return this.#madeBackup;
   }
   /**
    * The error of the last read alone. A refused action says nothing about
@@ -413,6 +441,7 @@ export class Maintenance {
         ...this.#backups.filter((one) => one.id !== made.id),
       ];
       this.#backupError = undefined;
+      this.#madeBackup = made.id;
     });
   }
 
@@ -449,6 +478,7 @@ export class Maintenance {
     this.#loading = false;
     this.#busy = undefined;
     this.#loadError = undefined;
+    this.#madeBackup = undefined;
     this.#clearActionError();
   }
 
@@ -476,6 +506,7 @@ export class Maintenance {
   ): Promise<void> {
     if (this.#busy !== undefined) return;
     this.#busy = action;
+    this.#madeBackup = undefined;
     try {
       await work();
       this.#clearActionError();

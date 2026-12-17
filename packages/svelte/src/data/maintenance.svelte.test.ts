@@ -826,3 +826,55 @@ test('drops the error of a prepare request that ended before its rehearsal did',
   expect(maintenance.upgrade?.state).toBe('rehearsed');
   expect(maintenance.error).toBeUndefined();
 });
+
+test('keeps a refused backup apart from the update and names the backup made next', async () => {
+  let refuse = true;
+  const backupClient = {
+    createServerBackup: vi.fn(() =>
+      refuse
+        ? Promise.reject(
+            Object.assign(new Error('create a backup'), {
+              code: 'core.internal/UNEXPECTED',
+              status: 500,
+              traceId: 'backup-trace',
+            }),
+          )
+        : Promise.resolve({
+            created_at: '2026-12-17T08:00:00Z',
+            files: [],
+            format: 1,
+            id: '20261217T080000Z-1.2.0',
+          }),
+    ),
+  } as unknown as MaintenanceClient;
+  const maintenance = new Maintenance(backupClient, undefined);
+
+  await maintenance.createBackup();
+  expect(maintenance.backupRefusal?.traceId).toBe('backup-trace');
+  expect(maintenance.updateError).toBeUndefined();
+  expect(maintenance.madeBackup).toBeUndefined();
+
+  refuse = false;
+  await maintenance.createBackup();
+  expect(maintenance.backupRefusal).toBeUndefined();
+  expect(maintenance.madeBackup).toBe('20261217T080000Z-1.2.0');
+  expect(maintenance.backups.map((one) => one.id)).toEqual([
+    '20261217T080000Z-1.2.0',
+  ]);
+});
+
+test('shows a refused update step on the update and not as a backup refusal', async () => {
+  const updateClient = {
+    prepareServerUpgrade: vi.fn(() =>
+      Promise.reject(Object.assign(new Error('prepare'), { status: 409 })),
+    ),
+    getServerUpgrade: vi.fn(() =>
+      Promise.reject(Object.assign(new Error('none'), { status: 404 })),
+    ),
+  } as unknown as MaintenanceClient;
+  const maintenance = new Maintenance(updateClient, undefined);
+
+  await maintenance.prepare();
+  expect(maintenance.updateError?.status).toBe(409);
+  expect(maintenance.backupRefusal).toBeUndefined();
+});
