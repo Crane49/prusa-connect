@@ -12,8 +12,10 @@ composition is one such set.
 |---|---|
 | `docker-compose.yml` | the base composition. It includes service files and defines nothing itself |
 | `docker-compose.<purpose>.yml` | another composition: local overrides, a test fixture. It includes and defines nothing |
+| `docker-compose.check.yml` | the composition `make docker-check` starts: the server alone, every name its own |
 | `docker/<service>/<service>.yml` | the service. **No host port bindings** |
 | `docker/<service>/<service>.local.yml` | local overrides only: host ports, smaller resources, louder logging |
+| `docker/server/server.check.yml` | the server's names for the check: container, volumes and network of its own, no port |
 | `docker/<service>/Dockerfile` | when the service needs an image of its own |
 | `docker/server/Dockerfile.dev` | a faster local build of the same image, for developers only |
 | `docker/<service>/config/` | configuration, baked into the image by the Dockerfile beside it |
@@ -137,7 +139,9 @@ else. Do not destroy the volume to retry from clean unless asked.
 
 A gate is a check that refuses a change. `make docker-check` builds the server
 image and proves it runs as a non-root user, then builds every fixture image
-that has a Dockerfile and the race image. A change under `docker/` runs it
+that has a Dockerfile and the race image. It starts the server from
+`docker-compose.check.yml`, a project of its own that shares no container,
+volume, network or port with a developer's stack. A change under `docker/` runs it
 before being pushed. `make docker-clean` removes what this project's runs left
 behind, selected by the compose project label, and touches nothing of another
 project's.

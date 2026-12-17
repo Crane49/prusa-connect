@@ -703,8 +703,16 @@ make docker-check
 It builds the image and asserts it does not run as uid 0. It asserts the runtime user can write
 every path in [Volumes and ownership](#volumes-and-ownership). It runs the image with no
 configuration file and proves `/api/v1/health`, `/api/v1/readiness`, `/openapi.json` and `/docs`
-all answer 200, and that `SIGTERM` stops it cleanly. Then it brings the compose stack up until the
+all answer 200, and that `SIGTERM` stops it cleanly. Then it brings the server up from compose until the
 health check passes. The same checks run in CI as the **Docker / Hardened image** job.
+
+The check touches nothing of your own stack. It builds the image as `prusa-connect:check`, so
+`prusa-connect:local` is not overwritten, and it starts the server alone from
+`docker-compose.check.yml`, a project named `prusa-connect-check`. That project has its own
+container, its own five data volumes and its own network, and it publishes no host port. A server
+you have running, its data and its fixtures keep running and keep their data. At the end it
+removes the project with its volumes. CI runs the same checks against `docker-compose.local.yml` on
+a runner with nothing else on it.
 
 A second, cheaper gate runs under `go test` and builds nothing. It reads the Dockerfile, the compose
 service and the command's source, and refuses four things:

@@ -1897,32 +1897,43 @@ example-spools-check: ## (go, pnpm, curl, a Playwright Chromium) both proof exte
 ##@ Containers
 
 # Run this after a change under docker/server/ or to either compose file.
-docker-check: ## (docker) the runtime image runs as a non-root user and the hardened stack reaches healthy
+#
+# The check shares nothing with a developer's stack. It builds the official image
+# under the tag `check`, so prusa-connect:local stays as it is, and it starts the
+# server alone from docker-compose.check.yml, a project of its own named
+# prusa-connect-check. That composition gives the container, the five volumes and
+# the network names of their own and publishes no host port, so a running server,
+# its data and its fixtures are not touched, and `down -v` removes only what the
+# check made. The CI job `Docker / Hardened image` brings up
+# docker-compose.local.yml instead, on a runner with nothing else on it.
+docker-check: ## (docker) the runtime image runs as a non-root user and the hardened server reaches healthy, sharing nothing with a local stack
 	@$(REQUIRE_DOCKER)
 	@echo "Building the runtime image..."
-	@docker build -f docker/server/Dockerfile --build-arg BUILD_VERSION="$(BUILD_VERSION)" --build-arg UPGRADE_PUBLIC_KEYS="$(UPGRADE_PUBLIC_KEYS)" -t prusa-connect:local .
+	@docker build -f docker/server/Dockerfile --build-arg BUILD_VERSION="$(BUILD_VERSION)" --build-arg UPGRADE_PUBLIC_KEYS="$(UPGRADE_PUBLIC_KEYS)" -t prusa-connect:check .
 	@echo "Building the test images..."
 	@docker compose -f docker-compose.local.yml build mosquitto-fixture mock-oidc npm-registry-fixture keycloak-fixture authentik-fixture authelia-fixture race
 	@docker compose -f docker-compose.fractal.yml --profile '*' build
 	@echo "Checking that the image runs as a non-root user and can write its mounts..."
-	@bash scripts/check-container-nonroot.sh prusa-connect:local
+	@bash scripts/check-container-nonroot.sh prusa-connect:check
 	@echo "Checking that the server answers on every published port..."
-	@bash scripts/check-container-probes.sh prusa-connect:local
+	@bash scripts/check-container-probes.sh prusa-connect:check
 	@echo "Checking that a port below 1024 can be bound without extra capabilities..."
-	@bash scripts/check-container-privileged-port.sh prusa-connect:local
-	@echo "Waiting for the hardened stack to become healthy..."
-	@PRUSA_CONNECT_TAG=local docker compose -f docker-compose.local.yml up -d --no-build
-	@for i in $$(seq 1 30); do \
-		STATUS=$$(docker inspect --format '{{.State.Health.Status}}' prusa_connect 2>/dev/null || echo missing); \
-		echo "  attempt $$i: $$STATUS"; \
-		if [ "$$STATUS" = "healthy" ]; then break; fi; \
-		if [ "$$STATUS" = "unhealthy" ]; then break; fi; \
-		sleep 5; \
-	done; \
-	STATUS=$$(docker inspect --format '{{.State.Health.Status}}' prusa_connect 2>/dev/null || echo missing); \
-	docker compose -f docker-compose.local.yml down -v > /dev/null 2>&1; \
-	if [ "$$STATUS" != "healthy" ]; then echo "FAIL  the stack did not reach healthy ($$STATUS)"; exit 1; fi
-	@echo "OK    the image is hardened and the stack is healthy"
+	@bash scripts/check-container-privileged-port.sh prusa-connect:check
+	@echo "Waiting for the hardened server to become healthy..."
+	@STATUS=missing; \
+	if PRUSA_CONNECT_TAG=check docker compose -f docker-compose.check.yml up -d --no-build; then \
+		for i in $$(seq 1 30); do \
+			STATUS=$$(docker inspect --format '{{.State.Health.Status}}' prusa_connect_check 2>/dev/null || echo missing); \
+			echo "  attempt $$i: $$STATUS"; \
+			if [ "$$STATUS" = "healthy" ]; then break; fi; \
+			if [ "$$STATUS" = "unhealthy" ]; then break; fi; \
+			sleep 5; \
+		done; \
+		STATUS=$$(docker inspect --format '{{.State.Health.Status}}' prusa_connect_check 2>/dev/null || echo missing); \
+	fi; \
+	PRUSA_CONNECT_TAG=check docker compose -f docker-compose.check.yml down -v > /dev/null 2>&1; \
+	if [ "$$STATUS" != "healthy" ]; then echo "FAIL  the server did not reach healthy ($$STATUS)"; exit 1; fi
+	@echo "OK    the image is hardened and the server is healthy"
 
 # This removes only what belongs to this project. Everything compose creates
 # carries the project label, so another project's containers are never
