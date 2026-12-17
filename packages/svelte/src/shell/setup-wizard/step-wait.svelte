@@ -16,7 +16,7 @@
     Spinner,
     Progress,
   } from '../../primitives';
-  import { downloadAuthority } from './certificate-download';
+  import { downloadTrustedAuthority } from './certificate-download';
 
   interface StepWaitProps {
     phase: SetupPhase;
@@ -147,7 +147,7 @@
             variant="secondary"
             size="sm"
             onclick={() => {
-              downloadAuthority(certificates, 'prusa-connect-ca.cer');
+              downloadTrustedAuthority(certificates);
             }}
           >
             {t('setupWizard.encryption.downloadBrowser')}

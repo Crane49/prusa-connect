@@ -39,30 +39,52 @@ Both listeners read a replaced certificate and key without a restart, see
 
 A browser opens an HTTPS address without a warning only when it trusts the
 certificate. The wizard makes a root certificate of its own, so the browser
-does not know it yet. Download `prusa-connect-ca.cer` from the encryption step,
+does not know it yet. Download `prusa-connect-ca.crt` from the encryption step,
 or copy `config/config.d/certs/ca.crt` from the server, and add it as a trusted
-authority. Do this once on each computer.
+authority. The two files are the same PEM file. PEM is the text form of a
+certificate, the one that starts with `-----BEGIN CERTIFICATE-----`. Do this
+once on each computer.
 
 - **Windows.** Double-click the file, choose Install Certificate, choose Local
   Machine, then place it in the store named Trusted Root Certification
   Authorities.
 - **macOS.** Open the file in Keychain Access, then open its Trust section and
   set When using this certificate to Always Trust.
-- **Linux.** Copy `config/config.d/certs/ca.crt` from the server. On Debian
-  and Ubuntu, put it in `/usr/local/share/ca-certificates/` and run
-  `sudo update-ca-certificates`. That command reads only PEM files, and the
-  download from the wizard is not PEM. If you have only the download, convert
-  it first with `openssl x509 -inform DER -in prusa-connect-ca.cer -out
-  prusa-connect-ca.crt`. On Fedora and RHEL, put it in
-  `/etc/pki/ca-trust/source/anchors/` and run `sudo update-ca-trust`. On Arch,
-  run `sudo trust anchor --store ca.crt`. Chrome and Chromium keep their own
-  list: open Settings, Privacy and security, Security, Manage certificates,
-  then Installed by you, and import the file under Trusted Certificates.
+- **Linux.** On Debian and Ubuntu, put the file in
+  `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`.
+  That command reads only files whose name ends in `.crt`. On Fedora and RHEL,
+  put it in `/etc/pki/ca-trust/source/anchors/` and run
+  `sudo update-ca-trust`. On Arch, run
+  `sudo trust anchor --store prusa-connect-ca.crt`. Chrome and Chromium keep
+  their own list: open Settings, Privacy and security, Security, Manage
+  certificates, then Installed by you, and import the file under Trusted
+  Certificates.
 - **Firefox.** Firefox keeps its own list on every system. Open Settings, then
   Privacy & Security, View Certificates, Authorities, Import, and tick Trust
   this CA to identify websites.
 
 Restart the browser after you add the certificate.
+
+The file for a printer is a different one. A printer reads the same root
+certificate only as `connect.der`, in DER, the binary form. A browser, an
+operating system or PrusaSlicer takes the PEM file.
+
+## Trust the root certificate in PrusaSlicer
+
+PrusaSlicer checks the server's certificate when it sends a print to an HTTPS
+address.
+
+- **Linux.** In the physical printer's settings, set HTTPS CA file to
+  `prusa-connect-ca.crt`. PrusaSlicer reads only a PEM file there, and its file
+  dialog lists only files whose name ends in `.crt` or `.pem`.
+- **Windows and macOS.** PrusaSlicer has no HTTPS CA file there. It uses the
+  certificates of the system, so add the root certificate to the system as
+  the list above says.
+
+To check the file on the computer that runs PrusaSlicer, run
+`curl --cacert prusa-connect-ca.crt https://<address>/api/v1/health`. This is
+the same check PrusaSlicer makes on Linux. It prints an answer from the server,
+or the reason the certificate failed.
 
 ## Turn HTTPS off again
 

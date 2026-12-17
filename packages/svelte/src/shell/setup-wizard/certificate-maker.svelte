@@ -17,7 +17,10 @@
     Field,
     Textarea,
   } from '../../primitives';
-  import { downloadAuthority } from './certificate-download';
+  import {
+    downloadPrinterAuthority,
+    downloadTrustedAuthority,
+  } from './certificate-download';
 
   interface CertificateMakerProps {
     names: string;
@@ -82,7 +85,7 @@
             variant="secondary"
             size="sm"
             onclick={() => {
-              downloadAuthority(made, 'connect.der');
+              downloadPrinterAuthority(made);
             }}
           >
             <DownloadIcon aria-hidden="true" />
@@ -92,7 +95,7 @@
             variant="ghost"
             size="sm"
             onclick={() => {
-              downloadAuthority(made, 'prusa-connect-ca.cer');
+              downloadTrustedAuthority(made);
             }}
           >
             <DownloadIcon aria-hidden="true" />

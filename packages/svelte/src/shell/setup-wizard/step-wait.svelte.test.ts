@@ -1,12 +1,13 @@
 // The help under the wait shows only for an https target, a tenth of the way
 // in or once the address is declared unreachable, and offers the certificate
 // the wizard made or says where it lies on the server.
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 import type { SetupCertificates, SetupPhase } from '../../data';
 import StepWait from './step-wait.svelte';
+import { AUTHORITY_DER, AUTHORITY_PEM, catchSaves } from './test/authority';
 import { addWizardTexts } from './texts';
 
 addWizardTexts();
@@ -39,6 +40,10 @@ const show = (
 const help = () => page.getByText(/may not trust the server/u);
 
 describe('StepWait help', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('has no help below a tenth of the wait', async () => {
     await show('following', 0.09);
 
@@ -68,6 +73,22 @@ describe('StepWait help', () => {
       )
       .toBeVisible();
     await expect.element(page.getByText(/ca\.crt/u)).not.toBeInTheDocument();
+  });
+
+  it('saves the certificate in PEM as prusa-connect-ca.crt', async () => {
+    const saved = catchSaves();
+    await show('unreachable', 1, {
+      certificates: { printer_authority: AUTHORITY_DER } as SetupCertificates,
+    });
+
+    await page
+      .getByRole('button', {
+        name: 'Download the root certificate for browsers',
+      })
+      .click();
+
+    expect(saved.map((s) => s.name)).toEqual(['prusa-connect-ca.crt']);
+    expect(await saved[0]?.file.text()).toBe(AUTHORITY_PEM);
   });
 
   it('points at the ca.crt file without a made certificate', async () => {
