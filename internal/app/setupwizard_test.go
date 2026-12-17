@@ -394,6 +394,35 @@ func TestAnIssuerOrSubjectTheNextStartRefusesWritesNothing(t *testing.T) {
 	}
 }
 
+// TestAWizardTakesAnIssuerThatListsNoPKCEMethodsOnlyWithASecret: Microsoft
+// Entra ID publishes no code_challenge_methods_supported key. The confirm
+// reads the issuer with the secret the answers set, as the next start does,
+// so without one it refuses and writes nothing.
+func TestAWizardTakesAnIssuerThatListsNoPKCEMethodsOnlyWithASecret(t *testing.T) {
+	t.Parallel()
+
+	server := entraProvider(t)
+
+	publicDir := t.TempDir()
+	public, restarts := wizardInstall(t, publicDir)
+	decision := oidcDecision(publicDir, server.URL)
+	delete(decision.Configuration, "core.auth.client_secret")
+
+	_, err := public.first.Record(t.Context(), decision)
+	require.ErrorContains(t, err, oidc.ErrUnlistedPKCE.Error())
+	require.Zero(t, *restarts)
+
+	_, statErr := os.Stat(config.SetupFile(public.first.configPath))
+	require.ErrorIs(t, statErr, os.ErrNotExist, "a refused answer wrote the wizard's file")
+
+	confidentialDir := t.TempDir()
+	confidential, restarts := wizardInstall(t, confidentialDir)
+
+	_, err = confidential.first.Record(t.Context(), oidcDecision(confidentialDir, server.URL))
+	require.NoError(t, err)
+	require.Equal(t, 1, *restarts)
+}
+
 // TestTheStartAfterTheWizardRecordsTheDecision holds rules 22 and 23: the new
 // process creates the administrator from the hash, declares the storage,
 // records the mode and removes the file.

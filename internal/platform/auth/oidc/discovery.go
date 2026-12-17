@@ -39,8 +39,9 @@ const discoveryPath = "/.well-known/openid-configuration"
 const maxMetadataBytes = 1 << 20
 
 // Metadata is the part of an issuer's discovery document this client uses.
-// CodeChallengeMethodsSupported is nil when the document has no such key and
-// empty when it lists none, and check treats the two differently.
+// CodeChallengeMethodsSupported is nil when the document has no such key or
+// sets it to null, and empty when it lists none. check treats the two
+// differently.
 type Metadata struct {
 	Issuer                        string   `json:"issuer"`
 	AuthorizationEndpoint         string   `json:"authorization_endpoint"`

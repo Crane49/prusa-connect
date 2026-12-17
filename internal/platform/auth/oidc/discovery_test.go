@@ -91,9 +91,20 @@ func TestDiscoverRefusesADocumentThisClientCannotSafelyUse(t *testing.T) {
 func TestDiscoverTakesADocumentThatDoesNotListItsPKCEMethodsOnlyWithASecret(t *testing.T) {
 	t.Parallel()
 
+	// A key set to null says no more than a missing one.
+	withNull := serveDocument(t, func(base string) map[string]any {
+		return document(base, map[string]any{"code_challenge_methods_supported": nil})
+	})
+
+	_, err := Discover(t.Context(), withNull.Client(), withNull.URL, false)
+	require.ErrorIs(t, err, ErrUnlistedPKCE)
+
+	_, err = Discover(t.Context(), withNull.Client(), withNull.URL, true)
+	require.NoError(t, err)
+
 	server := serveDocument(t, entraDocument)
 
-	_, err := Discover(t.Context(), server.Client(), server.URL, false)
+	_, err = Discover(t.Context(), server.Client(), server.URL, false)
 	require.ErrorIs(t, err, ErrUnlistedPKCE)
 	require.ErrorContains(t, err, "Set the client secret")
 	require.NotErrorIs(t, err, ErrNoS256)
