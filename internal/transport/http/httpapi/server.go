@@ -197,6 +197,10 @@ type Config struct {
 	// one the browser never sends back. It is not a switch of its own: nothing
 	// else reads it and no credential check consults it.
 	InsecureCookies bool
+	// SignInOrigin is the scheme and host of the redirect URI an issuer sends
+	// the browser back to, empty without an issuer. The app pairing page lives
+	// there because the sign-in can finish nowhere else.
+	SignInOrigin string
 	// Resources is the configured inventory the resource operations read and
 	// write. Its implementation owns the machine-owned overlay and merges the
 	// operator's hand-authored file over it.

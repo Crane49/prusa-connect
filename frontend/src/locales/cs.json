@@ -500,5 +500,8 @@
   "app.host.waiting.heading": "Čeká se na aplikaci",
   "app.host.waiting.note": "Aplikace, která tuto stránku zobrazuje, vás přihlásí k tomuto serveru. Stránka se otevře, jakmile to udělá.",
   "app.host.stale.heading": "Přihlaste se znovu v aplikaci",
-  "app.host.stale.note": "Tento server už nepřijímá přihlášení, které aplikace drží. V aplikaci se z tohoto serveru odhlaste a znovu se přihlaste."
+  "app.host.stale.note": "Tento server už nepřijímá přihlášení, které aplikace drží. V aplikaci se z tohoto serveru odhlaste a znovu se přihlaste.",
+  "app.pairInBrowser.heading": "Schvalte spárování v prohlížeči",
+  "app.pairInBrowser.note": "Přihlášení k tomuto serveru se v aplikaci nedá dokončit. Otevřete odkaz, přihlaste se a schvalte spárování v prohlížeči, pak se vraťte do aplikace.",
+  "app.pairInBrowser.open": "Otevřít v prohlížeči"
 }

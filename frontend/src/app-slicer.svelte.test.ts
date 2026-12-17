@@ -316,3 +316,143 @@ describe('the app pairing page shown embedded', () => {
       .not.toBeInTheDocument();
   });
 });
+
+// A provider's sign-in cannot finish in an app's web view, so a signed-out
+// person on the embedded pairing page is sent to the system browser.
+describe('the app pairing page shown embedded and signed out', () => {
+  const host: HostWindow = window;
+  const provider: Fixture = {
+    status: 200,
+    type: 'application/json',
+    body: '{"redirect":true,"provider":"oidc","provider_name":"sso.example.com"}',
+  };
+
+  afterEach(() => {
+    delete host._prusaApp;
+  });
+
+  it('shows the open-in-browser screen to a signed-out app', async () => {
+    host._prusaApp = { postMessage: () => undefined };
+    bridge.installed = true;
+    serve({ 'GET /api/v1/principal': refused });
+    history.replaceState(null, '', '/pair?code=ABCD-EFGH&embed=1');
+    const { default: App } = await import('./app.svelte');
+
+    await render(App, { props: { startPage } });
+
+    await expect
+      .element(
+        page.getByRole('heading', {
+          level: 1,
+          name: 'Approve the pairing in your browser',
+        }),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText('ABCD-EFGH')).toBeVisible();
+    await expect
+      .element(page.getByText('Waiting for the app'))
+      .not.toBeInTheDocument();
+  });
+
+  it('links to the pairing page with the code, for the bridge to open in the system browser', async () => {
+    host._prusaApp = { postMessage: () => undefined };
+    bridge.installed = true;
+    serve({ 'GET /api/v1/principal': refused });
+    history.replaceState(null, '', '/pair?code=AB%26CD-EF%20GH&embed=1');
+    const { default: App } = await import('./app.svelte');
+
+    await render(App, { props: { startPage } });
+
+    const link = page.getByRole('link', { name: 'Open in browser' });
+    await expect.element(link).toHaveAttribute('target', '_blank');
+    await expect
+      .element(link)
+      .toHaveAttribute('href', `${location.origin}/pair?code=AB%26CD-EF+GH`);
+  });
+
+  it('shows it without an app when the server signs in through a provider', async () => {
+    serve({
+      'GET /api/v1/principal': refused,
+      'GET /api/v1/auth/info': provider,
+    });
+    history.replaceState(null, '', '/pair?code=ABCD-EFGH&embed=1');
+    const { default: App } = await import('./app.svelte');
+
+    await render(App, { props: { startPage } });
+
+    await expect
+      .element(
+        page.getByRole('heading', {
+          name: 'Approve the pairing in your browser',
+        }),
+      )
+      .toBeVisible();
+  });
+
+  it('shows the link without a code when the address has none', async () => {
+    host._prusaApp = { postMessage: () => undefined };
+    bridge.installed = true;
+    serve({ 'GET /api/v1/principal': refused });
+    history.replaceState(null, '', '/pair?embed=1');
+    const { default: App } = await import('./app.svelte');
+
+    await render(App, { props: { startPage } });
+
+    await expect
+      .element(page.getByRole('link', { name: 'Open in browser' }))
+      .toHaveAttribute('href', `${location.origin}/pair`);
+    expect(document.querySelector('[data-part="pair-code"]')).toBeNull();
+  });
+
+  it('keeps the slicer waiting screen when the slicer hosts the page', async () => {
+    bridge.installed = true;
+    serve({
+      'GET /api/v1/principal': refused,
+      'GET /api/v1/auth/info': provider,
+    });
+    history.replaceState(null, '', '/pair?code=ABCD-EFGH&embed=1');
+    const { default: App } = await import('./app.svelte');
+    const slicer: HostWindow = window;
+    slicer._prusaSlicer = { postMessage: () => undefined };
+
+    await render(App, { props: { startPage } });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Waiting for PrusaSlicer' }))
+      .toBeVisible();
+    await expect
+      .element(page.getByText('Approve the pairing in your browser'))
+      .not.toBeInTheDocument();
+  });
+
+  it('keeps the sign-in screen on the pairing page that is not embedded', async () => {
+    serve({
+      'GET /api/v1/principal': refused,
+      'GET /api/v1/auth/info': provider,
+    });
+    history.replaceState(null, '', '/pair?code=ABCD-EFGH');
+    const { default: App } = await import('./app.svelte');
+
+    await render(App, { props: { startPage } });
+
+    await expect
+      .element(
+        page.getByRole('button', { name: 'Sign in with sso.example.com' }),
+      )
+      .toBeVisible();
+    await expect
+      .element(page.getByText('Approve the pairing in your browser'))
+      .not.toBeInTheDocument();
+    expect(document.querySelector('[data-part="pair-in-browser"]')).toBeNull();
+  });
+
+  it('keeps the sign-in form on a server with no provider and no app', async () => {
+    serve({ 'GET /api/v1/principal': refused });
+    history.replaceState(null, '', '/pair?code=ABCD-EFGH&embed=1');
+    const { default: App } = await import('./app.svelte');
+
+    await render(App, { props: { startPage } });
+
+    await expect.element(page.getByLabelText('Username')).toBeVisible();
+  });
+});

@@ -660,6 +660,21 @@ func (a Auth) Secure() bool {
 	return err == nil && parsed.Scheme == schemeHTTPS
 }
 
+// Origin is the scheme and host of the redirect URI the issuer sends the
+// browser back to, empty without an issuer or when the URI does not parse.
+func (a Auth) Origin() string {
+	if !a.Enabled() {
+		return ""
+	}
+
+	parsed, err := url.Parse(a.RedirectURI)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return ""
+	}
+
+	return parsed.Scheme + "://" + parsed.Host
+}
+
 // Events is what the HTTP event stream needs that an operator can change. The
 // coalescing window and the queue bounds are the hub's and are not keys.
 type Events struct {

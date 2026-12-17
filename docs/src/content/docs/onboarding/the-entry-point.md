@@ -250,7 +250,7 @@ two paths differ by and the drain is one code path either way. A failure on a
 later bind closes the ones already taken (`closeAll`,
 `internal/app/listen.go:360`), so a refused start leaves nothing listening.
 
-`DeviceServer` (`internal/transport/http/httpapi/server.go:652`) sets all three
+`DeviceServer` (`internal/transport/http/httpapi/server.go:661`) sets all three
 of `ReadHeaderTimeout`, `ReadTimeout` and `WriteTimeout` to the configured
 handshake budget, because Go takes the TLS handshake budget from the smallest
 positive value among them.

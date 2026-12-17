@@ -500,5 +500,8 @@
   "app.host.waiting.heading": "Waiting for the app",
   "app.host.waiting.note": "The app that shows this page signs you in to this server. The page opens when it has done so.",
   "app.host.stale.heading": "Sign in again from the app",
-  "app.host.stale.note": "This server no longer accepts the sign-in the app holds. In the app, sign out of this server and sign in again."
+  "app.host.stale.note": "This server no longer accepts the sign-in the app holds. In the app, sign out of this server and sign in again.",
+  "app.pairInBrowser.heading": "Approve the pairing in your browser",
+  "app.pairInBrowser.note": "Sign-in to this server cannot finish inside the app. Open the link, sign in and approve the pairing in your browser, then come back to the app.",
+  "app.pairInBrowser.open": "Open in browser"
 }

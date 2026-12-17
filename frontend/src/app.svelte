@@ -50,6 +50,7 @@
   import { hostOf } from './lib/host';
   import EmbedFrame from './lib/embed-frame.svelte';
   import FirstRun from './lib/first-run.svelte';
+  import PairInBrowser from './lib/pair-in-browser.svelte';
   import { saveBlob } from './lib/download';
   import { printerThumbnails } from './lib/thumbnail';
   import { entries, log, navigate } from './lib/log';
@@ -747,6 +748,14 @@
         await session.read();
       }}
     />
+  {:else if session.status === 'signed-out' && embedded && router.pattern === PATHS.pair && hostOf(window)?.name !== 'slicer' && (hostOf(window)?.name === 'app' || session.redirectProvider !== undefined)}
+    <!-- A provider's sign-in cannot finish in an app's web view, and an app still pairing has no session to give the page. -->
+    <EmbedFrame>
+      <PairInBrowser
+        code={new URLSearchParams(router.search).get('code') ?? ''}
+        origin={location.origin}
+      />
+    </EmbedFrame>
   {:else if session.status === 'signed-out' && bridge !== undefined && hostOf(window)?.name === 'app'}
     <EmbedFrame><AppWaiting stale={slicerStale} /></EmbedFrame>
   {:else if session.status === 'signed-out' && bridge !== undefined}
