@@ -64,6 +64,11 @@ export interface DataRowProps extends Omit<
    * never when.
    */
   wrapValues?: boolean;
+  /**
+   * A sentence about the row, such as what an extension does. It sits under
+   * the name, the values and the actions, as wide as the row, and wraps.
+   */
+  note?: string | undefined;
   /** 16px of block padding in place of 8px, for a row led by a print preview. */
   roomy?: boolean;
   /** Trailing-edge content, typically an actions menu trigger. */

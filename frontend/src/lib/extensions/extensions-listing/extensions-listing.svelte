@@ -190,7 +190,6 @@
       notes.observed,
       notes.locked,
       whyNotRunning(row)?.title,
-      row.summary === '' ? undefined : row.summary,
     ];
   };
 </script>
@@ -526,6 +525,7 @@
         primary={row.title}
         href={detailHrefOf(row)}
         wrapValues
+        note={row.summary === '' ? undefined : row.summary}
         secondaryValues={[
           (trustOf(row) !== undefined || Boolean(row.pageUrl)) && rowTrust,
           ...secondaries(row, stateBadge),

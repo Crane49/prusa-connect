@@ -211,6 +211,24 @@
   children={listedFile}
 />
 
+<!-- A note is a sentence about the row. It wraps in full, on a line of its own
+     under the values and the actions, where a value would be cut to one line. -->
+<Story name="With A Note" asChild>
+  <div class="max-w-80 rounded-sm border border-border">
+    <DataRow
+      primary="PrusaSlicer 2 Connector"
+      secondaryValues={['Installed', 'Running']}
+      note="Lets PrusaSlicer 2.4 and later send sliced files straight to this server and shows every printer in the Physical Printers list."
+    >
+      {#snippet actions()}
+        <Button variant="ghost" size="icon-md" label="Actions for the row">
+          <EllipsisVerticalIcon />
+        </Button>
+      {/snippet}
+    </DataRow>
+  </div>
+</Story>
+
 <Story name="A Pathologically Long Value Clips" asChild>
   <DataRow
     primary="calibration_temp_tower_PLA_v3.gcode"
