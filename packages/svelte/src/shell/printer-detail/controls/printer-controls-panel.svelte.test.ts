@@ -1315,6 +1315,131 @@ describe('PrinterControlsPanel', () => {
       });
     });
 
+    // The diagram draws the part that travels on Z: the nozzle of an MK4S
+    // goes up as Z grows, the bed of a CORE One comes up as Z falls.
+    describe('Z diagram', () => {
+      const renderZ = async (
+        model: string,
+        z: number,
+        onCommand: PrinterControlsPanelProps['commands']['onCommand'],
+      ) => {
+        const { source } = plate({ x: 100, y: 75, z });
+        const { container } = await render(PrinterControlsPanel, {
+          props: props({
+            device: {
+              ...printer('IDLE', MOTION_VERBS),
+              model,
+              build_volume: { x_mm: 250, y_mm: 220, z_mm: 270 },
+            },
+            telemetry: source,
+            commands: { onCommand },
+          }),
+        });
+        const ruler = container.querySelector<HTMLElement>('.z-ruler')!;
+        const thumb = page
+          .getByRole('slider', { name: 'Z position in millimeters' })
+          .element();
+        return { ruler, thumb };
+      };
+
+      // Where the thumb stands on the track, 0 at its top and 1 at its bottom.
+      const shareFromTop = (ruler: HTMLElement, thumb: Element) => {
+        const track = ruler
+          .querySelector('[data-slot="slider-track"]')!
+          .getBoundingClientRect();
+        const mark = thumb.getBoundingClientRect();
+        return (mark.top + mark.height / 2 - track.top) / track.height;
+      };
+      const labels = (ruler: HTMLElement) =>
+        [...ruler.querySelectorAll(':scope > span[aria-hidden]')].map((label) =>
+          label.textContent.trim(),
+        );
+      const zButtons = (ruler: HTMLElement) =>
+        [...ruler.parentElement!.querySelectorAll('button')].map((button) =>
+          button.textContent.trim(),
+        );
+
+      it('draws a bed on Z from zero at the top, and raises it with Z−', async () => {
+        const onCommand = vi.fn(() =>
+          Promise.resolve({ kind: 'accepted' as const }),
+        );
+        // 27 mm of 270 below the nozzle: a tenth of the way down.
+        const { ruler, thumb } = await renderZ('COREONE', 27, onCommand);
+
+        expect(labels(ruler)).toEqual(['0', '270']);
+        expect(zButtons(ruler)).toEqual(['Z−', 'Z+']);
+        expect(shareFromTop(ruler, thumb)).toBeLessThan(0.25);
+
+        await page.getByRole('button', { name: 'Z−', exact: true }).click();
+        expect(onCommand).toHaveBeenCalledWith('core.command.move_z', {
+          feedrate: '600',
+          distance: '-10',
+        });
+      });
+
+      it('moves a bed on Z down the track with the down arrow key', async () => {
+        const onCommand = vi.fn(() =>
+          Promise.resolve({ kind: 'accepted' as const }),
+        );
+        const { thumb } = await renderZ('COREONE', 27, onCommand);
+
+        (thumb as HTMLElement).focus();
+        await userEvent.keyboard('{ArrowDown}');
+
+        expect(onCommand).toHaveBeenCalledWith('core.command.move_z', {
+          feedrate: '600',
+          distance: '0.1',
+        });
+      });
+
+      it('reads a press on the track of a bed on Z from the top', async () => {
+        const onCommand = vi.fn<
+          PrinterControlsPanelProps['commands']['onCommand']
+        >(() => Promise.resolve({ kind: 'accepted' as const }));
+        const { ruler } = await renderZ('COREONE', 27, onCommand);
+
+        const track = ruler
+          .querySelector('[data-slot="slider-track"]')!
+          .getBoundingClientRect();
+        const press = {
+          clientX: track.left + track.width / 2,
+          clientY: track.top + track.height / 4,
+          bubbles: true,
+          pointerId: 1,
+          isPrimary: true,
+          button: 0,
+        };
+        ruler
+          .querySelector('[data-slot="slider"]')!
+          .dispatchEvent(new PointerEvent('pointerdown', press));
+        document.dispatchEvent(new PointerEvent('pointerup', press));
+
+        // A quarter of the way down 270 mm is Z 67.5, 40.5 mm below Z 27.
+        await expect.poll(() => onCommand.mock.calls.length).toBe(1);
+        const distance = Number(onCommand.mock.calls[0]?.[1]?.distance);
+        expect(distance).toBeGreaterThan(30);
+        expect(distance).toBeLessThan(51);
+      });
+
+      it('draws a nozzle on Z from zero at the bottom, and raises it with Z+', async () => {
+        const onCommand = vi.fn(() =>
+          Promise.resolve({ kind: 'accepted' as const }),
+        );
+        const { ruler, thumb } = await renderZ('MK4S', 27, onCommand);
+
+        expect(labels(ruler)).toEqual(['270', '0']);
+        expect(zButtons(ruler)).toEqual(['Z+', 'Z−']);
+        expect(shareFromTop(ruler, thumb)).toBeGreaterThan(0.75);
+
+        (thumb as HTMLElement).focus();
+        await userEvent.keyboard('{ArrowDown}');
+        expect(onCommand).toHaveBeenCalledWith('core.command.move_z', {
+          feedrate: '600',
+          distance: '-0.1',
+        });
+      });
+    });
+
     it('stops a step from the plate at its edge, and refuses one from the edge', async () => {
       const onCommand = vi.fn(() =>
         Promise.resolve({ kind: 'accepted' as const }),

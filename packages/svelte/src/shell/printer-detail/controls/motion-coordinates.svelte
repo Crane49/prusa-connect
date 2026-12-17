@@ -453,23 +453,28 @@
         role="group"
         aria-labelledby="{uid}-z"
       >
-        {@render direction('z', 1, ArrowUpIcon)}
+        <!-- The diagram draws what travels. A bed on Z comes up as Z falls,
+             so there zero is at the top, under the nozzle, and the up arrow
+             is Z−. A nozzle on Z goes up as Z grows. The headless slider
+             starts a vertical track at the top only under `dir="rtl"`. -->
+        {@render direction('z', bedOnZ ? -1 : 1, ArrowUpIcon)}
         <div class="z-ruler relative flex w-20 justify-center px-6">
           <span
             aria-hidden="true"
             class="absolute end-0 top-0 font-mono text-xs text-muted-foreground"
-            >{limits.z}</span
+            >{bedOnZ ? 0 : limits.z}</span
           >
           <span
             aria-hidden="true"
             class="absolute end-0 bottom-0 font-mono text-xs text-muted-foreground"
-            >0</span
+            >{bedOnZ ? limits.z : 0}</span
           >
           {#key zSliderGeneration}
             <Slider
               type="single"
               tone="primary"
               orientation="vertical"
+              dir={bedOnZ ? 'rtl' : 'ltr'}
               min={0}
               max={limits.z}
               step={0.1}
@@ -486,7 +491,7 @@
             />
           {/key}
         </div>
-        {@render direction('z', -1, ArrowDownIcon)}
+        {@render direction('z', bedOnZ ? 1 : -1, ArrowDownIcon)}
       </div>
       <dl
         aria-labelledby="{uid}-position {uid}-z"
