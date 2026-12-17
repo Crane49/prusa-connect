@@ -4,7 +4,8 @@ import { render } from 'vitest-browser-svelte';
 
 import SettingsAccountScreen from './settings-account-screen.svelte';
 
-const note = 'What this account may do. Only an administrator can change it.';
+const note =
+  'What this account may do. You cannot change your own role. An administrator can, in People.';
 const mount = () =>
   render(SettingsAccountScreen, {
     props: {

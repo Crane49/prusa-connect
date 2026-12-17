@@ -2515,7 +2515,7 @@
   "settingsAccount.identity.photoReadError": "Tento obrázek se nepodařilo otevřít. Vyber jinou fotografii.",
   "settingsAccount.identity.photoTypeError": "Vyber obrázek JPEG, PNG, WebP nebo GIF.",
   "settingsAccount.identity.role": "Role",
-  "settingsAccount.identity.roleNote": "Co smí tento účet dělat. Změnit ji může jen správce.",
+  "settingsAccount.identity.roleNote": "Co smí tento účet dělat. Svou roli si změnit nemůžeš. Může to udělat správce v části Uživatelé.",
   "settingsAccount.identity.subject": "Přihlášen jako",
   "settingsAccount.identity.title": "Totožnost",
   "settingsAccount.identity.username": "Uživatelské jméno",
