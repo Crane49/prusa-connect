@@ -79,14 +79,29 @@ code. It does not sign anyone in and saves nothing, and reports three steps:
 | Step | What it does | What it proves |
 |---|---|---|
 | Discovery | reads `/.well-known/openid-configuration` | the issuer answers, names itself, and offers S256 PKCE, or lists no PKCE methods and a client secret is set |
-| Client | sends the token endpoint a made-up authorization code, with the secret | `invalid_grant` means the client id and secret were taken, and `invalid_client` that they were not |
-| Redirect | opens the authorization endpoint and follows no redirect | a 4xx or the provider's own error page means the client id or the redirect address is refused |
+| Client | sends the token endpoint a made-up authorization code, with the secret, and asks Entra ID once more | `invalid_client` means the client id or secret was refused, and `invalid_grant` that they were taken |
+| Redirect | opens the authorization endpoint and follows no redirect, and asks Entra ID once more | a 4xx or the provider's own error page means the client id or the redirect address is refused |
 
-A token endpoint authenticates the client before it reads the code, so a made-up
-code tells a taken secret from a refused one. Google sends a refused
-authorization request to its error page at `/signin/oauth/error`. Any other
-redirect, or a page, is a pass but not proof: a provider may show its refusal
-on a page it answers 200 with.
+Most token endpoints authenticate the client before they read the code, so a
+made-up code tells a taken secret from a refused one. Entra ID reads the code
+first. It refuses the made-up code with `invalid_grant` (AADSTS9002313)
+whatever the secret is. So when an `invalid_grant` carries an AADSTS code, the
+test also asks Entra ID for a client credentials token for a resource that does
+not exist. Entra ID checks the secret first. It answers `invalid_client` for a
+wrong secret, and `invalid_resource` for a taken one, so no token is issued.
+Entra ID records each answer as a failed sign-in of the app in its sign-in
+logs, for the resource `api://prusa-connect-probe`. Without a secret the
+discovery step fails already, so this step is skipped.
+
+Google sends a refused authorization request to its error page at
+`/signin/oauth/error`. Any other redirect, or a page, is a pass but not proof:
+a provider may show its refusal on a page it answers 200 with. Entra ID shows
+its sign-in page for any redirect address. So when the page comes from Entra
+ID, the test asks again for a silent sign-in (`prompt=none`). Entra ID sends
+the browser back only to an address registered for the client id, and any
+other address fails the step. The test cannot see the platform an address is
+registered under. Register it under "Web": an address under "Single-page
+application" can pass the test, and the sign-in then fails.
 
 A provider that answers in a way none of these reads, such as a 500, is
 reported as unknown with what it said. The confirm still reads the discovery
