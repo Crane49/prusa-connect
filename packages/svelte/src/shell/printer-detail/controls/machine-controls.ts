@@ -151,6 +151,16 @@ export const bedTravelsOnZ = (model: string): boolean => {
   return known.startsWith('core_one') || known.startsWith('xl');
 };
 
+/**
+ * The part a Z handle stands for, or `undefined` for a model the app does not
+ * know, where a guess could draw the wrong icon.
+ */
+export const movingPartOf = (model: string): 'bed' | 'nozzle' | undefined => {
+  if (printerModelOf(model) === 'unknown') return undefined;
+
+  return bedTravelsOnZ(model) ? 'bed' : 'nozzle';
+};
+
 /** One reading, on the surface a section states it on. */
 export const READING_TILE = 'rounded-sm bg-surface px-3 py-2';
 

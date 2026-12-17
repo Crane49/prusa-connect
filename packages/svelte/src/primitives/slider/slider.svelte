@@ -25,6 +25,7 @@
     value = $bindable(),
     orientation = 'horizontal',
     tone = 'default',
+    thumb,
     class: className,
     'aria-label': ariaLabel,
     'aria-labelledby': ariaLabelledby,
@@ -71,9 +72,9 @@
         ]}
       />
     </span>
-    {#each thumbItems as thumb (thumb.index)}
+    {#each thumbItems as item (item.index)}
       <SliderPrimitive.Thumb
-        index={thumb.index}
+        index={item.index}
         data-slot="slider-thumb"
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledby}
@@ -81,7 +82,9 @@
           'block size-4 shrink-0 rounded-full border bg-background transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-disabled:border-disabled-foreground data-disabled:bg-disabled',
           edges[tone],
         ]}
-      />
+      >
+        {#if thumb}{@render thumb()}{/if}
+      </SliderPrimitive.Thumb>
     {/each}
   {/snippet}
 </SliderPrimitive.Root>

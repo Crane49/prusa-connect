@@ -8,7 +8,9 @@
     ArrowRightIcon,
     ArrowUpIcon,
     Button,
+    HeatbedIcon,
     HomeIcon,
+    NozzleIcon,
     Slider,
     ToggleGroup,
     ToggleGroupItem,
@@ -25,6 +27,7 @@
     feedback,
     simulated = false,
     bedOnZ = false,
+    movingPart,
     onMove,
     onHome,
     commandPanel,
@@ -39,6 +42,8 @@
     feedback?: string | undefined;
     simulated?: boolean;
     bedOnZ?: boolean;
+    /** What the handle stands for, when the model is known. */
+    movingPart?: 'bed' | 'nozzle' | undefined;
     onMove: (target: Partial<Position>) => void;
     onHome: () => void;
     commandPanel?: Snippet<[Snippet]> | undefined;
@@ -458,7 +463,28 @@
              is Z−. A nozzle on Z goes up as Z grows. The headless slider
              starts a vertical track at the top only under `dir="rtl"`. -->
         {@render direction('z', bedOnZ ? -1 : 1, ArrowUpIcon)}
-        <div class="z-ruler relative flex w-20 justify-center px-6">
+        <div
+          class="z-ruler relative flex w-20 justify-center px-6"
+          data-parts={movingPart ? '' : undefined}
+        >
+          <!-- The part that stays put is drawn at its end of the track, and the
+               handle carries the part that moves. A model the app does not
+               know gets neither, since a guess could draw the wrong one. -->
+          {#if movingPart}
+            {#if bedOnZ}
+              <NozzleIcon
+                aria-hidden="true"
+                data-fixed-part="nozzle"
+                class="absolute start-1/2 top-0 size-5 -translate-x-1/2 -translate-y-full text-muted-foreground"
+              />
+            {:else}
+              <HeatbedIcon
+                aria-hidden="true"
+                data-fixed-part="bed"
+                class="absolute start-1/2 bottom-0 size-5 -translate-x-1/2 translate-y-full text-muted-foreground"
+              />
+            {/if}
+          {/if}
           <span
             aria-hidden="true"
             class="absolute end-0 top-0 font-mono text-xs text-muted-foreground"
@@ -475,6 +501,7 @@
               tone="primary"
               orientation="vertical"
               dir={bedOnZ ? 'rtl' : 'ltr'}
+              thumb={movingPart ? handleIcon : undefined}
               min={0}
               max={limits.z}
               step={0.1}
@@ -518,6 +545,22 @@
     {localFeedback ?? feedback}
   </p>
 </div>
+
+{#snippet handleIcon()}
+  {#if movingPart === 'bed'}
+    <HeatbedIcon
+      aria-hidden="true"
+      data-handle-part="bed"
+      class="size-5 text-primary"
+    />
+  {:else}
+    <NozzleIcon
+      aria-hidden="true"
+      data-handle-part="nozzle"
+      class="size-5 text-foreground"
+    />
+  {/if}
+{/snippet}
 
 <style>
   .motion-coordinates {
@@ -630,6 +673,31 @@
     block-size: 1rem;
     border-width: 2px;
     cursor: ns-resize;
+  }
+
+  /* The square handle is wider than the pill, so the end labels move out. */
+  .z-ruler[data-parts] {
+    margin-block: 1.5rem;
+    inline-size: 7rem;
+  }
+
+  .z-ruler[data-parts] :global([data-slot='slider-thumb']) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+    border-radius: var(--radius-md);
+  }
+
+  /* The primitive's disabled background and the icon colour take over. */
+  .z-ruler[data-parts]
+    :global([data-slot='slider-thumb']:not([data-disabled])) {
+    background-color: var(--card);
+  }
+
+  .z-ruler[data-parts] :global([data-slot='slider-thumb'][data-disabled] svg) {
+    color: var(--disabled-foreground);
   }
 
   /* Tighter than the `md` button's inset, so the axis label fits a grid cell. */

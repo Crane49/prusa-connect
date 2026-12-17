@@ -338,6 +338,16 @@
   />
 </Story>
 
+<!-- The bed of a CORE One travels on Z: zero at the top, the nozzle fixed
+     above the track and the bed in the handle. -->
+<Story name="Coordinates On A Bed That Moves On Z" asChild>
+  <PrinterControlsPanel
+    device={{ ...withPlate('IDLE'), model: 'CoreOne' }}
+    telemetry={idle}
+    {commands}
+  />
+</Story>
+
 <Story name="Coordinates Held While Printing" asChild>
   <PrinterControlsPanel
     device={withPlate('PRINTING')}
