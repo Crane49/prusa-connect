@@ -28,8 +28,8 @@ type SetupOIDCStep struct {
 type SetupOIDCCheck struct {
 	Issuer    string        `json:"issuer,omitempty" doc:"The issuer the provider's discovery document names, when it was read."`
 	Discovery SetupOIDCStep `json:"discovery"        doc:"Whether the discovery document was read and offers what a sign-in needs: the same issuer, the endpoints, and S256 PKCE or, with a client secret, no PKCE methods listed."`
-	Client    SetupOIDCStep `json:"client"           doc:"Whether the token endpoint accepts the client id and secret. It is sent a code nobody issued, so a provider that took the client refuses the code instead."`
-	Redirect  SetupOIDCStep `json:"redirect"         doc:"Whether the authorization endpoint takes the client id and redirect address. A pass is likely but not proof: a provider may refuse on a page it answers 200 with."`
+	Client    SetupOIDCStep `json:"client"           doc:"Whether the token endpoint accepts the client id and secret. It is sent a code nobody issued, so a provider that took the client refuses the code instead. Microsoft Entra ID reads the code first, so it is also asked for a client credentials token for a resource that does not exist."`
+	Redirect  SetupOIDCStep `json:"redirect"         doc:"Whether the authorization endpoint takes the client id and redirect address. A pass is likely but not proof: a provider may refuse on a page it answers 200 with. Microsoft Entra ID answers 200 for any address, so it is also asked for a silent sign-in, which it sends back to a registered address only."`
 }
 
 type setupOIDCInput struct {
@@ -50,7 +50,9 @@ func registerSetupOIDC(api huma.API, cfg Config) {
 		Description: "Tries an OpenID Connect provider before the wizard is confirmed, without signing anybody " +
 			"in. It reads the discovery document, sends the token endpoint an authorization code nobody " +
 			"issued to learn whether the client id and secret are taken, and opens the authorization " +
-			"endpoint without following its redirect to learn whether the redirect address is. Every step " +
+			"endpoint without following its redirect to learn whether the redirect address is. Microsoft " +
+			"Entra ID is asked once more for each: a client credentials token for a resource that does " +
+			"not exist, and a silent sign-in. Every step " +
 			"answers 200 with its verdict; a refusal is a failed step, not an error. It takes the one-time " +
 			"setup code in `X-Setup-Code` and answers 409 once the first run is done.",
 		Tags:     []string{"auth"},

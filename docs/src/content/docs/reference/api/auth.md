@@ -91,7 +91,7 @@ This operation has no sample: 303 to the issuer. The body is empty and the answe
 
 `POST /api/v1/setup/oidc`. Try the sign-in provider the first run would configure.
 
-Tries an OpenID Connect provider before the wizard is confirmed, without signing anybody in. It reads the discovery document, sends the token endpoint an authorization code nobody issued to learn whether the client id and secret are taken, and opens the authorization endpoint without following its redirect to learn whether the redirect address is. Every step answers 200 with its verdict; a refusal is a failed step, not an error. It takes the one-time setup code in `X-Setup-Code` and answers 409 once the first run is done.
+Tries an OpenID Connect provider before the wizard is confirmed, without signing anybody in. It reads the discovery document, sends the token endpoint an authorization code nobody issued to learn whether the client id and secret are taken, and opens the authorization endpoint without following its redirect to learn whether the redirect address is. Microsoft Entra ID is asked once more for each: a client credentials token for a resource that does not exist, and a silent sign-in. Every step answers 200 with its verdict; a refusal is a failed step, not an error. It takes the one-time setup code in `X-Setup-Code` and answers 409 once the first run is done.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|

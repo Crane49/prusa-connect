@@ -2870,7 +2870,7 @@ export interface paths {
         put?: never;
         /**
          * Try the sign-in provider the first run would configure
-         * @description Tries an OpenID Connect provider before the wizard is confirmed, without signing anybody in. It reads the discovery document, sends the token endpoint an authorization code nobody issued to learn whether the client id and secret are taken, and opens the authorization endpoint without following its redirect to learn whether the redirect address is. Every step answers 200 with its verdict; a refusal is a failed step, not an error. It takes the one-time setup code in `X-Setup-Code` and answers 409 once the first run is done.
+         * @description Tries an OpenID Connect provider before the wizard is confirmed, without signing anybody in. It reads the discovery document, sends the token endpoint an authorization code nobody issued to learn whether the client id and secret are taken, and opens the authorization endpoint without following its redirect to learn whether the redirect address is. Microsoft Entra ID is asked once more for each: a client credentials token for a resource that does not exist, and a silent sign-in. Every step answers 200 with its verdict; a refusal is a failed step, not an error. It takes the one-time setup code in `X-Setup-Code` and answers 409 once the first run is done.
          */
         post: operations["check-setup-oidc"];
         delete?: never;
@@ -8359,13 +8359,13 @@ export interface components {
             instance: string;
         };
         SetupOIDCCheck: {
-            /** @description Whether the token endpoint accepts the client id and secret. It is sent a code nobody issued, so a provider that took the client refuses the code instead. */
+            /** @description Whether the token endpoint accepts the client id and secret. It is sent a code nobody issued, so a provider that took the client refuses the code instead. Microsoft Entra ID reads the code first, so it is also asked for a client credentials token for a resource that does not exist. */
             client: components["schemas"]["SetupOIDCStep"];
             /** @description Whether the discovery document was read and offers what a sign-in needs: the same issuer, the endpoints, and S256 PKCE or, with a client secret, no PKCE methods listed. */
             discovery: components["schemas"]["SetupOIDCStep"];
             /** @description The issuer the provider's discovery document names, when it was read. */
             issuer?: string;
-            /** @description Whether the authorization endpoint takes the client id and redirect address. A pass is likely but not proof: a provider may refuse on a page it answers 200 with. */
+            /** @description Whether the authorization endpoint takes the client id and redirect address. A pass is likely but not proof: a provider may refuse on a page it answers 200 with. Microsoft Entra ID answers 200 for any address, so it is also asked for a silent sign-in, which it sends back to a registered address only. */
             redirect: components["schemas"]["SetupOIDCStep"];
         };
         SetupOIDCProbe: {
