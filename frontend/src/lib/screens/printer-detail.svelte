@@ -720,6 +720,7 @@
       transitions: ctx.deviceStates.transitionsOf([device.kind]),
       state,
       permitted: device.verbs,
+      actions: device.actions,
     });
     if (projection.kind !== 'available') return false;
     const accepting = states.statesAccepting([device.kind], FLASH);
@@ -1348,6 +1349,7 @@
       people={ctx.accounts}
       grants={access}
       self={ctx.session.principal?.id}
+      onOwned={() => void fleet.readDevice(deviceId)}
     />
   {/key}
 {/snippet}

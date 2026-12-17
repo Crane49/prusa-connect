@@ -38,6 +38,7 @@
     onOn,
     onChoice,
     instead,
+    notice,
     settingsPanel,
   }: AccessListProps = $props();
 
@@ -60,6 +61,9 @@
   <CardContent class="flex flex-col gap-4">
     {#if settingsPanel}
       <CardDescription>{description}</CardDescription>
+    {/if}
+    {#if notice !== undefined}
+      {@render notice()}
     {/if}
     {#if described !== undefined}
       <FaultAlert fault={described} />

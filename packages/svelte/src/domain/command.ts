@@ -56,6 +56,13 @@ export interface CommandContext {
    * it anyway.
    */
   permitted?: Device['verbs'];
+  /**
+   * What the caller may do on this printer, verbatim from the device record.
+   * Someone who holds `administer` and still lacks a verb the printer accepts
+   * is missing a verb only the owner, or a grant of that verb, confers, and
+   * the refusal says so. `null` and `undefined` give the general refusal.
+   */
+  actions?: Device['actions'];
 }
 
 export const projectCommand = (
@@ -66,6 +73,7 @@ export const projectCommand = (
     state,
     locked = false,
     permitted,
+    actions,
   }: CommandContext,
 ): CommandProjection => {
   if (!(capabilities ?? []).includes(verb)) return { kind: 'absent' };
@@ -73,7 +81,11 @@ export const projectCommand = (
   if (permitted != null && !permitted.includes(verb)) {
     return {
       kind: 'disabled',
-      reason: { key: 'command.refused.notPermitted' },
+      reason: {
+        key: actions?.includes('administer')
+          ? 'command.refused.ownerOnly'
+          : 'command.refused.notPermitted',
+      },
     };
   }
 

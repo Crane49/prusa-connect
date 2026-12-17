@@ -58,6 +58,7 @@
       state: wireState,
       locked: commands.locked ?? false,
       permitted: device.verbs,
+      actions: device.actions,
     }).kind === 'available',
   );
 

@@ -26,5 +26,8 @@
   "printerAccess.person.description": "Which printers {name} can use. A printer role can only add to the organization role. Turn access off to block one printer.",
   "printerAccess.person.admin": "{name} is an organization administrator and reaches every printer.",
   "printerAccess.person.missing": "No such person",
-  "printerAccess.person.people": "People"
+  "printerAccess.person.people": "People",
+  "printerAccess.noOwner.heading": "This printer has no owner",
+  "printerAccess.noOwner.note": "Only the owner, or a person given the action on this printer, can update or flash its firmware, send G-code, change its hostname or set its Connect token. As an organization administrator you can become the owner.",
+  "printerAccess.noOwner.claim": "Make me the owner"
 }

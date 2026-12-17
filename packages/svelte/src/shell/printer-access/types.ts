@@ -26,8 +26,10 @@ export interface AccessRow {
 export type AccessGrantsSource = Pick<
   AccessGrants,
   | 'busy'
+  | 'claimOwnership'
   | 'direct'
   | 'error'
+  | 'grants'
   | 'load'
   | 'loaded'
   | 'loading'
@@ -70,6 +72,8 @@ export interface AccessListProps {
   onChoice: AccessRowProps['onChoice'];
   /** Drawn instead of the rows, for a list that has nothing to change. */
   instead?: Snippet | undefined;
+  /** Drawn above the fault and the rows. */
+  notice?: Snippet | undefined;
 }
 
 export interface PrinterAccessCardProps {
@@ -82,6 +86,8 @@ export interface PrinterAccessCardProps {
   self: string | undefined;
   /** Where the page size is kept. A test hands in a map. */
   store?: ListingStore;
+  /** Called once the caller has become the printer's owner. */
+  onOwned?: (() => void) | undefined;
 }
 
 /** What the person page reads of the server's page of the fleet. */

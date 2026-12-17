@@ -192,6 +192,8 @@ export {
   type ChoiceBlock,
   type DeviceRole,
   type DirectRelation,
+  hasOwner,
+  offersClaim,
   type OrgRole,
   orgRoleOf,
 } from './printer-access';

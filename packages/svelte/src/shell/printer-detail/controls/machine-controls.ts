@@ -258,6 +258,7 @@ export const resolverFor =
       state,
       locked: commands.locked === true,
       permitted: device.verbs,
+      actions: device.actions,
     });
 
     return withHolds(verb, projection, state);

@@ -87,7 +87,10 @@
   // A sentence, so it is drawn in the text face beside the mono facts.
   const note = $derived.by((): string | undefined => {
     const state = row.state;
-    if (state.kind === 'locked') return t(LOCK_KEY[state.lock]);
+    // The owner badge already says it all.
+    if (state.kind === 'locked') {
+      return state.lock === 'owner' ? undefined : t(LOCK_KEY[state.lock]);
+    }
     if (state.switchBlocked !== undefined) {
       return t('printerAccess.switchAboveCaller');
     }

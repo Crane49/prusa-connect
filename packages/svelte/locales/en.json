@@ -7,6 +7,7 @@
   "art.shelf": "The shadow under a printer on its shelf",
   "command.refused.locked": "This printer is locked.",
   "command.refused.notPermitted": "You are not allowed to do this on this printer.",
+  "command.refused.ownerOnly": "Only the printer's owner, or a person given this action on this printer, can do this. If the printer has no owner, an organization administrator can become the owner in the Access card on the Printer tab.",
   "command.refused.notReported": "This printer is not reporting yet.",
   "command.refused.states": "This works when the printer is {states}.",
   "error.ui.data/TOO_LARGE": "A proxy in front of this server refused the request as too large",

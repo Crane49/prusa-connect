@@ -272,6 +272,15 @@ Each row has an access switch and a role.
   printer role can only add to the organization role. A grant at or below the
   organization role has no effect, and the row says so.
 
+A printer that joins without anyone approving it has no owner. Flashing or
+updating the firmware, sending raw G-code, changing the hostname and setting
+the Connect token need the owner or a grant of that action on that printer. No
+organization role gives them.
+On such a printer the Access card says it has no owner and offers an
+organization administrator "Make me the owner". The page then enables those
+actions without a reload. Nobody else is offered it, and neither is anyone on a
+printer that already has an owner.
+
 The same grants through the API:
 
 ```bash

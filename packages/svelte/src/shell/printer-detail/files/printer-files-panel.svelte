@@ -105,6 +105,7 @@
       state: textAt(device, STATE_PATH),
       locked: commands.locked ?? false,
       permitted: device.verbs,
+      actions: device.actions,
     });
 
   const allows = (verb: string): boolean =>

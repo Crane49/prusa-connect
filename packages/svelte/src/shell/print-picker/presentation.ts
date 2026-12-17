@@ -114,6 +114,7 @@ const reasonOf = (
     state: wire,
     locked: options.locked?.includes(device.id) ?? false,
     permitted: device.verbs,
+    actions: device.actions,
   });
 
   if (projection.kind === 'absent') return { key: REASON_KEY.noVerb };

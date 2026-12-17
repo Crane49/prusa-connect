@@ -4,6 +4,7 @@ import { SvelteSet } from 'svelte/reactivity';
 
 import {
   type AccessChoice,
+  type AccessStep,
   type DirectRelation,
   directRelationOf,
   type OrgRole,
@@ -101,26 +102,36 @@ export class AccessGrants {
   }
 
   /** Turns access on or off. */
-  setOn(
+  async setOn(
     deviceId: string,
     subject: string,
     orgRole: OrgRole,
     on: boolean,
   ): Promise<void> {
-    return this.#change(deviceId, subject, (direct) =>
+    await this.#change(deviceId, subject, (direct) =>
       planAccessOn(orgRole, direct, on),
     );
   }
 
   /** Follows the organization role, or writes one printer role. */
-  setChoice(
+  async setChoice(
     deviceId: string,
     subject: string,
     choice: AccessChoice,
   ): Promise<void> {
-    return this.#change(deviceId, subject, (direct) =>
+    await this.#change(deviceId, subject, (direct) =>
       planAccessChoice(direct, choice),
     );
+  }
+
+  /**
+   * Makes this subject the printer's owner. Resolves true when the write
+   * landed and false when it was refused, with the fault in `error`.
+   */
+  claimOwnership(deviceId: string, subject: string): Promise<boolean> {
+    return this.#change(deviceId, subject, () => [
+      { op: 'write', relation: 'owner' },
+    ]);
   }
 
   /** Stops a read in flight. The page calls it when it leaves. */
@@ -132,13 +143,13 @@ export class AccessGrants {
   async #change(
     deviceId: string,
     subject: string,
-    plan: (direct: DirectRelation[]) => ReturnType<typeof planAccessOn>,
-  ): Promise<void> {
+    plan: (direct: DirectRelation[]) => readonly AccessStep[],
+  ): Promise<boolean> {
     const key = accessKey(deviceId, subject);
-    if (this.#busy.has(key)) return;
+    if (this.#busy.has(key)) return false;
 
     const steps = plan(this.direct(deviceId, subject));
-    if (steps.length === 0) return;
+    if (steps.length === 0) return false;
 
     this.#busy.add(key);
     this.#error = undefined;
@@ -154,6 +165,8 @@ export class AccessGrants {
     await this.load();
     if (refused !== undefined) this.#error = refused;
     this.#busy.delete(key);
+
+    return refused === undefined;
   }
 
   async #readAll(): Promise<void> {
