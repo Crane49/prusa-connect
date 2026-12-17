@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -399,12 +398,22 @@ func (r *recordedSubjects) Get(_ context.Context, principal string) (auth.OIDCSu
 	return found, nil
 }
 
-func (r *recordedSubjects) List(context.Context) ([]auth.OIDCSubject, error) {
+func (r *recordedSubjects) List(_ context.Context, issuer string) ([]auth.OIDCSubject, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	out := []auth.OIDCSubject{}
+
+	for _, subject := range r.rows {
+		if subject.Issuer == issuer {
+			out = append(out, subject)
+		}
+	}
+
 	// The same order as the store: first sign-in first, then by principal.
-	return slices.SortedFunc(maps.Values(r.rows), func(a, b auth.OIDCSubject) int {
+	slices.SortFunc(out, func(a, b auth.OIDCSubject) int {
 		return cmp.Or(a.FirstSeen.Compare(b.FirstSeen), strings.Compare(a.Principal, b.Principal))
-	}), nil
+	})
+
+	return out, nil
 }

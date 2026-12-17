@@ -22,7 +22,8 @@ const (
 
 	selectOIDCSubjectSQL = `SELECT ` + oidcSubjectColumns + ` FROM auth_oidc_subject WHERE principal = ?`
 
-	listOIDCSubjectsSQL = `SELECT ` + oidcSubjectColumns + ` FROM auth_oidc_subject ORDER BY first_seen, principal`
+	listOIDCSubjectsSQL = `SELECT ` + oidcSubjectColumns + ` FROM auth_oidc_subject WHERE issuer = ?
+		ORDER BY first_seen, principal`
 )
 
 // OIDCSubjects is auth.OIDCSubjects over the host's database.
@@ -78,9 +79,10 @@ func (s *OIDCSubjects) Get(ctx context.Context, principal string) (auth.OIDCSubj
 	return found, nil
 }
 
-// List returns everybody who signed in, first sign-in first.
-func (s *OIDCSubjects) List(ctx context.Context) ([]auth.OIDCSubject, error) {
-	rows, err := s.db.QueryContext(ctx, s.engine.Q(listOIDCSubjectsSQL))
+// List returns everybody whose last sign-in was at issuer, first sign-in
+// first. The issuer is compared as Record wrote it.
+func (s *OIDCSubjects) List(ctx context.Context, issuer string) ([]auth.OIDCSubject, error) {
+	rows, err := s.db.QueryContext(ctx, s.engine.Q(listOIDCSubjectsSQL), issuer)
 	if err != nil {
 		return nil, fmt.Errorf("list the sign-ins: %w", err)
 	}

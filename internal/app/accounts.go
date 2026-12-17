@@ -330,12 +330,21 @@ type oidcAccounts struct {
 	noAccounts
 
 	subjects auth.OIDCSubjects
+	// issuer is the configured issuer as a login records it, without a
+	// trailing slash. List shows only the people whose last sign-in was there:
+	// a person from an issuer the server used before cannot sign in that way
+	// any more, so the page does not offer them.
+	issuer string
 }
 
 var _ httpapi.Accounts = oidcAccounts{}
 
+// List returns the people whose last sign-in was at the configured issuer. A
+// subject that is already an id is the principal at every issuer, so a person
+// two issuers both name that way has one row, and it belongs to the issuer of
+// their last sign-in.
 func (o oidcAccounts) List(ctx context.Context) ([]httpapi.Account, error) {
-	seen, err := o.subjects.List(ctx)
+	seen, err := o.subjects.List(ctx, o.issuer)
 	if err != nil {
 		return nil, err
 	}
