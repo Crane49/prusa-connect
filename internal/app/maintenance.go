@@ -77,6 +77,13 @@ type maintenance struct {
 	rehearsing        *rehearsalRun
 	rehearsals        chan *rehearsalRun
 	rehearsalsStopped bool
+	// backingUp is the backup that runs apart from any request, guarded by
+	// backupMu. backupRuns hands a run to runBackups, the same way rehearsals
+	// does, and backupsStopped is set when runBackups has returned.
+	backupMu       sync.Mutex
+	backingUp      *backupRun
+	backupRuns     chan *backupRun
+	backupsStopped bool
 }
 
 const (
@@ -205,8 +212,10 @@ func newMaintenance(
 
 	holder.service = service
 	holder.rehearsals = make(chan *rehearsalRun, 1)
+	holder.backupRuns = make(chan *backupRun, 1)
 	go holder.runScheduler(ctx)
 	go holder.runRehearsals(ctx)
+	go holder.runBackups(ctx, backupTimeout)
 
 	return holder, nil
 }
@@ -626,7 +635,11 @@ func (m *maintenance) CreateBackup(
 		return upgrade.BackupManifest{}, err
 	}
 
-	return m.backups.Create(ctx, plan)
+	// Copying a large print history takes minutes, longer than a request may
+	// take, so the backup runs on the server and the request waits for it.
+	return m.backUp(ctx, toVersion, func(ctx context.Context) (upgrade.BackupManifest, error) {
+		return m.backups.Create(ctx, plan)
+	})
 }
 
 func (m *maintenance) RestoreBackup(_ context.Context, id string) error {

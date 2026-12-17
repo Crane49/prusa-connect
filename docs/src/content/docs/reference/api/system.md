@@ -136,7 +136,7 @@ This operation has no sample: one zip archive, for the same reason a stored file
 
 `POST /api/v1/server/backups`. Create a protected core backup.
 
-Creates and verifies a consistent server snapshot. External PostgreSQL protection requires explicit operator confirmation. It returns not found while core.upgrade.enabled is off.
+Creates and verifies a consistent server snapshot. External PostgreSQL protection requires explicit operator confirmation. A large print history takes minutes to copy, and the backup goes on when the request ends. `GET /api/v1/server/backups` lists it when it is done. A second create while one runs waits for the same backup, and one that names another `to_version` returns a conflict. It returns not found while core.upgrade.enabled is off.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|

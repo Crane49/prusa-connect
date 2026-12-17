@@ -67,8 +67,8 @@ core:
     request_timeout: 30s
     # The same budget for the routes that hold their answer open: the event
     # stream, the camera stream, the printer transfers, the storage content
-    # routes and staging a core release. Default 6h. It may not be shorter
-    # than request_timeout.
+    # routes, staging or preparing a core release and creating a backup.
+    # Default 6h. It may not be shorter than request_timeout.
     stream_timeout: 6h
     # The largest file, in bytes, one upload to a storage of this server or
     # straight to a printer may be. Default 209715200 (200 MiB), from 1 MiB

@@ -431,14 +431,21 @@ func registerBackupOperations(api huma.API, cfg Config) {
 		Path:          backupsPath,
 		Summary:       "Create a protected core backup",
 		Tags:          []string{"system"},
-		Description:   "Creates and verifies a consistent server snapshot. External PostgreSQL protection requires explicit operator confirmation." + upgradesOffNote,
+		Description:   "Creates and verifies a consistent server snapshot. External PostgreSQL protection requires explicit operator confirmation. A large print history takes minutes to copy, and the backup goes on when the request ends. `GET /api/v1/server/backups` lists it when it is done. A second create while one runs waits for the same backup, and one that names another `to_version` returns a conflict." + upgradesOffNote,
 		DefaultStatus: http.StatusCreated,
+		Metadata:      streams(),
 		Errors: []int{
 			http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
 			http.StatusConflict, http.StatusUnprocessableEntity,
 		},
 	}, func(ctx context.Context, input *backupInput) (*maintenanceOutput[upgrade.BackupManifest], error) {
 		if err := requireUpgrades(ctx, cfg); err != nil {
+			return nil, err
+		}
+
+		// The answer is written only once the backup is done, which can
+		// outlast the server's write timeout.
+		if err := liftWriteDeadline(ctx); err != nil {
 			return nil, err
 		}
 

@@ -25,7 +25,7 @@ export const operationTable = {
   "create-diagnostics-bundle": { id: "create-diagnostics-bundle", method: "POST", path: "/api/v1/diagnostics", body: "application/json", response: "raw", anonymous: false },
   "create-first-account": { id: "create-first-account", method: "POST", path: "/api/v1/auth/setup", body: "application/json", response: "json", anonymous: true },
   "create-pairing": { id: "create-pairing", method: "POST", path: "/api/v1/auth/pairings", body: "application/json", response: "json", anonymous: false },
-  "create-server-backup": { id: "create-server-backup", method: "POST", path: "/api/v1/server/backups", response: "json", anonymous: false },
+  "create-server-backup": { id: "create-server-backup", method: "POST", path: "/api/v1/server/backups", response: "json", anonymous: false, longRunning: true },
   "create-setup-certificates": { id: "create-setup-certificates", method: "POST", path: "/api/v1/setup/certificates", body: "application/json", response: "json", anonymous: true },
   "create-storage-folder": { id: "create-storage-folder", method: "POST", path: "/api/v1/storages/{storage}/folders", body: "application/json", response: "json", anonymous: false },
   "delete-account": { id: "delete-account", method: "DELETE", path: "/api/v1/auth/accounts/{account}", response: "none", anonymous: false },
