@@ -204,8 +204,7 @@ func (c *Client) Exchange(ctx context.Context, code string, pkce PKCE) (Tokens, 
 	return tokens, nil
 }
 
-// postCode sends one authorization code to the token endpoint, with the
-// client's secret in HTTP Basic when it has one (RFC 6749 section 2.3.1).
+// postCode sends one authorization code to the token endpoint.
 func (c *Client) postCode(ctx context.Context, code string, pkce PKCE) (*http.Response, error) {
 	form := url.Values{
 		"grant_type":    {"authorization_code"},
@@ -215,6 +214,12 @@ func (c *Client) postCode(ctx context.Context, code string, pkce PKCE) (*http.Re
 		"code_verifier": {pkce.Verifier},
 	}
 
+	return c.postToken(ctx, form)
+}
+
+// postToken posts a form to the token endpoint, with the client's secret in
+// HTTP Basic when it has one (RFC 6749 section 2.3.1).
+func (c *Client) postToken(ctx context.Context, form url.Values) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(
 		ctx, http.MethodPost, c.meta.TokenEndpoint, strings.NewReader(form.Encode()))
 	if err != nil {

@@ -168,3 +168,118 @@ func TestProbeRedirectReadsARedirectToAnErrorPage(t *testing.T) {
 	require.Equal(t, VerdictFailed, found.Verdict)
 	require.Contains(t, found.Detail, "/signin/oauth/error")
 }
+
+// entraIssuer behaves the way Microsoft Entra ID does. Its token endpoint
+// refuses a code it cannot parse before it checks the client, and checks the
+// client of a client credentials grant before the resource. Its authorization
+// endpoint shows the sign-in page for any redirect address, and only a silent
+// sign-in tells a registered address from another. A grantStatus or
+// silentStatus that is not 0 replaces the answer to a client credentials grant
+// with a taken secret, or to a silent sign-in.
+func entraIssuer(t *testing.T, grantStatus, silentStatus int) *httptest.Server {
+	t.Helper()
+
+	var server *httptest.Server
+
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Ms-Ests-Server", "2.1.25798.6 - SEC ProdSlices")
+
+		switch r.URL.Path {
+		case discoveryPath:
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(document(server.URL, nil))
+		case "/oauth/token":
+			w.Header().Set("Content-Type", "application/json")
+
+			user, password, _ := r.BasicAuth()
+
+			switch {
+			case r.PostFormValue("grant_type") == "authorization_code":
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":` +
+					`"AADSTS9002313: Invalid request. Request is malformed or invalid.","error_codes":[9002313]}`))
+			case password == "":
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":"invalid_client","error_description":` +
+					`"AADSTS7000216: 'client_assertion', 'client_secret' or 'request' is required."}`))
+			case user != registeredClient || password != registeredSecret:
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":"invalid_client","error_description":` +
+					`"AADSTS7000215: Invalid client secret provided."}`))
+			case grantStatus == http.StatusOK:
+				_, _ = w.Write([]byte(`{"access_token":"` + issuedToken + `","token_type":"Bearer"}`))
+			case grantStatus != 0:
+				w.WriteHeader(grantStatus)
+			default:
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"invalid_resource","error_description":` +
+					`"AADSTS500011: The resource principal named api://prusa-connect-probe was not found."}`))
+			}
+		case "/authorize":
+			query := r.URL.Query()
+
+			switch {
+			case query.Get("prompt") != "none":
+			case silentStatus == http.StatusFound:
+				http.Redirect(w, r, server.URL+"/login", http.StatusFound)
+
+				return
+			case silentStatus == http.StatusSeeOther:
+				http.Redirect(w, r, server.URL+"/error?code=50011", http.StatusSeeOther)
+
+				return
+			case silentStatus != 0:
+				w.WriteHeader(silentStatus)
+
+				return
+			case query.Get("client_id") == registeredClient && query.Get("redirect_uri") == registeredRedirect:
+				http.Redirect(w, r, registeredRedirect+"?error=login_required", http.StatusFound)
+
+				return
+			}
+
+			_, _ = w.Write([]byte("<html><head><title>Sign in to your account</title></head></html>"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+
+	t.Cleanup(server.Close)
+
+	return server
+}
+
+// issuedToken is the access token entraIssuer issues when it is told to.
+const issuedToken = "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.not-for-a-probe"
+
+// Entra refuses a made-up code before it checks the client, so the probe asks
+// it for a client credentials token instead. A taken secret is then refused
+// for the resource it names, and a wrong one as the client.
+func TestProbeClientChecksAnEntraSecretWithAClientGrant(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		secret      string
+		grantStatus int
+		verdict     Verdict
+		detail      string
+	}{
+		"the registered secret":    {registeredSecret, 0, VerdictPassed, "AADSTS500011"},
+		"a wrong secret":           {"wrong", 0, VerdictFailed, "AADSTS7000215"},
+		"no secret at all":         {"", 0, VerdictUnknown, "AADSTS9002313"},
+		"a token for the resource": {registeredSecret, http.StatusOK, VerdictPassed, "took the client id and secret"},
+		"a failing grant":          {registeredSecret, http.StatusInternalServerError, VerdictUnknown, "status 500"},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			found := probeClient(t, entraIssuer(t, tc.grantStatus, 0), tc.secret, registeredRedirect).
+				ProbeClient(t.Context())
+			require.Equal(t, tc.verdict, found.Verdict, found.Detail)
+			require.Contains(t, found.Detail, tc.detail)
+			require.NotContains(t, found.Detail, issuedToken)
+		})
+	}
+}

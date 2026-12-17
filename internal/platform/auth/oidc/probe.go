@@ -54,10 +54,11 @@ func (e oauthError) String() string {
 
 // ProbeClient asks the token endpoint whether it accepts this client, without
 // a login. It sends an authorization code nobody issued, with the client's
-// secret when it has one. RFC 6749 section 5.2 has a token endpoint
-// authenticate the client before it reads the code, so invalid_grant means
-// the client id and secret were taken, and invalid_client means they were
-// not.
+// secret when it has one. Most token endpoints authenticate the client before
+// they read the code, so invalid_grant means the client id and secret were
+// taken, and invalid_client means they were not. Microsoft Entra ID reads the
+// code first, so its invalid_grant proves nothing and probeEntraClient asks
+// again.
 func (c *Client) ProbeClient(ctx context.Context) Finding {
 	pkce, err := NewPKCE()
 	if err != nil {
@@ -70,12 +71,11 @@ func (c *Client) ProbeClient(ctx context.Context) Finding {
 	}
 	defer func() { _ = response.Body.Close() }()
 
-	body, _ := io.ReadAll(io.LimitReader(response.Body, maxProbeBytes))
-
-	var said oauthError
-	_ = json.Unmarshal(body, &said)
+	body, said := readOAuthError(response)
 
 	switch {
+	case said.Error == "invalid_grant" && strings.HasPrefix(said.Description, entraErrorPrefix):
+		return c.probeEntraClient(ctx, said)
 	case said.Error == "invalid_grant":
 		return Finding{Verdict: VerdictPassed, Detail: said.String()}
 	case response.StatusCode == http.StatusUnauthorized,
@@ -84,6 +84,67 @@ func (c *Client) ProbeClient(ctx context.Context) Finding {
 	default:
 		return Finding{Verdict: VerdictUnknown, Detail: statusAnd(response.StatusCode, said.String(), body)}
 	}
+}
+
+// entraErrorPrefix starts every error description Microsoft Entra ID writes.
+const entraErrorPrefix = "AADSTS"
+
+// entraProbeScope names a resource no tenant has. Entra authenticates the
+// client of a client credentials grant before it looks the resource up, so it
+// refuses a wrong secret with invalid_client and a taken one with
+// invalid_resource, and issues no token either way.
+const entraProbeScope = "api://prusa-connect-probe/.default"
+
+// probeEntraClient checks the client the way Entra can answer: with a client
+// credentials grant for a resource that does not exist. Without a secret there
+// is nothing that grant could check, so the answer stays unknown.
+func (c *Client) probeEntraClient(ctx context.Context, refused oauthError) Finding {
+	if c.config.ClientSecret == "" {
+		return Finding{
+			Verdict: VerdictUnknown,
+			Detail:  "Microsoft Entra ID reads the code before the client, so a client with no secret cannot be checked: " + refused.String(),
+		}
+	}
+
+	response, err := c.postToken(ctx, url.Values{
+		"grant_type": {"client_credentials"},
+		"client_id":  {c.config.ClientID},
+		"scope":      {entraProbeScope},
+	})
+	if err != nil {
+		return Finding{Verdict: VerdictFailed, Detail: err.Error()}
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	body, said := readOAuthError(response)
+
+	// The body of a 200 is a token, so no detail quotes it.
+	switch {
+	case response.StatusCode == http.StatusOK:
+		return Finding{Verdict: VerdictPassed, Detail: "Microsoft Entra ID took the client id and secret"}
+	case said.Error == "invalid_resource":
+		return Finding{
+			Verdict: VerdictPassed,
+			Detail: "Microsoft Entra ID took the client id and secret, and refused only the resource the test made up: " +
+				said.String(),
+		}
+	case response.StatusCode == http.StatusUnauthorized,
+		said.Error == "invalid_client", said.Error == "unauthorized_client":
+		return Finding{Verdict: VerdictFailed, Detail: statusAnd(response.StatusCode, said.String(), body)}
+	default:
+		return Finding{Verdict: VerdictUnknown, Detail: statusAnd(response.StatusCode, said.String(), body)}
+	}
+}
+
+// readOAuthError reads a token endpoint's answer, and the RFC 6749 error in it
+// when there is one.
+func readOAuthError(response *http.Response) ([]byte, oauthError) {
+	body, _ := io.ReadAll(io.LimitReader(response.Body, maxProbeBytes))
+
+	var said oauthError
+	_ = json.Unmarshal(body, &said)
+
+	return body, said
 }
 
 // ProbeRedirect opens the authorization endpoint the way a browser would at
