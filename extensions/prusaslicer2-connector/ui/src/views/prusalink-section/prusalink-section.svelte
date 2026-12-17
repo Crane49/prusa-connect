@@ -150,6 +150,9 @@
           >
             <li>{t('prusalink.steps.add')}</li>
             <li>{t('prusalink.steps.host')}</li>
+            {#if !plain}
+              <li data-part="https-step">{t('prusalink.steps.https')}</li>
+            {/if}
             <li>{t('prusalink.steps.key')}</li>
             <li>{t('prusalink.steps.test')}</li>
           </ol>

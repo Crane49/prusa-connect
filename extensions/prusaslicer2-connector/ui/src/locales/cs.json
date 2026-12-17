@@ -9,6 +9,7 @@
   "prusalink.steps.title": "Jak nastavit PrusaSlicer",
   "prusalink.steps.add": "Použijte PrusaSlicer 2.4 nebo novější. Vedle profilu tiskárny klikněte na Přidat fyzickou tiskárnu.",
   "prusalink.steps.host": "Typ tiskového serveru nastavte na PrusaLink a adresu vložte do pole Název serveru, IP nebo URL.",
+  "prusalink.steps.https": "Pokud certifikát serveru vytvořil průvodce nastavením, musí PrusaSlicer důvěřovat jeho kořenovému certifikátu. Na Linuxu nastavte HTTPS CA soubor na prusa-connect-ca.crt z průvodce, nebo na ca.crt ze složky config.d/certs na serveru. Na Windows a macOS přidejte tento soubor do certifikátů systému.",
   "prusalink.steps.key": "Typ oprávnění nastavte na API klíč a vložte API klíč.",
   "prusalink.steps.test": "Klikněte na Test.",
   "prusalink.keep.title": "Nahrávání z PrusaSliceru",
@@ -26,6 +27,7 @@
   "howTo.steps.open": "Otevřete stránku tiskárny a její záložku Tiskárna. Karta PrusaSlicer 2 Connector je pod kartou Připojení.",
   "howTo.steps.copy": "Na té kartě zkopírujte adresu a vytvořte API klíč.",
   "howTo.steps.slicer": "V PrusaSliceru 2.4 nebo novějším klikněte na Přidat fyzickou tiskárnu. Typ tiskového serveru nastavte na PrusaLink a vložte adresu, typ oprávnění nastavte na API klíč a vložte klíč, pak klikněte na Test.",
+  "howTo.steps.https": "U HTTPS adresy s certifikátem od průvodce nastavením musí PrusaSlicer důvěřovat jeho kořenovému certifikátu. Na Linuxu nastavte HTTPS CA soubor na prusa-connect-ca.crt z průvodce. Na Windows a macOS přidejte tento soubor do certifikátů systému.",
   "howTo.steps.more": "Stejně postupujte u každé tiskárny. Jeden klíč funguje pro všechny tiskárny, které smíte ovládat.",
   "howTo.keep": "Přepínač Uložit do úložiště je na stejné kartě. Je to jedno nastavení pro tu tiskárnu a platí pro každé nahrání z PrusaSliceru na ni, ať ho posílá kdokoli.",
   "howTo.limits": "Největší nahrávaný soubor se nastavuje pro celý server, na záložce Nahrávání."

@@ -3,6 +3,12 @@
 What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host.
 
+## 0.1.7 - 2026-12-17
+
+### Changed
+
+- The steps for PrusaSlicer now name the file to set as HTTPS CA file when the setup wizard made the server's certificate. It is `prusa-connect-ca.crt` in PEM on Linux. On Windows and macOS, the file goes into the system's certificates.
+
 ## 0.1.6 - 2026-12-16
 
 ### Fixed

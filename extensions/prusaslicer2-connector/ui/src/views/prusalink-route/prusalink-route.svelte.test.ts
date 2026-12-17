@@ -62,6 +62,28 @@ describe("the PrusaSlicer 2 section of a printer's page", () => {
     ).toHaveLength(0);
   });
 
+  it('says which CA file PrusaSlicer needs over HTTPS', async () => {
+    holdHost(stubHost().host);
+    await render(PrusalinkRoute, {
+      deviceId: 'mk4-01',
+      origin: 'https://connect.example:8443',
+    });
+
+    await expect
+      .element(page.getByText(/set HTTPS CA file to prusa-connect-ca\.crt/))
+      .toBeInTheDocument();
+  });
+
+  it('names no CA file over plain HTTP', async () => {
+    holdHost(stubHost().host);
+    await render(PrusalinkRoute, { deviceId: 'mk4-01', origin: ORIGIN });
+
+    await expect
+      .element(page.getByText(/Set Host Type to PrusaLink/))
+      .toBeInTheDocument();
+    expect(page.getByText(/HTTPS CA file/).elements()).toHaveLength(0);
+  });
+
   it('shows the refusal and lets the person try again', async () => {
     const { host } = stubHost({
       refusal: Object.assign(new Error('denied'), {

@@ -22,8 +22,15 @@ the extension's Uploads tab under Settings, Extensions.
 3. Set **Host Type** to PrusaLink and paste the address into
    **Hostname, IP or URL**. It looks like
    `http://192.168.1.20:8080/api/v1/modules/<namespace>/printers/<id>/`.
-4. Set **Authorization Type** to API key and paste the key.
-5. Click **Test**. **Upload and Print** then sends the file to the printer
+4. For an HTTPS address with a certificate the setup wizard made, PrusaSlicer
+   must trust its root certificate. On Linux, set **HTTPS CA file** to
+   `prusa-connect-ca.crt`, the PEM file the wizard offers for download, or to
+   `config/config.d/certs/ca.crt` from the server. On Windows and macOS,
+   PrusaSlicer has no such field and uses the certificates of the system, so
+   add that file to the system. A DER file fails here with error 77,
+   "Problem with the SSL CA cert".
+5. Set **Authorization Type** to API key and paste the key.
+6. Click **Test**. **Upload and Print** then sends the file to the printer
    and starts it, and **Upload** puts it on the printer without starting it.
 
 One key works for every printer its person may operate, so a person with
