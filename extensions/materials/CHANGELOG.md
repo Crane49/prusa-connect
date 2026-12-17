@@ -7,6 +7,12 @@ Write the entry in the same change as the code. One bullet per behaviour a
 person outside this repository can observe: a route, a setting, a screen, a
 refusal. Name the route and the setting key, never a function or a file.
 
+## 0.4.1 - 2026-12-17
+
+### Fixed
+
+- Materials asks for a memory budget of 256 MiB, up from the 128 MiB default. An update lists it as a new request, and a `memory_mib` the operator set stays. Before, loading the OpenPrintTag catalogue could stop the module with `over-memory` on Windows.
+
 ## 0.4.0 - 2026-12-14
 
 ### Added
@@ -23,10 +29,6 @@ refusal. Name the route and the setting key, never a function or a file.
 ### Changed
 
 - A choice that waits for a load is no longer lost when Materials reads the printers again after a gap in the core's event stream. It is discarded with the reason `load-interrupted`, so the tool's tile says the printer did not finish.
-
-### Fixed
-
-- Materials asks for a memory budget of 256 MiB, up from the 128 MiB default. An update lists it as a new request, and a `memory_mib` the operator set stays. Before, loading the OpenPrintTag catalogue could stop the module with `over-memory` on Windows.
 
 ## 0.3.6 - 2026-12-11
 
