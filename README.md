@@ -202,6 +202,16 @@ make test   # run the Go unit tests
 make        # list every target
 ```
 
+### Work on the web app
+
+Start `make demo` in one terminal, then run `pnpm -C frontend dev` in another.
+Vite serves the app with hot reload and forwards `/api` to the server at
+`PCL_CORE_URL`, which defaults to `http://127.0.0.1:8080`.
+
+The app imports the built files of `packages/typescript` and `packages/svelte`.
+A change in either reaches the app after `make client-sdk-build` or
+`make client-ui-build`.
+
 The printer simulator speaks the same WebSocket protocol as the firmware, so
 you can work with no hardware.
 `go run ./tools/printersim -url http://127.0.0.1:8080 -model MK4 -count 5`
