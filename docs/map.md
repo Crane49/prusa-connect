@@ -33,6 +33,7 @@ needs a fix.
 | `packages/` | what is published on its own: the TypeScript client, the Svelte component library, the Fractal module, the GraphQL module, and the lint configuration the others share |
 | `frontend/` | the web application. The full build embeds it and serves it at `/` |
 | `examples/` | extensions that run and can be copied: adapters, modules, a wire client, a Fractal tree |
+| `drivers/` | drivers for other makers' printers, each its own Go module, composed into the Windows server ([ADR-20261218-ttd](decisions/20261218-ttd-a-formlabs-printer-is-read-through-preformserver-by-a.md)) |
 | `tools/` | programs that are not the product: the printer and camera simulators, the firmware emulator lane, the upgrade compatibility fixture, and the API and vocabulary compatibility checks |
 | `test/` | tests of the whole server: `e2e/`, `fleet/`, `firmware/`, `modules/`, `moduledatabase/`, `upgrade/`, `upgradeprocess/` and `compose/` |
 | `scripts/` | the shell scripts behind the `make` checks |
@@ -40,6 +41,7 @@ needs a fix.
 | `docker/` | one directory per service: its definition, its local overrides, its Dockerfile |
 | `deploy/kubernetes/` | the manifests for one instance |
 | `deploy/systemd/` | the systemd unit that runs a release binary as a service on Linux |
+| `deploy/windows/` | the WiX source and the scripts that build the Windows executable and its MSI |
 | `docs/` | every document. See the two tables below |
 | `.agents/rules/` | the binding rules |
 | `.githooks/` | the hooks that `make install-hooks` installs |

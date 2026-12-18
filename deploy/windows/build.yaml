@@ -1,0 +1,19 @@
+# The build configuration of the Windows server: the core of this checkout and
+# the driver modules this fork adds to it (ADR-20260901-7t4).
+#
+# build-exe.ps1 reads it. It runs compose-build with --print, which writes the
+# composition module and stops, and then builds that module itself, because the
+# Windows builds stamp the version and the trusted release keys with -ldflags
+# and compose-build passes none.
+#
+# Every path is read against this file's own directory.
+core:
+  path: ../..
+
+adapters:
+  - module: github.com/crane49/prusa-driver-formlabs
+    path: ../../drivers/formlabs
+
+config: ../../config/config.yaml
+variant: full
+output: ../../build/prusa-connect.exe

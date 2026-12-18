@@ -1,0 +1,360 @@
+package formlabs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
+	"github.com/prusa3d/prusa-connect/sdk/fault"
+)
+
+// patchBacklog bounds how many patches may wait for the host to read them.
+const patchBacklog = 64
+
+// settings is what one session runs by. The driver fills it from its config
+// block and the endpoint.
+type settings struct {
+	poll          time.Duration
+	dashPoll      time.Duration
+	grace         time.Duration
+	dashSerial    string
+	discoverEvery time.Duration
+}
+
+// dashSnapshot is the Dashboard's last answer about this printer.
+type dashSnapshot struct {
+	at      time.Time
+	printer dashboardPrinter
+	ok      bool
+}
+
+// Session is one Formlabs printer, read through PreFormServer every poll
+// interval and through the Dashboard, when it is configured, every Dashboard
+// interval.
+//
+// One goroutine, run, owns the tracker and the tree. Do and the Dashboard
+// goroutine reach it only through channels and one atomic pointer.
+type Session struct {
+	identity connectorapi.Identity
+	caps     connectorapi.Set
+
+	local    preform
+	dash     *dashboard
+	printer  string
+	settings settings
+	log      *slog.Logger
+
+	patches  chan connectorapi.StatePatch
+	readings chan localDevice
+	dashNow  chan struct{}
+	dashLast atomic.Pointer[dashSnapshot]
+	dropped  atomic.Uint64
+
+	cancel    context.CancelFunc
+	done      chan struct{}
+	closeOnce sync.Once
+
+	// Owned by run.
+	tracker  tracker
+	tree     map[string]json.RawMessage
+	failFrom time.Time
+	ip       string
+	lastFind time.Time
+}
+
+var (
+	_ connectorapi.Session  = (*Session)(nil)
+	_ connectorapi.Outbound = (*Driver)(nil)
+)
+
+// newSession starts reading the printer. first is the reading Connect took,
+// which becomes the first state the host sees.
+func newSession(
+	local preform, dash *dashboard, first localDevice, identity connectorapi.Identity,
+	caps connectorapi.Set, set settings, log *slog.Logger,
+) *Session {
+	ctx, cancel := context.WithCancel(context.Background())
+
+	s := &Session{
+		identity: identity,
+		caps:     caps,
+		local:    local,
+		dash:     dash,
+		printer:  first.ID,
+		settings: set,
+		log:      log.With("printer", first.ID),
+		patches:  make(chan connectorapi.StatePatch, patchBacklog),
+		readings: make(chan localDevice),
+		dashNow:  make(chan struct{}, 1),
+		cancel:   cancel,
+		done:     make(chan struct{}),
+		tracker: tracker{
+			printer:   first.ID,
+			dashboard: dash != nil,
+			wait:      2 * set.dashPoll,
+		},
+		tree: map[string]json.RawMessage{},
+		ip:   first.IPAddress,
+	}
+
+	if dash != nil {
+		go s.dashboardLoop(ctx)
+	}
+
+	go s.run(ctx, first)
+
+	return s
+}
+
+// Identity is what PreFormServer said the printer is.
+func (s *Session) Identity() connectorapi.Identity { return s.identity }
+
+// Capabilities is the resolved set, copied, and its epoch, which never moves.
+func (s *Session) Capabilities() (connectorapi.Set, uint64) { return s.caps.Clone(), 1 }
+
+// State is the update channel of the state tree. It closes when the session
+// does.
+func (s *Session) State() <-chan connectorapi.StatePatch { return s.patches }
+
+// Dropped is how many patches were dropped because the host fell behind.
+func (s *Session) Dropped() uint64 { return s.dropped.Load() }
+
+// Do carries out the one verb this driver has, the status read: it asks
+// PreFormServer at once instead of at the next poll, and the answer reaches
+// the tree before Do returns.
+func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorapi.Result, error) {
+	if !s.caps.Has(cmd.Verb) || cmd.Verb != VerbSendStateInfo {
+		return connectorapi.Result{}, connectorapi.CapabilityNotSupported.
+			New("the printer does not have that capability").
+			With(fault.StringParam("verb", cmd.Verb.String()))
+	}
+
+	if err := ctx.Err(); err != nil {
+		return connectorapi.Result{}, err
+	}
+
+	list, err := s.local.list(ctx)
+	if err != nil {
+		return connectorapi.Result{}, err
+	}
+
+	device, err := pick(list, s.printer)
+	if err != nil {
+		return connectorapi.Result{}, err
+	}
+
+	select {
+	case s.readings <- device:
+		return connectorapi.Result{OK: true}, nil
+	case <-ctx.Done():
+		return connectorapi.Result{}, ctx.Err()
+	case <-s.done:
+		return connectorapi.Result{}, errors.New("formlabs: the session is closed")
+	}
+}
+
+// Close ends the session. It is safe to call more than once.
+func (s *Session) Close() error {
+	s.closeOnce.Do(s.cancel)
+
+	return nil
+}
+
+// run is the session's one owner goroutine. It ends when Close cancels ctx or
+// when PreFormServer has failed for longer than the grace period, and closing
+// the patch channel is how the host learns the printer is gone.
+func (s *Session) run(ctx context.Context, first localDevice) {
+	defer close(s.patches)
+	defer close(s.done)
+
+	s.apply(first)
+
+	ticker := time.NewTicker(s.settings.poll)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case device := <-s.readings:
+			s.apply(device)
+		case <-ticker.C:
+			if !s.poll(ctx) {
+				return
+			}
+		}
+	}
+}
+
+// poll reads PreFormServer once. It answers false when the printer has been
+// out of reach for longer than the grace period, which ends the session.
+//
+// A failure inside the grace period changes nothing in the tree: a state of
+// UNKNOWN would close the print on the host, and one missed answer is not the
+// end of a print.
+func (s *Session) poll(ctx context.Context) bool {
+	device, err := s.read(ctx)
+	if err == nil {
+		s.failFrom = time.Time{}
+		s.apply(device)
+
+		return true
+	}
+
+	if ctx.Err() != nil {
+		return false
+	}
+
+	now := time.Now()
+	if s.failFrom.IsZero() {
+		s.failFrom = now
+
+		s.log.WarnContext(ctx, "the Formlabs printer did not answer", "error", err.Error())
+	}
+
+	if now.Sub(s.failFrom) < s.settings.grace {
+		return true
+	}
+
+	s.log.WarnContext(ctx, "the Formlabs printer has not answered for a while, so its session ends",
+		"for", now.Sub(s.failFrom).Round(time.Second).String())
+
+	return false
+}
+
+// read lists the printers and finds this one. A printer PreFormServer has
+// lost, which it does when it restarts, is searched for at most once per
+// discoverEvery.
+func (s *Session) read(ctx context.Context) (localDevice, error) {
+	list, err := s.local.list(ctx)
+	if err != nil {
+		return localDevice{}, err
+	}
+
+	device, err := pick(list, s.printer)
+	if err == nil && device.IsConnected {
+		if device.IPAddress != "" {
+			s.ip = device.IPAddress
+		}
+
+		return device, nil
+	}
+
+	if err == nil {
+		err = PrinterNotFound.New("PreFormServer lists " + s.printer + " as not connected").
+			With(fault.StringParam("printer", s.printer))
+	}
+
+	if time.Since(s.lastFind) >= s.settings.discoverEvery {
+		s.lastFind = time.Now()
+
+		target := s.ip
+		if target == "" {
+			target = s.printer
+		}
+
+		if findErr := s.local.discover(ctx, target); findErr != nil {
+			return localDevice{}, errors.Join(err, findErr)
+		}
+	}
+
+	return localDevice{}, err
+}
+
+// apply turns one reading into patches.
+func (s *Session) apply(device localDevice) {
+	r := reading{at: time.Now(), local: device}
+
+	configured := s.dash != nil
+	reachable := false
+
+	if snap := s.dashLast.Load(); snap != nil {
+		reachable = snap.ok
+
+		if snap.ok && r.at.Sub(snap.at) <= 3*s.settings.dashPoll {
+			printer := snap.printer
+			r.dash = &printer
+		}
+	}
+
+	wasOn := s.tracker.job.on()
+	v := s.tracker.step(r)
+
+	if configured && !wasOn && s.tracker.job.on() && s.tracker.job.id == "" {
+		// A print the Dashboard has not named yet: ask it now rather than at
+		// its next interval, so the print takes its real id early.
+		select {
+		case s.dashNow <- struct{}{}:
+		default:
+		}
+	}
+
+	after := tree(r, v, configured, reachable)
+	for _, patch := range diff(s.tree, after) {
+		s.report(patch)
+	}
+
+	s.tree = after
+}
+
+// report hands one patch to the host. A host that falls behind loses the
+// oldest patch and not the newest, which is connectorapi.Session.State's rule.
+func (s *Session) report(patch connectorapi.StatePatch) {
+	select {
+	case s.patches <- patch:
+		return
+	default:
+	}
+
+	select {
+	case <-s.patches:
+		s.dropped.Add(1)
+	default:
+	}
+
+	select {
+	case s.patches <- patch:
+	default:
+		s.dropped.Add(1)
+	}
+}
+
+// dashboardLoop asks the Dashboard about the printer every Dashboard interval,
+// and at once when run asks, until ctx ends.
+func (s *Session) dashboardLoop(ctx context.Context) {
+	ticker := time.NewTicker(s.settings.dashPoll)
+	defer ticker.Stop()
+
+	logged := false
+
+	for {
+		printer, err := s.dash.printer(ctx, s.settings.dashSerial)
+
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			s.dashLast.Store(&dashSnapshot{at: time.Now()})
+
+			if !logged {
+				s.log.WarnContext(ctx, "the Formlabs Dashboard did not answer", "error", err.Error())
+				logged = true
+			}
+		default:
+			s.dashLast.Store(&dashSnapshot{at: time.Now(), printer: printer, ok: true})
+			logged = false
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-s.dashNow:
+		}
+	}
+}
