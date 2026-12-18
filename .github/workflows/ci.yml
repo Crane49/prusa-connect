@@ -1815,6 +1815,149 @@ jobs:
     - name: Run the component library's tests
       run: make client-ui-test
 
+  # The Svelte application under frontend/. `make frontend-check` runs the
+  # gates one after the other. CI runs them as three jobs, side by side, so the
+  # slowest one sets the time: lint, tests, and the UX and craft measures. Each
+  # builds the SDK, the library and the Fractal client first, as the app reads
+  # them. The job `web-app` after them builds the Storybook and tests the
+  # design CLI, and runs no step of `frontend-check`.
+  #
+  # The lint job needs no browser. It runs the lint and formatting, the
+  # type-check, and the two small rule checks.
+  web-app-lint:
+    name: Web / Application lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Skips on the nightly run, and on a pull request that
+    # does not touch the area `web`.
+    # ADR-20260923-xcq rule 1 says why.
+    needs: [ changes ]
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.web == 'true') }}
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        # a check that compares against a base needs the history to find one.
+        fetch-depth: 0
+
+    - name: Set up pnpm
+      uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      with:
+        package_json_file: packages/typescript/package.json
+
+    - name: Set up Node.js
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      with:
+        node-version-file: .nvmrc
+        cache: 'pnpm'
+        cache-dependency-path: |
+          packages/typescript/pnpm-lock.yaml
+          packages/svelte/pnpm-lock.yaml
+          frontend/pnpm-lock.yaml
+          tools/design/pnpm-lock.yaml
+
+    - name: Lint the Svelte application and check its formatting
+      run: make frontend-lint
+
+    - name: Type-check the Svelte application
+      if: ${{ !cancelled() }}
+      run: make frontend-svelte-check
+
+    # The check for a raw search box, and the tests of the shared lint preset.
+    - name: Check the listings and the shared lint preset
+      if: ${{ !cancelled() }}
+      run: make frontend-rules
+
+  # The application's tests, under Node and in a real Chromium
+  # (svelte-testing.md).
+  web-app-test:
+    name: Web / Application tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Skips on the nightly run, and on a pull request that
+    # does not touch the area `web`.
+    # ADR-20260923-xcq rule 1 says why.
+    needs: [ changes ]
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.web == 'true') }}
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        # a check that compares against a base needs the history to find one.
+        fetch-depth: 0
+
+    - name: Set up pnpm
+      uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      with:
+        package_json_file: packages/typescript/package.json
+
+    - name: Set up Node.js
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      with:
+        node-version-file: .nvmrc
+        cache: 'pnpm'
+        cache-dependency-path: |
+          packages/typescript/pnpm-lock.yaml
+          packages/svelte/pnpm-lock.yaml
+          frontend/pnpm-lock.yaml
+          tools/design/pnpm-lock.yaml
+
+    # Playwright fetches the browser here with the system libraries it needs.
+    - name: Fetch the Chromium the browser tests run in
+      working-directory: packages/svelte
+      run: pnpm install --frozen-lockfile && pnpm exec playwright install chromium
+
+    - name: Run the Svelte application's tests
+      run: make frontend-test
+
+  # The UX measures and the craft counts, both in Chromium over a served app.
+  web-app-ux:
+    name: Web / Application UX and craft
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Skips on the nightly run, and on a pull request that
+    # does not touch the area `web`.
+    # ADR-20260923-xcq rule 1 says why.
+    needs: [ changes ]
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.web == 'true') }}
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        # a check that compares against a base needs the history to find one.
+        fetch-depth: 0
+
+    - name: Set up pnpm
+      uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      with:
+        package_json_file: packages/typescript/package.json
+
+    - name: Set up Node.js
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      with:
+        node-version-file: .nvmrc
+        cache: 'pnpm'
+        cache-dependency-path: |
+          packages/typescript/pnpm-lock.yaml
+          packages/svelte/pnpm-lock.yaml
+          frontend/pnpm-lock.yaml
+          tools/design/pnpm-lock.yaml
+
+    # Playwright fetches the browser here with the system libraries it needs.
+    - name: Fetch the Chromium the browser tests run in
+      working-directory: packages/svelte
+      run: pnpm install --frozen-lockfile && pnpm exec playwright install chromium
+
+    - name: Run the UX measures
+      run: make frontend-ux
+
+    - name: Run the craft counts
+      if: ${{ !cancelled() }}
+      run: make frontend-craft
+
   web-app:
     name: Web / Application
     runs-on: ubuntu-latest
@@ -1848,20 +1991,9 @@ jobs:
           frontend/pnpm-lock.yaml
           tools/design/pnpm-lock.yaml
 
-
-    - name: Fetch the Chromium the browser tests run in
-      working-directory: packages/svelte
-      run: pnpm install --frozen-lockfile && pnpm exec playwright install chromium
-
-    # The Svelte application under frontend/. The target runs all five of its
-    # steps and names every one that failed.
-    - name: Run the Svelte application gates
-      run: make frontend-check
-
     # The Storybook that shows the app's screens beside the library's parts,
     # so a story that no longer compiles fails this job.
     - name: Build the web app's Storybook
-      if: ${{ !cancelled() }}
       run: make frontend-storybook
 
     # The design CLI, which the Storybook runs for its status tags and its
@@ -2325,6 +2457,9 @@ jobs:
       - web-client
       - web-client-lint
       - web-client-test
+      - web-app-lint
+      - web-app-test
+      - web-app-ux
       - web-app
       - web-embedded
       - web-examples
@@ -2414,7 +2549,7 @@ jobs:
             backend-verify) expected=$(gated go docs) ;;
             backend-client-install|docker-image|web-client) expected=$(gated go web) ;;
             web-embedded|web-examples|web-journey) expected=$(gated go web) ;;
-            web-client-lint|web-client-test|web-app) expected=$(gated web) ;;
+            web-client-lint|web-client-test|web-app|web-app-lint|web-app-test|web-app-ux) expected=$(gated web) ;;
             docs) expected=$(gated go docs changes removed) ;;
             *) expected=$others_run ;;
           esac

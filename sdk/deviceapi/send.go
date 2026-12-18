@@ -11,8 +11,10 @@ import (
 // SendParams is the parameters of MethodSend. It names a file the way a print
 // from a storage does, and the fields mean what they mean on PrintParams:
 // Storage and Source are the file, Path is where it lands on the printer,
-// KeepBoth sends it under a free name beside a file already there, and
+// KeepBoth sends it under a free name beside a file already there,
+// AcceptWithinMS makes the call wait for the printer to accept the file, and
 // DeleteSource has the host delete a file of ModuleDataStorage once it landed.
+// StartArgs are refused, as a send starts no print.
 type SendParams PrintParams
 
 // Validate checks one send against the limits of this contract. The client and
@@ -24,6 +26,11 @@ func (p SendParams) Validate() error {
 
 	if p.Storage == "" {
 		return fmt.Errorf("%w: a send names the storage the file comes from", ErrInvalidQuery)
+	}
+
+	// A send starts nothing, so start arguments would reach no printer.
+	if len(p.StartArgs) > 0 {
+		return fmt.Errorf("%w: a send starts no print, so it takes no start arguments", ErrInvalidQuery)
 	}
 
 	return nil
@@ -40,7 +47,8 @@ type Sent struct {
 // Send copies a file from one of the server's storages onto a printer and does
 // not start it. It needs operate on the printer and read_storage.
 //
-// It returns when the transfer has started. The rest comes on
+// It returns when the transfer has started, or when the printer has accepted
+// the file when AcceptWithinMS is set. The rest comes on
 // device.transfer.settled. The refusals are those of Print.
 func (c *Client) Send(ctx context.Context, params SendParams) (Sent, error) {
 	if err := params.Validate(); err != nil {

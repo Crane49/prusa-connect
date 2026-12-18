@@ -1,0 +1,438 @@
+#!/bin/sh
+# fence: the router of one site of the Fractal test tree.
+#
+# A site is one Docker network, the LAN of one place: a Connect server and its
+# printers, which talk to each other freely. Every router is on every site's
+# network. In the other sites it answers to the public name of its own site,
+# <site>.wan, and it is the only way into its site from outside: it forwards
+# what its site publishes to the host inside, and only for the connections the
+# rules allow. Everything else is dropped and written down, with the site it
+# came from, the protocol and the port, so a test can say who tried what.
+#
+#   fence start              install the rules and read what they drop (the entry point)
+#   fence ready              exits 0 once the rules are in place (the health check)
+#   fence add '<rule>'       put one rule before every other one
+#   fence del <name>         take every rule of that name away
+#   fence refresh            find the published hosts again, after one restarted
+#   fence counters           what each named rule let through: <name> <opened> <bytes in> <bytes back>
+#   fence denied             what was dropped: <from> -> <to> <proto>/<port> <count>
+#   fence clear              forget what was dropped and zero the counters
+#
+# The rules are FENCE_RULES, one per line, shared by every router of the tree.
+# Each router keeps the ones about its own site, FENCE_SITE:
+#
+#   publish site=hq host=fractal-hq tcp=4222,7422
+#       the router of hq forwards those ports, from every other site, to that
+#       host. Nothing it does not publish reaches the site from outside.
+#   allow name=brno-up from=brno to=hq tcp=4222,7422
+#   deny  name=cut     from=brno to=hq
+#       who may open a connection to what. The first rule that matches decides,
+#       and the answers to an allowed connection pass on their own.
+#
+# fence counters reads, for each named rule, how many connections it let in,
+# counted by their first packet, and the bytes of the traffic on the protocols
+# and ports of an allow rule: into the site, and back out of it for tcp and
+# udp, which are the answers. The bytes are counted by the ports, so two allow
+# rules with the same ports count the same bytes.
+#
+# from= and to= take a site, a list a,b, or *. tcp= and udp= take ports, a
+# list 4222,7422 or a range 8800-8810. icmp= takes a type, such as
+# echo-request, or any. A rule with no protocol is about all of them.
+#
+# A site is named by its network: the network <project>_site_brno is the site
+# brno. The router learns which interface is which by asking Docker's resolver
+# for the name of each of its own addresses, so the compose file names no
+# subnet and two runs can stand beside each other.
+set -eu
+
+STATE=/run/fence
+SITES=$STATE/sites
+PUBLISHED=$STATE/published
+DENIED=$STATE/denied.log
+SITE=${FENCE_SITE:-}
+WAIT=${FENCE_WAIT:-120}
+
+die() {
+	echo "fence: $*" >&2
+	exit 2
+}
+
+# discover writes one line per network this router is on: <site> <iface> <cidr>.
+discover() {
+	ip -o -4 addr show | awk '$2 != "lo" { print $2, $4 }' > "$STATE/addresses"
+	: > "$SITES"
+
+	while read -r iface cidr; do
+		name=$(nslookup "${cidr%/*}" 127.0.0.11 2> /dev/null |
+			awk -F'name = ' '/name = / { print $2; exit }')
+		network=${name#*.}
+		network=${network%.}
+		case $network in
+		*_site_*) echo "${network##*_site_} $iface $cidr" >> "$SITES" ;;
+		*) die "the network of $iface is '$network', and a site's network is named <project>_site_<site>" ;;
+		esac
+	done < "$STATE/addresses"
+}
+
+iface_of() {
+	awk -v site="$1" '$1 == site { print $2; found = 1 } END { exit !found }' "$SITES"
+}
+
+all_sites() {
+	awk '{ print $1 }' "$SITES"
+}
+
+# expand turns a site list, a,b or *, into one site per line.
+expand() {
+	if [ "$1" = '*' ]; then
+		all_sites
+	else
+		echo "$1" | tr ',' '\n'
+	fi
+}
+
+# parse reads rules and prints one line per rule:
+# kind|name|from|to|tcp|udp|icmp|site|host
+parse() {
+	awk '
+		function fail(why) {
+			printf "fence: rule %d: %s\n", NR, why > "/dev/stderr"
+			bad = 1
+		}
+		{ sub(/#.*/, "") }
+		NF == 0 { next }
+		{
+			kind = $1
+			split("", f)
+			if (kind != "publish" && kind != "allow" && kind != "deny") {
+				fail("\"" kind "\" is no rule. A rule is publish, allow or deny")
+				next
+			}
+			for (i = 2; i <= NF; i++) {
+				at = index($i, "=")
+				key = substr($i, 1, at - 1)
+				if (at < 2 || key !~ /^(name|from|to|tcp|udp|icmp|site|host)$/) {
+					fail("\"" $i "\" is no key=value this rule takes")
+					continue
+				}
+				f[key] = substr($i, at + 1)
+			}
+			for (key in f) {
+				if (f[key] == "") fail(key " is empty")
+			}
+			if ("tcp" in f && f["tcp"] !~ /^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$/) fail("tcp=" f["tcp"] " is no port list")
+			if ("udp" in f && f["udp"] !~ /^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$/) fail("udp=" f["udp"] " is no port list")
+			if ("icmp" in f && f["icmp"] !~ /^[a-z-]+$/) fail("icmp=" f["icmp"] " is no ICMP type")
+			if (kind == "publish") {
+				if (!("site" in f) || !("host" in f)) fail("publish names a site= and a host=")
+				if (!("tcp" in f) && !("udp" in f) && !("icmp" in f)) fail("publish names what it forwards: tcp=, udp= or icmp=")
+				if ("name" in f || "from" in f || "to" in f) fail("publish takes no name=, from= or to=")
+			} else {
+				if (!("name" in f) || !("from" in f) || !("to" in f)) fail(kind " names a name=, a from= and a to=")
+				if (f["name"] !~ /^[A-Za-z0-9_.-]+$/) fail("name=" f["name"] " takes letters, digits, _ . and - only")
+				if ("site" in f || "host" in f) fail(kind " takes no site= or host=")
+			}
+			printf "%s|%s|%s|%s|%s|%s|%s|%s|%s\n", kind, f["name"], f["from"], f["to"], f["tcp"], f["udp"], f["icmp"], f["site"], f["host"]
+		}
+		END { exit bad }
+	'
+}
+
+# check refuses a rule that names a site this router is not on.
+check() {
+	echo "$1" | while IFS='|' read -r kind name from to tcp udp icmp site host; do
+		for listed in $(expand "${from:-*}") $(expand "${to:-*}") $(expand "${site:-*}"); do
+			iface_of "$listed" > /dev/null ||
+				die "rule ${name:-$kind}: $listed is no site this router is on ($(all_sites | tr '\n' ' '))"
+		done
+	done
+}
+
+# matches prints the iptables match of each protocol a rule names, one per
+# line, or one empty line for a rule about every protocol.
+matches() {
+	tcp=$1 udp=$2 icmp=$3
+	if [ -z "$tcp$udp$icmp" ]; then
+		echo ''
+		return
+	fi
+	[ -n "$tcp" ] && echo "-p tcp -m multiport --dports $(echo "$tcp" | tr '-' ':')"
+	[ -n "$udp" ] && echo "-p udp -m multiport --dports $(echo "$udp" | tr '-' ':')"
+	if [ -n "$icmp" ]; then
+		if [ "$icmp" = any ]; then
+			echo "-p icmp"
+		else
+			echo "-p icmp --icmp-type $icmp"
+		fi
+	fi
+	return 0
+}
+
+# filter prints the FORWARD rules of one allow or deny line, for this site.
+filter() {
+	echo "$1" | while IFS='|' read -r kind name from to tcp udp icmp site host; do
+		expand "$to" | grep -qx "$SITE" || continue
+		lan=$(iface_of "$SITE")
+		target=ACCEPT
+		[ "$kind" = deny ] && target=DROP
+		for source in $(expand "$from"); do
+			# Inside a site nothing passes a router.
+			[ "$source" = "$SITE" ] && continue
+			in=$(iface_of "$source")
+			matches "$tcp" "$udp" "$icmp" | while read -r match; do
+				echo "-i $in -o $lan $match -m comment --comment fence:$name -j $target"
+			done
+		done
+	done
+}
+
+# tally prints the rules that count the bytes of one allow line, for this
+# site: into the site, and back out of it for tcp and udp. They decide
+# nothing: a packet goes on through FORWARD after them.
+tally() {
+	echo "$1" | while IFS='|' read -r kind name from to tcp udp icmp site host; do
+		[ "$kind" = allow ] || continue
+		expand "$to" | grep -qx "$SITE" || continue
+		lan=$(iface_of "$SITE")
+		for source in $(expand "$from"); do
+			[ "$source" = "$SITE" ] && continue
+			in=$(iface_of "$source")
+			matches "$tcp" "$udp" "$icmp" | while read -r match; do
+				echo "-i $in -o $lan $match -m comment --comment into:$name"
+				case $match in
+				*--dports*) echo "-i $lan -o $in $(echo "$match" | sed 's/--dports/--sports/') -m comment --comment back:$name" ;;
+				'') echo "-i $lan -o $in -m comment --comment back:$name" ;;
+				esac
+			done
+		done
+	done
+}
+
+# install_rule appends the rules of one allow or deny line: the decision to FENCE,
+# and what counts its bytes to TALLY.
+install_rule() {
+	filter "$1" | while read -r rule; do
+		# shellcheck disable=SC2086 # a rule is words.
+		iptables -A FENCE $rule
+	done
+	tally "$1" | while read -r rule; do
+		# shellcheck disable=SC2086 # a rule is words.
+		iptables -A TALLY $rule
+	done
+}
+
+# publish installs the forwarding of every publish line of this site, after
+# taking away the forwarding installed before.
+publish() {
+	iptables -t nat -S PREROUTING | grep -- '--comment fence:publish' |
+		sed 's/^-A /-D /' | while read -r rule; do
+		# shellcheck disable=SC2086 # the rule is words iptables printed.
+		iptables -t nat $rule
+	done
+
+	while IFS='|' read -r kind name from to tcp udp icmp site host; do
+		[ "$site" = "$SITE" ] || continue
+		address=$(resolve "$host")
+		for source in $(all_sites); do
+			[ "$source" = "$SITE" ] && continue
+			in=$(iface_of "$source")
+			matches "$tcp" "$udp" "$icmp" | while read -r match; do
+				# shellcheck disable=SC2086 # a match is words.
+				iptables -t nat -A PREROUTING -i "$in" $match \
+					-m comment --comment "fence:publish" -j DNAT --to-destination "$address"
+			done
+		done
+	done < "$PUBLISHED"
+}
+
+# resolve waits for a host of this site to have an address.
+resolve() {
+	waited=0
+	until address=$(getent hosts "$1" | awk '{ print $1; exit }') && [ -n "$address" ]; do
+		[ "$waited" -ge "$WAIT" ] && die "$1 has no address after ${WAIT}s"
+		sleep 1
+		waited=$((waited + 1))
+	done
+	echo "$address"
+}
+
+start() {
+	[ -n "$SITE" ] || die "FENCE_SITE names no site"
+	mkdir -p "$STATE"
+	rm -f "$STATE/ready"
+	discover
+	iface_of "$SITE" > /dev/null || die "this router is not on the network of its own site, $SITE"
+
+	rules=$(printf '%s\n' "${FENCE_RULES:-}" | parse) || die "FENCE_RULES holds a rule fence cannot read"
+	check "$rules"
+	printf '%s\n' "$rules" | grep '^publish|' > "$PUBLISHED" || true
+
+	lan=$(iface_of "$SITE")
+
+	# What passes: the answers to what was let through, then the rules, and
+	# the rest is written down and dropped. TALLY counts every packet first,
+	# and decides nothing.
+	iptables -N FENCE
+	iptables -N TALLY
+	iptables -P FORWARD DROP
+	iptables -A FORWARD -j TALLY
+	iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+	iptables -A FORWARD -j FENCE
+	iptables -A FORWARD -j NFLOG --nflog-group 1
+	iptables -A FORWARD -j DROP
+
+	# What reaches the router itself, which serves nothing. Docker's resolver
+	# answers on the loopback. A broadcast is the network's own chatter, such
+	# as a host announcing itself, and no connection to count.
+	iptables -A INPUT -i lo -j ACCEPT
+	iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+	iptables -A INPUT -m addrtype --dst-type BROADCAST,MULTICAST -j DROP
+	iptables -A INPUT -j NFLOG --nflog-group 1
+	iptables -A INPUT -j DROP
+
+	# The host inside answers the router, which passes the answer back. The
+	# servers route nothing to another site themselves.
+	iptables -t nat -A POSTROUTING -o "$lan" -m conntrack --ctstate DNAT -j MASQUERADE
+
+	printf '%s\n' "$rules" | grep -E '^(allow|deny)\|' | while read -r line; do
+		install_rule "$line"
+	done
+
+	publish
+
+	: > "$DENIED"
+	touch "$STATE/ready"
+	echo "fence: the router of $SITE is up, on $(all_sites | tr '\n' ' ')"
+
+	# Appends, so that clear can empty the file under it.
+	exec tcpdump -i nflog:1 -nn -l -q >> "$DENIED"
+}
+
+add() {
+	line=$(printf '%s\n' "$1" | parse) || die "the rule cannot be read"
+	check "$line"
+	case $line in
+	publish\|*)
+		echo "$line" >> "$PUBLISHED"
+		publish
+		;;
+	*)
+		at=1
+		filter "$line" > "$STATE/new"
+		while read -r rule; do
+			# shellcheck disable=SC2086 # a rule is words.
+			iptables -I FENCE "$at" $rule
+			at=$((at + 1))
+		done < "$STATE/new"
+		tally "$line" | while read -r rule; do
+			# shellcheck disable=SC2086 # a rule is words.
+			iptables -A TALLY $rule
+		done
+		;;
+	esac
+}
+
+del() {
+	{
+		iptables -S FENCE | grep -- "--comment fence:$1 "
+		iptables -S TALLY | grep -E -- "--comment (into|back):$1 "
+	} | sed 's/^-A /-D /' | while read -r rule; do
+		# shellcheck disable=SC2086 # the rule is words iptables printed.
+		iptables $rule
+	done
+}
+
+counters() {
+	{
+		iptables -L FENCE -v -n -x
+		iptables -L TALLY -v -n -x
+	} | awk '
+		match($0, /(fence|into|back):[A-Za-z0-9_.-]+/) {
+			tag = substr($0, RSTART, RLENGTH)
+			at = index(tag, ":")
+			kind = substr(tag, 1, at - 1)
+			name = substr(tag, at + 1)
+			if (!(name in seen)) { order[++n] = name; seen[name] = 1 }
+			if (kind == "fence") opened[name] += $1
+			else if (kind == "into") into[name] += $2
+			else back[name] += $2
+		}
+		END {
+			for (i = 1; i <= n; i++) {
+				name = order[i]
+				print name, opened[name] + 0, into[name] + 0, back[name] + 0
+			}
+		}'
+}
+
+# denied names the site each dropped packet came from by the subnet its
+# address is in, and counts the packets of each pair, protocol and port.
+denied() {
+	awk -v site="$SITE" '
+		function ip(text,    p) {
+			split(text, p, ".")
+			return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4]
+		}
+		function site_of(address,    i, value) {
+			value = ip(address)
+			for (i = 1; i <= n; i++) {
+				if (value >= low[i] && value <= high[i]) return name[i]
+			}
+			return address
+		}
+		FNR == NR {
+			split($3, cidr, "/")
+			size = 2 ^ (32 - cidr[2])
+			n++
+			name[n] = $1
+			low[n] = int(ip(cidr[1]) / size) * size
+			high[n] = low[n] + size - 1
+			next
+		}
+		$2 == "IP" {
+			from = $3
+			to = $5
+			sub(/:$/, "", to)
+			if ($6 == "ICMP") {
+				what = "icmp/" $7 "-" $8
+				sub(/,$/, "", what)
+			} else {
+				proto = tolower($6)
+				sub(/,$/, "", proto)
+				port = to
+				sub(/.*\./, "", port)
+				what = proto "/" port
+			}
+			sub(/\.[0-9]+$/, "", from)
+			key = site_of(from) " -> " site " " what
+			if (!(key in count)) order[++k] = key
+			count[key]++
+		}
+		END { for (i = 1; i <= k; i++) print order[i], count[order[i]] }
+	' "$SITES" "$DENIED"
+}
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+
+case $cmd in
+start) start ;;
+ready) test -f "$STATE/ready" ;;
+add)
+	[ $# -eq 1 ] || die "add takes one rule, quoted"
+	add "$1"
+	;;
+del)
+	[ $# -eq 1 ] || die "del takes the name of a rule"
+	del "$1"
+	;;
+refresh) publish ;;
+counters) counters ;;
+denied) denied ;;
+clear)
+	: > "$DENIED"
+	iptables -Z FENCE
+	iptables -Z TALLY
+	;;
+*) die "unknown command '$cmd'. The commands are start, ready, add, del, refresh, counters, denied and clear" ;;
+esac

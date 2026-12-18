@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -48,8 +49,13 @@ func (s *Session) Storages(_ context.Context) ([]connectorapi.Storage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return slices.Clone(s.storages), nil
+	return s.storagesLocked(), nil
 }
+
+// reasonFileNotFound is the reason the firmware refuses SEND_FILE_INFO with for
+// a path that names nothing. It sends no machine reason, and the session
+// carries this one as it.
+const reasonFileNotFound = "File not found"
 
 // List returns one directory of the printer's own file tree.
 //
@@ -98,11 +104,16 @@ func (s *Session) listDirectory(
 		// error state" and no machine reason at all. The machine reason is the
 		// field to branch on; the human one is also the fault's message,
 		// because the message is the detail a person reads under the title.
-		said := humanReason(result.Raw)
+		said := whyRefused(result)
 
 		message := said
 		if message == "" {
 			message = "the printer refused to report that path"
+		}
+
+		cause := connectorapi.ErrListingRefused
+		if result.MachineReason == reasonFileNotFound {
+			cause = errors.Join(cause, connectorapi.ErrNothingAtPath)
 		}
 
 		return connectorapi.Listing{}, connectorapi.ListingRefused.
@@ -112,13 +123,13 @@ func (s *Session) listDirectory(
 				fault.StringParam("machine_reason", result.MachineReason),
 				fault.StringParam("reason", said),
 			).
-			Wrap(connectorapi.ErrListingRefused)
+			Wrap(cause)
 	}
 
-	asked := relativePath(absolutePath(path, s.storageOf(path)))
+	asked := s.hostPath(absolutePath(s.machinePath(path), s.storageOf(path)))
 
 	if listing, ok := listingFrom(result.Raw); ok {
-		return rooted(listing, strings.TrimSuffix(asked, "/")), nil
+		return rooted(s.hostListing(listing), strings.TrimSuffix(asked, "/")), nil
 	}
 
 	// A firmware that answers the command with a bare terminal event and sends
@@ -163,8 +174,10 @@ func (s *Session) rootListing() connectorapi.Listing {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	entries := make([]connectorapi.File, 0, len(s.storages))
-	for _, device := range s.storages {
+	storages := s.storagesLocked()
+
+	entries := make([]connectorapi.File, 0, len(storages))
+	for _, device := range storages {
 		entries = append(entries, connectorapi.File{
 			Path:        device.Name,
 			Name:        device.Name,
@@ -197,6 +210,7 @@ func (s *Session) observe(message inboundMessage) {
 		s.reportFirmware(message.event.Data)
 	case eventFileInfo:
 		if listing, ok := listingFrom(message.raw); ok {
+			listing = s.hostListing(listing)
 			s.remember(listing)
 
 			// A folder's FILE_INFO answers a read, which lands on its own.
@@ -259,7 +273,7 @@ func (s *Session) observeFileChanged(data json.RawMessage) {
 	case payload.OldPath != "":
 		s.fileChanged(connectorapi.FileChange{
 			File: connectorapi.File{
-				Path:        strings.Trim(payload.OldPath, "/"),
+				Path:        s.hostPath(strings.Trim(payload.OldPath, "/")),
 				DisplayName: payload.File.Name,
 				Folder:      payload.File.Type == folderType,
 			},
@@ -267,11 +281,11 @@ func (s *Session) observeFileChanged(data json.RawMessage) {
 		})
 	case payload.NewPath != "" && payload.Rescan:
 		s.fileChanged(connectorapi.FileChange{
-			File:   connectorapi.File{Path: strings.Trim(payload.NewPath, "/"), Folder: true},
+			File:   connectorapi.File{Path: s.hostPath(strings.Trim(payload.NewPath, "/")), Folder: true},
 			Rescan: true,
 		})
 	case payload.NewPath != "":
-		path := strings.Trim(payload.NewPath, "/")
+		path := s.hostPath(strings.Trim(payload.NewPath, "/"))
 		s.fileChanged(connectorapi.FileChange{File: connectorapi.File{
 			Path:        path,
 			Name:        baseName(path),
@@ -490,6 +504,14 @@ func listingFrom(raw json.RawMessage) (connectorapi.Listing, bool) {
 	}
 
 	directory := fileOf(frame.Data, relativePath(frame.Data.Path))
+
+	// The firmware names a file by its short file name path (for example
+	// usb/PART~1.GCO) and sends no short name for it. A delete on the printer
+	// names it by that path alone, so the short name is its last segment.
+	if !directory.Folder {
+		directory.Name = baseName(directory.Path)
+	}
+
 	directory.Preview = previewOf(frame.Data.Preview)
 	directory.EstimatedSeconds = estimateOf(frame.Data)
 	directory.PrinterModel = headerText(frame.Data.PrinterModel)
@@ -709,7 +731,7 @@ func (s *Session) firmwarePath(path string) (string, error) {
 	// checks the relative path and then prefixes the storage, so a rule that
 	// stopped at the first check would be the one that let "../etc/passwd"
 	// leave as "/usb/../etc/passwd".
-	absolute := absolutePath(path, s.storageOf(path))
+	absolute := absolutePath(s.machinePath(path), s.storageOf(path))
 	if refusal := connectorapi.RefusePathEscape(absolute); refusal != nil {
 		return "", refusal
 	}
@@ -749,7 +771,7 @@ func (s *Session) storageOf(path string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for _, device := range s.storages {
+	for _, device := range s.storagesLocked() {
 		if device.Name != "" && device.Name == first {
 			return "/" + first
 		}

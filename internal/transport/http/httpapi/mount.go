@@ -157,6 +157,20 @@ func navigations(handler http.Handler) http.Handler {
 	})
 }
 
+// asSent hands a device mount the method the device sent. headMiddleware
+// answers a HEAD as a GET whose body net/http drops, and a device route that
+// counts the bytes it writes as delivered would count a body nobody received.
+func asSent(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if headOf(r.Context()) {
+			r = r.Clone(r.Context())
+			r.Method = http.MethodHead
+		}
+
+		handler.ServeHTTP(w, r)
+	})
+}
+
 // reserved reports whether a path belongs to this server and not to a mount
 // beside it: an operation, the metrics exposition, the document, or the
 // reference that renders it.

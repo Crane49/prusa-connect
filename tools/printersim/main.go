@@ -14,6 +14,15 @@
 //	printersim -models
 //	printersim -url http://localhost:8080 -model MK4 -count 400
 //	printersim -count 4 -cameras=false
+//	printersim -model COREONE -tagged
+//	printersim -model MK4S -mmu
+//	printersim -model XL -filament PETG
+//	printersim -state /var/lib/printersim
+//
+// With -state, each printer keeps the token it received at registration in a
+// file named after its serial number, as a real printer keeps it in its memory.
+// A restarted printersim then reconnects as the same printers, with no new
+// registration for an operator to approve.
 package main
 
 import (
@@ -24,10 +33,13 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/prusa3d/prusa-connect/internal/printer/simulator"
 	"github.com/prusa3d/prusa-connect/tools/camerasim"
@@ -47,9 +59,14 @@ type options struct {
 	idle     time.Duration
 	printing time.Duration
 	printFor time.Duration
+	loadFor  time.Duration
 	duration time.Duration
 	verbose  bool
 	list     bool
+	tagged   bool
+	mmu      bool
+	state    string
+	filament string
 }
 
 func main() {
@@ -77,6 +94,19 @@ func run() error {
 		return errors.New("-count must be at least 1")
 	}
 
+	if opts.mmu && !simulator.CanTakeMMU(opts.model) {
+		return fmt.Errorf("-mmu needs a model whose firmware drives an MMU, and %s has none", opts.model)
+	}
+
+	if opts.mmu && opts.tagged {
+		return errors.New("-tagged and -mmu do not go together: a printer reads a spool's tag only with no MMU")
+	}
+
+	if opts.filament != "" && (opts.mmu || opts.tagged) {
+		return errors.New("-filament does not go with -mmu or -tagged: " +
+			"it fills every head, and those fill the slots or tool 0")
+	}
+
 	level := slog.LevelInfo
 	if opts.verbose {
 		level = slog.LevelDebug
@@ -99,6 +129,12 @@ func run() error {
 		return err
 	}
 
+	store := tokenStore{dir: opts.state}
+	err = restoreTokens(ctx, store, printers, log)
+	if err != nil {
+		return err
+	}
+
 	defer stopCameras(startCameras(ctx, opts, printers))
 
 	log.InfoContext(ctx, "starting simulated printers",
@@ -108,7 +144,7 @@ func run() error {
 		slog.Int("commands", len(printers[0].Model().Commands)),
 		slog.String("server", opts.url))
 
-	failures := start(ctx, printers, log)
+	failures := start(ctx, store, printers, log)
 
 	report(printers, failures)
 
@@ -129,9 +165,25 @@ func parse() options {
 	flag.DurationVar(&opts.printing, "printing", time.Second, "telemetry cadence while printing")
 	flag.DurationVar(&opts.printFor, "print-time", defaultPrintTime,
 		"how long a print takes before it finishes, zero to print until stopped")
+	flag.DurationVar(
+		&opts.loadFor,
+		"filament-time",
+		0,
+		"how long a filament load or unload takes with -tagged, -mmu or -filament, zero for the simulator's default of 2s",
+	)
 	flag.DurationVar(&opts.duration, "duration", 0, "stop after this long, zero to run until interrupted")
-	flag.BoolVar(&opts.verbose, "v", false, "log every session and refusal")
+	flag.BoolVar(&opts.verbose, "v", false, "log every session, every refusal and every G-code line received")
 	flag.BoolVar(&opts.list, "models", false, "list the models the capability profiles cover and exit")
+	flag.BoolVar(&opts.tagged, "tagged", false,
+		"report tools in the tree shape of firmware 8 and load a spool with an OpenPrintTag in tool 0, "+
+			"as a printer with an NFC reader does. Needs -model COREONE")
+	flag.BoolVar(&opts.mmu, "mmu", false,
+		"fit an MMU3 and report tools in the tree shape of firmware 8, so a load names the slot it loads")
+	flag.StringVar(&opts.state, "state", "",
+		"directory that keeps each printer's token, so a restarted printer connects without registering again")
+	flag.StringVar(&opts.filament, "filament", "",
+		"report tools in the tree shape of firmware 8 with this filament type, such as PETG, in every head, "+
+			"so a change of filament can be tried")
 	flag.Parse()
 
 	return opts
@@ -211,16 +263,29 @@ func build(opts options, log *slog.Logger) ([]*simulator.Printer, error) {
 
 	for i := range opts.count {
 		printer, err := simulator.New(simulator.Config{
-			Model:          opts.model,
-			Serial:         fmt.Sprintf("%s-%04d", opts.serial, i),
-			Firmware:       opts.firmware,
-			BaseURL:        opts.url,
-			IdlePeriod:     opts.idle,
-			PrintingPeriod: opts.printing,
-			JobFrames:      jobFrames(opts.printFor, opts.printing),
-			Logger:         log,
+			Model:            opts.model,
+			Serial:           fmt.Sprintf("%s-%04d", opts.serial, i),
+			Firmware:         opts.firmware,
+			BaseURL:          opts.url,
+			IdlePeriod:       opts.idle,
+			PrintingPeriod:   opts.printing,
+			JobFrames:        jobFrames(opts.printFor, opts.printing),
+			FilamentDuration: opts.loadFor,
+			Logger:           log,
+			ToolTree:         opts.tagged || opts.mmu || opts.filament != "",
+			MMU:              opts.mmu,
 		})
 		if err != nil {
+			return nil, err
+		}
+
+		if opts.tagged {
+			if err = printer.LoadSpool("0", taggedSpool(printer.Serial())); err != nil {
+				return nil, fmt.Errorf("load a tagged spool in %s: %w", printer.Serial(), err)
+			}
+		}
+
+		if err = fillHeads(printer, opts.filament); err != nil {
 			return nil, err
 		}
 
@@ -230,7 +295,83 @@ func build(opts options, log *slog.Logger) ([]*simulator.Printer, error) {
 	return printers, nil
 }
 
-func start(ctx context.Context, printers []*simulator.Printer, log *slog.Logger) int {
+// restoreTokens gives every printer the token saved for its serial number. A
+// printer with a token connects without registering. The state directory is
+// created when it does not exist yet.
+func restoreTokens(ctx context.Context, store tokenStore, printers []*simulator.Printer, log *slog.Logger) error {
+	if store.dir == "" {
+		return nil
+	}
+
+	if err := os.MkdirAll(store.dir, 0o700); err != nil {
+		return fmt.Errorf("create the state directory: %w", err)
+	}
+
+	for _, printer := range printers {
+		path, err := store.path(printer.Serial())
+		if err != nil {
+			return err
+		}
+
+		token, err := store.load(printer.Serial())
+		if err != nil {
+			return fmt.Errorf("printer %s: %w", printer.Serial(), err)
+		}
+
+		if token == "" {
+			continue
+		}
+
+		printer.SetToken(token)
+
+		log.InfoContext(ctx, "simulated printer reuses its saved token; delete the file to register it again",
+			slog.String("serial", printer.Serial()),
+			slog.String("file", path))
+	}
+
+	return nil
+}
+
+// runPrinter registers a printer that holds no token, saves the token it
+// receives, and then runs the printer until the context ends.
+func runPrinter(ctx context.Context, store tokenStore, printer *simulator.Printer) error {
+	if printer.Token() == "" {
+		if err := printer.Register(ctx); err != nil {
+			return fmt.Errorf("register: %w", err)
+		}
+
+		if err := store.save(printer.Serial(), printer.Token()); err != nil {
+			return err
+		}
+	}
+
+	if err := printer.Run(ctx); err != nil {
+		return fmt.Errorf("run: %w", err)
+	}
+
+	return nil
+}
+
+// fillHeads loads the filament type in every head of the printer, from head 0
+// up to the first id that holds no filament. An empty type loads nothing.
+func fillHeads(printer *simulator.Printer, material string) error {
+	if material == "" {
+		return nil
+	}
+
+	for head := 0; ; head++ {
+		err := printer.LoadSpool(strconv.Itoa(head), simulator.Spool{Material: material})
+		if errors.Is(err, simulator.ErrNoSuchTool) && head > 0 {
+			return nil
+		}
+
+		if err != nil {
+			return fmt.Errorf("load %s in head %d of %s: %w", material, head, printer.Serial(), err)
+		}
+	}
+}
+
+func start(ctx context.Context, store tokenStore, printers []*simulator.Printer, log *slog.Logger) int {
 	var (
 		group    sync.WaitGroup
 		mu       sync.Mutex
@@ -239,7 +380,7 @@ func start(ctx context.Context, printers []*simulator.Printer, log *slog.Logger)
 
 	for _, printer := range printers {
 		group.Go(func() {
-			err := printer.RegisterAndRun(ctx)
+			err := runPrinter(ctx, store, printer)
 			if err == nil || ctx.Err() != nil {
 				return
 			}
@@ -267,4 +408,33 @@ func report(printers []*simulator.Printer, failures int) {
 
 	fmt.Fprintf(os.Stdout, "%d printers, %d websocket sessions, %d failures\n",
 		len(printers), sessions, failures)
+}
+
+// The spool -tagged loads: a full kilogram of PLA, 330 m of 1.75 mm filament.
+const (
+	spoolPrintTemp  = 215
+	spoolBedTemp    = 60
+	spoolFullWeight = 1000
+	spoolFullLength = 330000
+)
+
+// taggedSpool is a full spool of orange PLA with an OpenPrintTag. Its instance
+// uuid comes from the serial, so each printer holds its own spool and a
+// restart reads the same one again.
+func taggedSpool(serial string) simulator.Spool {
+	return simulator.Spool{Material: "PLA", Tag: &simulator.Tag{
+		InstanceUUID: uuidOf("spool " + serial),
+		PackageUUID:  uuidOf("package PLA"),
+		MaterialUUID: uuidOf("material PLA"),
+		Color:        "#ff8000",
+		PrintTemp:    spoolPrintTemp,
+		BedTemp:      spoolBedTemp,
+		FullWeight:   spoolFullWeight,
+		FullLength:   spoolFullLength,
+	}}
+}
+
+// uuidOf is a uuid made from a name, the same on every run.
+func uuidOf(name string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("printersim "+name)).String()
 }

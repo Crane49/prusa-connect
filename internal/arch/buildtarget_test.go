@@ -24,6 +24,7 @@ var buildFiles = []string{
 	".github/workflows/test-build.yml",
 	".github/workflows/wizard-smoke.yml",
 	"docker/server/Dockerfile",
+	"docker/server/Dockerfile.dev",
 	"Makefile",
 }
 

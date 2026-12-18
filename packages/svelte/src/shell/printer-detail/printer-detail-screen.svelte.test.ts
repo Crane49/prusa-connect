@@ -103,6 +103,25 @@ describe('PrinterDetailScreen', () => {
       .toHaveAttribute('href', '/printers');
   });
 
+  it('swaps the trail for the retired and add links on a personal home', async () => {
+    await render(PrinterDetailScreen, {
+      props: props({
+        fleetLinks: {
+          addHref: '/printers/add',
+          retiredHref: '/printers?retired=1',
+        },
+      }),
+    });
+
+    await expect
+      .element(page.getByRole('link', { name: t('printers.retired.only') }))
+      .toHaveAttribute('href', '/printers?retired=1');
+    await expect
+      .element(page.getByRole('link', { name: t('printers.add') }))
+      .toHaveAttribute('href', '/printers/add');
+    expect(page.getByRole('link', { name: 'Printers' }).query()).toBe(null);
+  });
+
   it('draws the five tabs and reports the one pressed', async () => {
     const onTabChange = vi.fn();
     const { container } = await render(PrinterDetailScreen, {

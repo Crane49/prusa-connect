@@ -17,7 +17,9 @@
     $props();
 
   const fault = $derived(
-    source.error === undefined ? undefined : describeFault(source.error),
+    source.updateError === undefined
+      ? undefined
+      : describeFault(source.updateError),
   );
 </script>
 

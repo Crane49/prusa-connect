@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/accessapi"
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
@@ -76,8 +77,12 @@ func stateOf(device deviceapi.Device) string {
 	return strings.ToUpper(state)
 }
 
-func (f fleet) Print(ctx context.Context, principal, id, storage, source, target string) error {
-	_, err := f.devices.Print(ctx, deviceapi.PrintParams(transfer(principal, id, storage, source, target)))
+// Print sends the file and starts it, and answers once the printer has taken
+// the file, waiting for it for at most accept.
+func (f fleet) Print(
+	ctx context.Context, principal, id, storage, source, target string, accept time.Duration,
+) error {
+	_, err := f.devices.Print(ctx, deviceapi.PrintParams(transfer(principal, id, storage, source, target, accept)))
 	if err != nil {
 		return deviceRefusal(err)
 	}
@@ -85,20 +90,77 @@ func (f fleet) Print(ctx context.Context, principal, id, storage, source, target
 	return nil
 }
 
-// Send lands the file without starting it.
-func (f fleet) Send(ctx context.Context, principal, id, storage, source, target string) error {
-	_, err := f.devices.Send(ctx, transfer(principal, id, storage, source, target))
+// Send lands the file without starting it, and answers once the printer has
+// taken it, waiting for it for at most accept.
+func (f fleet) Send(
+	ctx context.Context, principal, id, storage, source, target string, accept time.Duration,
+) error {
+	_, err := f.devices.Send(ctx, transfer(principal, id, storage, source, target, accept))
 	if err != nil {
 		return deviceRefusal(err)
 	}
 
 	return nil
+}
+
+// Folder asks the printer whether it holds the folder at target. What the
+// server already holds of it decides at once, so repeated uploads do not make
+// the printer read it again. Otherwise the printer is read, one entry only.
+// The host gives a failed read no code, so any failure that is not a refusal
+// of the call itself means the folder did not open.
+func (f fleet) Folder(ctx context.Context, principal, id, target string) error {
+	params := deviceapi.FilesParams{
+		Principal: principal, ID: id, Path: strings.TrimPrefix(target, "/"), Limit: 1, Cached: true,
+	}
+
+	for range 2 {
+		listing, err := f.devices.Files(ctx, params)
+		if err != nil {
+			return folderRefusal(err)
+		}
+
+		if listing.Entry != nil {
+			if listing.Entry.Folder {
+				return nil
+			}
+
+			return fmt.Errorf("%w: %s is a file", link.ErrNoFolder, target)
+		}
+
+		params.Cached = false
+	}
+
+	return fmt.Errorf("%w: the printer reported nothing for %s", link.ErrNoFolder, target)
+}
+
+// folderRefusal maps what a folder read reported. A refusal of the call keeps
+// the answer deviceRefusal gives, a read that ran out of time is not an
+// answer about the folder, and anything else means the folder did not open.
+func folderRefusal(err error) error {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return err
+	case errors.Is(err, deviceapi.ErrListingUnfinished):
+		return fmt.Errorf("%w: %w", link.ErrFolderUnread, err)
+	}
+
+	refusal := deviceRefusal(err)
+
+	for _, kept := range []error{link.ErrNoPrinter, link.ErrDenied, link.ErrNotReady, link.ErrBusy} {
+		if errors.Is(refusal, kept) {
+			return refusal
+		}
+	}
+
+	return fmt.Errorf("%w: %w", link.ErrNoFolder, err)
 }
 
 // transfer is one file sent to a printer. A file from the print folder is
 // deleted there by the host once it landed, so nothing waits for the sweep.
-// A file from a storage of this server stays there.
-func transfer(principal, id, storage, source, target string) deviceapi.SendParams {
+// A file from a storage of this server stays there. The call waits for the
+// printer to take the file for at most accept, and the host stops the transfer
+// at that bound.
+func transfer(principal, id, storage, source, target string, accept time.Duration) deviceapi.SendParams {
 	params := deviceapi.SendParams{
 		Principal: principal,
 		ID:        id,
@@ -106,6 +168,8 @@ func transfer(principal, id, storage, source, target string) deviceapi.SendParam
 		Source:    source,
 		Path:      target,
 		KeepBoth:  true,
+
+		AcceptWithinMS: accept.Milliseconds(),
 	}
 
 	if storage == "" {
@@ -130,6 +194,8 @@ func deviceRefusal(err error) error {
 		return fmt.Errorf("%w: %w", link.ErrNotReady, err)
 	case errors.Is(err, deviceapi.ErrPrintRefused), errors.Is(err, deviceapi.ErrPrintFailed):
 		return fmt.Errorf("%w: %w", link.ErrPrintRefused, err)
+	case errors.Is(err, deviceapi.ErrBusy):
+		return fmt.Errorf("%w: %w", link.ErrBusy, err)
 	default:
 		return err
 	}

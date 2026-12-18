@@ -5,7 +5,7 @@
   import { Button } from '../../primitives';
   import PrinterDetailScreen from './printer-detail-screen.svelte';
   import type { PrinterAdministration } from './info/types';
-  import type { TelemetrySource } from './types';
+  import type { FilamentPickerRequest, TelemetrySource } from './types';
 
   const { Story } = defineMeta({
     title: 'Parts/Screen components/Printer Detail',
@@ -69,6 +69,11 @@
     capabilities: [
       'core.command.set_nozzle_temperature',
       'core.command.set_nozzle_temperature#tool',
+      'core.command.load_filament',
+      'core.command.load_filament#filament',
+      'core.command.load_filament#tool',
+      'core.command.unload_filament',
+      'core.command.unload_filament#tool',
     ],
     state: {
       '/state': 'PRINTING',
@@ -91,9 +96,27 @@
     points: () => [],
   };
 
-  // One head with an MMU of five slots, printing from the third.
+  // One head with an MMU of five slots, printing from the third. Its load
+  // names the slot, so the material chip offers the slots.
   const oneHeadWithAFeeder = {
     ...fakePrinter('p3', 'MK4S MMU3 #4', 'MK4S', 'PRINTING'),
+    capabilities: [
+      'core.command.load_filament',
+      'core.command.load_filament#filament',
+      'core.command.load_filament#slot',
+      'core.command.unload_filament',
+    ],
+    tools: {
+      tool_count: 1,
+      tools: {
+        '0': { active: true, feeder: { slot_count: 5 } },
+        '0.0': { active: false },
+        '0.1': { active: false },
+        '0.2': { active: true },
+        '0.3': { active: false },
+        '0.4': { active: false },
+      },
+    },
     state: {
       '/state': 'PRINTING',
       '/tools/0/active': true,
@@ -107,6 +130,19 @@
       '/tools/0.2/material_package_instance/package/material/abbreviation':
         'ASA',
     },
+  };
+
+  // One head with PLA in it and the change verb: the material chip offers a
+  // change, which unloads the PLA first, and no load into it.
+  const loadedHead = {
+    ...fakePrinter('p4', 'MK4S #77', 'MK4S', 'IDLE'),
+    capabilities: [
+      'core.command.load_filament',
+      'core.command.load_filament#filament',
+      'core.command.change_filament',
+      'core.command.change_filament#filament',
+      'core.command.unload_filament',
+    ],
   };
 </script>
 
@@ -126,6 +162,31 @@
 {#snippet belowHeader()}
   <div>
     <Button variant="secondary" size="sm">Set as current</Button>
+  </div>
+{/snippet}
+
+<!-- What a module that knows spools draws in the material chip's popover. It
+     hands back a type and a colour, and the chip sends the load. -->
+{#snippet filamentPicker(request: FilamentPickerRequest)}
+  <div class="flex flex-col gap-2 p-4">
+    <Button
+      variant="secondary"
+      size="sm"
+      onclick={() => {
+        void request.onpick({ type: 'PETG', color: '#FF8000' });
+      }}
+    >
+      Prusament PETG Prusa Orange, 820 g
+    </Button>
+    <Button
+      variant="secondary"
+      size="sm"
+      onclick={() => {
+        void request.onpick({ type: 'PLA', color: '#1A1A1A' });
+      }}
+    >
+      Prusament PLA Jet Black, 410 g
+    </Button>
   </div>
 {/snippet}
 
@@ -171,6 +232,25 @@
     panels={{ status: statusPanel }}
     {administration}
     printersHref="/printers"
+  />
+</Story>
+
+<!-- A home that is one printer's page: two links in place of the trail. -->
+<Story name="Personal" asChild>
+  <PrinterDetailScreen
+    deviceId={printer.id}
+    device={printer}
+    {telemetry}
+    {commands}
+    printerCount={1}
+    tab="status"
+    {onTabChange}
+    panels={{ status: statusPanel }}
+    printersHref="/printers"
+    fleetLinks={{
+      addHref: '/printers/add',
+      retiredHref: '/printers?retired=1',
+    }}
   />
 </Story>
 
@@ -318,6 +398,7 @@
   />
 </Story>
 
+<!-- A tool changer: the material chip loads and unloads the head picked. -->
 <Story name="A Tool Changer" asChild>
   <PrinterDetailScreen
     deviceId={toolChanger.id}
@@ -332,13 +413,80 @@
   />
 </Story>
 
-<!-- One head with a feeder: the chips show the slot it prints from. -->
+<!-- One head with a feeder: the chips show the slot it prints from, and the
+     material chip loads the slot picked. -->
 <Story name="One Head With A Feeder" asChild>
   <PrinterDetailScreen
     deviceId={oneHeadWithAFeeder.id}
     device={oneHeadWithAFeeder}
     telemetry={toolTelemetry}
     {commands}
+    printerCount={1}
+    tab="status"
+    {onTabChange}
+    panels={{ status: statusPanel }}
+    printersHref="/printers"
+  />
+</Story>
+
+<!-- A load runs until the printer finishes it, which may wait for a person
+     at the printer: the material chip says so and its own buttons wait.
+     Every other control still sends. -->
+<Story name="Loading Filament" asChild>
+  <PrinterDetailScreen
+    deviceId={oneHeadWithAFeeder.id}
+    device={oneHeadWithAFeeder}
+    telemetry={toolTelemetry}
+    commands={{ ...commands, pending: 'core.command.load_filament' }}
+    printerCount={1}
+    tab="status"
+    {onTabChange}
+    panels={{ status: statusPanel }}
+    printersHref="/printers"
+  />
+</Story>
+
+<!-- A head that holds filament: the material chip offers Change filament,
+     which unloads the old filament before it loads the new one. -->
+<Story name="A Loaded Head" asChild>
+  <PrinterDetailScreen
+    deviceId={loadedHead.id}
+    device={loadedHead}
+    {telemetry}
+    {commands}
+    printerCount={1}
+    tab="status"
+    {onTabChange}
+    panels={{ status: statusPanel }}
+    printersHref="/printers"
+  />
+</Story>
+
+<!-- A change runs until the printer finishes both the unload and the load:
+     the material chip says so and its own buttons wait. -->
+<Story name="Changing Filament" asChild>
+  <PrinterDetailScreen
+    deviceId={loadedHead.id}
+    device={loadedHead}
+    {telemetry}
+    commands={{ ...commands, pending: 'core.command.change_filament' }}
+    printerCount={1}
+    tab="status"
+    {onTabChange}
+    panels={{ status: statusPanel }}
+    printersHref="/printers"
+  />
+</Story>
+
+<!-- With a module that knows spools, the material chip's popover holds the
+     module's picker where the list of filament types is. Open the chip. -->
+<Story name="With A Filament Picker From A Module" asChild>
+  <PrinterDetailScreen
+    deviceId={loadedHead.id}
+    device={loadedHead}
+    {telemetry}
+    {commands}
+    {filamentPicker}
     printerCount={1}
     tab="status"
     {onTabChange}

@@ -68,6 +68,7 @@
       state: wireStateOf(telemetry, device),
       locked: commands.locked ?? false,
       permitted: device.verbs,
+      actions: device.actions,
     }),
   );
 

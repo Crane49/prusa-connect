@@ -48,3 +48,37 @@ func TestStagingAReleaseLiftsTheWriteDeadline(t *testing.T) {
 	require.Equal(t, http.StatusCreated, recorder.Code, recorder.Body.String())
 	require.True(t, cleared(atStage), "the download started with the server's write deadline still armed")
 }
+
+// preparingMaintenance says when a prepare started, so the write deadline can
+// be read at that moment rather than after the response.
+type preparingMaintenance struct {
+	exampleMaintenance
+
+	onPrepare func()
+}
+
+func (m preparingMaintenance) Prepare(ctx context.Context) (upgrade.Journal, error) {
+	m.onPrepare()
+
+	return m.exampleMaintenance.Prepare(ctx)
+}
+
+// Preparing an upgrade lifts the write deadline before the rehearsal starts.
+// The answer is written only once the rehearsal has ended, and the server's
+// write timeout would otherwise cut it on a slow host.
+func TestPreparingAnUpgradeLiftsTheWriteDeadline(t *testing.T) {
+	t.Parallel()
+
+	var atPrepare []time.Time
+
+	writer := &deadlineWriter{}
+	server := bundleServer(t, preparingMaintenance{onPrepare: func() { atPrepare = writer.writes }}, 1<<20)
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, upgradePath, http.NoBody)
+	recorder := httptest.NewRecorder()
+	writer.ResponseWriter = recorder
+	server.Handler().ServeHTTP(writer, request)
+
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.True(t, cleared(atPrepare), "the rehearsal started with the server's write deadline still armed")
+}

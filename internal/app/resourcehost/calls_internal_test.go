@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prusa3d/prusa-connect/internal/app/config/install"
+	"github.com/prusa3d/prusa-connect/internal/app/resource"
 	"github.com/prusa3d/prusa-connect/internal/authz"
 	"github.com/prusa3d/prusa-connect/internal/extension/supervisor"
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
@@ -163,6 +164,15 @@ func runningTarget(t *testing.T, host *Host, name string) *relayedTarget {
 
 	declared := declaredAs(t, ref.KindSink, name, "com.github.acme.slicer/slicer", install.RuntimeService)
 	target := &relayedTarget{host: host, instance: declared.Ref}
+	superviseOnHost(t, host, declared, target)
+
+	return target
+}
+
+// superviseOnHost runs target under a supervisor and puts it on the host as
+// the running instance of declared, until the test ends.
+func superviseOnHost(t *testing.T, host *Host, declared resource.Declaration, target any) {
+	t.Helper()
 
 	runner, err := supervisor.New(supervisor.Config[any]{
 		Ref:    declared.Ref,
@@ -190,8 +200,6 @@ func runningTarget(t *testing.T, host *Host, name string) *relayedTarget {
 	host.mu.Lock()
 	host.running[declared.Ref] = &instance{runner: runner, declaration: declared}
 	host.mu.Unlock()
-
-	return target
 }
 
 // The host checks the path again where it relays the call, so a path that

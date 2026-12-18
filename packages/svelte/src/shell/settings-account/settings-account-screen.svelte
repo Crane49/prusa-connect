@@ -162,6 +162,19 @@
       : formatDate(identity.createdAt),
   );
 
+  // The subject is the id the grants hang on, and on an install that kept the
+  // default it reads `user:operator`, which looks like a lower role. It is shown
+  // only when no name stands in for it. While the record loads, the identity
+  // rows hold the skeletons, so the subject adds none of its own.
+  const named = $derived(
+    [identity?.displayName, identity?.username].some(
+      (name) => name !== undefined && name.trim() !== '',
+    ),
+  );
+  const showSubject = $derived(
+    !identityLoading && (source.status === 'unknown' || !named),
+  );
+
   const ROWS = [
     {
       id: 'name',
@@ -404,7 +417,16 @@
             >
               {#snippet control()}
                 {#if identityLoading}
-                  <Skeleton class="h-5 w-32" />
+                  <!-- One of the rows speaks for the whole load. -->
+                  {#if row.id === 'name'}
+                    <Skeleton
+                      class="h-5 w-32"
+                      role="status"
+                      aria-label={t('settingsAccount.loading')}
+                    />
+                  {:else}
+                    <Skeleton class="h-5 w-32" />
+                  {/if}
                 {:else if editingIdentity && (row.id === 'name' || row.id === 'username')}
                   {#if row.id === 'name'}
                     <Input
@@ -451,7 +473,9 @@
             </SettingsRow>
           {/if}
         {/each}
-        {@render subjectRow()}
+        {#if showSubject}
+          {@render subjectRow()}
+        {/if}
         {#if onSaveIdentity && !waiting && identity}
           <div class="flex flex-wrap justify-end gap-form-gap pt-form-gap">
             {#if editingIdentity}

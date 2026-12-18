@@ -1,7 +1,9 @@
 name: Release an extension
 
 # Releases one first-party extension to the marketplace, where a person
-# reviews it before operators can install it. A person starts it from the
+# reviews it before operators can install it. The job release-extensions in
+# release.yml starts it after every release of Prusa Connect, once for each
+# extension whose version has no tag. A person can also start it from the
 # Actions tab. extensions/README.md, "Releasing to the marketplace", lists the
 # inputs and the setup it needs.
 #

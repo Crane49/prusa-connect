@@ -1030,6 +1030,38 @@ func TestARefusedStartGivesTheEntryBack(t *testing.T) {
 	})
 }
 
+// A start the server refused to send, because the printer went away before
+// it, settles as failed with its outcome known. The entry is given back at
+// once, with the refusal's code.
+func TestAStartRefusedForAnAbsentPrinterGivesTheEntryBack(t *testing.T) {
+	t.Parallel()
+
+	b := newBench(t, "a")
+
+	go func() { _ = b.runner.Run(t.Context(), b.host) }()
+
+	if _, err := b.runner.Start(t.Context(), printer, alice, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	landing := b.queue(t).Active().Landing
+
+	b.host.Emit(printer, event.TypeDeviceCommandRequested, event.CommandRequested{
+		CommandID: "c-away", Verb: runner.VerbStartPrint, Args: map[string]string{"path": landing},
+	})
+	b.host.Emit(printer, event.TypeDeviceCommandSettled, event.CommandSettled{
+		CommandID: "c-away", Verb: runner.VerbStartPrint, Status: "failed",
+		FaultCode: "core.printer/SESSION_ENDED",
+	})
+
+	eventually(t, "the entry is given back with the refusal's code", func() bool {
+		next := b.queue(t).Next()
+
+		return b.queue(t).Active() == nil && next != nil && next.ID == "a" &&
+			next.Note == queue.NoteSendFailed && next.Detail == "core.printer/SESSION_ENDED"
+	})
+}
+
 // A printer shows the file on its screen as soon as it has landed, and a
 // person standing at it may start the print there before the server's own
 // start command arrives. That print is the queue's file, so the entry follows

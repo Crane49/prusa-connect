@@ -759,6 +759,83 @@ jobs:
       version: ${{ github.ref_name }}
     secrets: inherit
 
+  # Every first-party extension whose version has no release yet goes to the
+  # marketplace with this release. An extension has no release when the
+  # version in its module.yaml has no tag extensions/<name>/v<version>. For
+  # each such extension the job starts extension-release.yml on the stable
+  # channel, the same run a person can start from the Actions tab. The
+  # marketplace still holds every upload until a person approves it.
+  #
+  # The runs start on main, because the environment marketplace-production
+  # accepts no other ref. So the job reads module.yaml on main too, and each
+  # run finds its version without a tag. main can be a few commits past this
+  # release's tag, and the runs build those commits.
+  #
+  # GitHub starts a run for a workflow_dispatch event even when this job's
+  # own token sends it. Sending one needs actions: write. The job writes no
+  # file to the repository and runs no project code: it reads module.yaml
+  # with sed and calls gh.
+  release-extensions:
+    name: Release the extensions that changed
+    needs: [create-release]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          persist-credentials: false
+
+      # One extension that fails to start does not stop the others. The step
+      # fails at the end and names it.
+      - name: Start a release for every extension without a tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          started=""
+          failed=""
+          for manifest in extensions/*/module.yaml; do
+            name=$(basename "$(dirname "$manifest")")
+            version=$(sed -n 's/^version:[ 	]*//p' "$manifest" | head -1)
+            tag="extensions/$name/v$version"
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" > /dev/null 2>&1; then
+              echo "$name $version has its tag"
+              continue
+            fi
+            if gh workflow run extension-release.yml --repo "$GITHUB_REPOSITORY" --ref main \
+                -f "extension=$name" -f channel=stable -f dry_run=false; then
+              echo "started the release of $name $version"
+              started="$started $name@$version"
+            else
+              echo "::error::could not start the release of $name $version"
+              failed="$failed $name"
+            fi
+          done
+          {
+            echo "### Extension releases"
+            echo
+            if [ -z "$started" ] && [ -z "$failed" ]; then
+              echo "Every extension on main has its tag, so nothing was started."
+            fi
+            if [ -n "$started" ]; then
+              echo "Started on the stable channel. Each run's summary links to its review in the marketplace:"
+              echo
+              for item in $started; do echo "- \`$item\`"; done
+            fi
+            if [ -n "$failed" ]; then
+              echo
+              echo "Not started:$failed. Start each one from the Actions tab."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          test -z "$failed"
+
   # The two npm packages, published at the core's VERSION, after the Go
   # artefacts are on the release. ADR-20260909-c7x rules 1, 6 and 11 for
   # @prusa/connect, ADR-20260911-4p6 rule 7 for @prusa/connect-ui.

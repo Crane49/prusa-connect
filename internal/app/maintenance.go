@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/app/config"
@@ -67,6 +68,22 @@ type maintenance struct {
 	// names the source from them and the live pairing state.
 	repository string
 	portal     bool
+	// rehearsing is the migration rehearsal that runs apart from any request,
+	// guarded by rehearseMu. rehearsals hands a run to runRehearsals: one run
+	// is open at a time, so a buffer of one never blocks the request that
+	// starts it. rehearsalsStopped is set when runRehearsals has returned and
+	// takes no further run.
+	rehearseMu        sync.Mutex
+	rehearsing        *rehearsalRun
+	rehearsals        chan *rehearsalRun
+	rehearsalsStopped bool
+	// backingUp is the backup that runs apart from any request, guarded by
+	// backupMu. backupRuns hands a run to runBackups, the same way rehearsals
+	// does, and backupsStopped is set when runBackups has returned.
+	backupMu       sync.Mutex
+	backingUp      *backupRun
+	backupRuns     chan *backupRun
+	backupsStopped bool
 }
 
 const (
@@ -183,16 +200,10 @@ func newMaintenance(
 			return nil
 		},
 		Rehearse: func(ctx context.Context, candidate string) (upgrade.RehearsalReport, error) {
-			// Signature verification fixes candidate before this execution.
-			command := exec.CommandContext( //nolint:gosec // verified private candidate path
-				ctx, candidate, upgradeCommandArgs(configPath)...,
-			)
-			output, commandErr := command.Output()
-			if commandErr != nil {
-				return upgrade.RehearsalReport{}, commandErr
-			}
-
-			return decodeRehearsal(output)
+			return candidateCheck{
+				configPath: configPath, snapshots: rehearsalDir(core),
+				timeout: rehearsalTimeout, stopDelay: rehearsalStopDelay, logger: holder.logger,
+			}.run(ctx, candidate)
 		},
 	})
 	if err != nil {
@@ -200,7 +211,11 @@ func newMaintenance(
 	}
 
 	holder.service = service
+	holder.rehearsals = make(chan *rehearsalRun, 1)
+	holder.backupRuns = make(chan *backupRun, 1)
 	go holder.runScheduler(ctx)
+	go holder.runRehearsals(ctx)
+	go holder.runBackups(ctx, backupTimeout)
 
 	return holder, nil
 }
@@ -372,7 +387,7 @@ func (m *maintenance) Prepare(ctx context.Context) (upgrade.Journal, error) {
 		return upgrade.Journal{}, err
 	}
 
-	// A verify or a rehearsal stopped with its request, or by a restart,
+	// A verify stopped with its request, or a rehearsal stopped by a restart,
 	// leaves the journal where that step began. Prepare runs it from there.
 	if status.State == upgrade.StateStaged {
 		status, err = m.service.Verify(ctx)
@@ -382,10 +397,7 @@ func (m *maintenance) Prepare(ctx context.Context) (upgrade.Journal, error) {
 		}
 	}
 	if status.State == upgrade.StatePreflighted {
-		status, err = m.service.Rehearse(ctx)
-		m.publish(status)
-
-		return status, err
+		return m.rehearse(ctx)
 	}
 
 	planned, err := m.planModules(ctx, status)
@@ -448,10 +460,7 @@ func (m *maintenance) Prepare(ctx context.Context) (upgrade.Journal, error) {
 	}
 	m.publish(preflighted)
 
-	rehearsed, err := m.service.Rehearse(ctx)
-	m.publish(rehearsed)
-
-	return rehearsed, err
+	return m.rehearse(ctx)
 }
 
 func (m *maintenance) Apply(
@@ -626,7 +635,11 @@ func (m *maintenance) CreateBackup(
 		return upgrade.BackupManifest{}, err
 	}
 
-	return m.backups.Create(ctx, plan)
+	// Copying a large print history takes minutes, longer than a request may
+	// take, so the backup runs on the server and the request waits for it.
+	return m.backUp(ctx, toVersion, func(ctx context.Context) (upgrade.BackupManifest, error) {
+		return m.backups.Create(ctx, plan)
+	})
 }
 
 func (m *maintenance) RestoreBackup(_ context.Context, id string) error {
@@ -695,7 +708,7 @@ func (m *maintenance) activeDevices() []string {
 			active = append(active, id)
 		}
 	}
-	for device := range m.fleet.transfers.byDevice() {
+	for _, device := range m.fleet.transfers.filedDevices() {
 		if !slices.Contains(active, device) {
 			active = append(active, device)
 		}
@@ -710,10 +723,7 @@ func (m *maintenance) activeTransfers() []string {
 		return nil
 	}
 
-	var active []string
-	for device := range m.fleet.transfers.byDevice() {
-		active = append(active, device)
-	}
+	active := m.fleet.transfers.filedDevices()
 	slices.Sort(active)
 
 	return active

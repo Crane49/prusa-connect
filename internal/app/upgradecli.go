@@ -9,12 +9,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/app/config"
 	"github.com/prusa3d/prusa-connect/internal/app/hostschema"
 	"github.com/prusa3d/prusa-connect/internal/kernel/sqlstore"
+	"github.com/prusa3d/prusa-connect/internal/kernel/version"
 	"github.com/prusa3d/prusa-connect/internal/upgrade"
 )
 
@@ -38,13 +41,18 @@ func Upgrade(ctx context.Context, out io.Writer, args []string) error {
 		return fmt.Errorf("%w: %s check takes flags only", ErrUsage, UpgradeCommand)
 	}
 
+	// A rehearsal that is asked to stop removes its copy of the host database,
+	// which a process ended by the signal's default action would leave.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	started := time.Now()
 	core, err := loadCore(*configPath)
 	if err != nil {
 		return err
 	}
 
-	report, err := rehearseCore(ctx, *configPath, core)
+	report, err := rehearseCore(ctx, core)
 	if err != nil {
 		return err
 	}
@@ -66,7 +74,7 @@ func Upgrade(ctx context.Context, out io.Writer, args []string) error {
 	return nil
 }
 
-func rehearseCore(ctx context.Context, configPath string, core config.Core) (upgrade.RehearsalReport, error) {
+func rehearseCore(ctx context.Context, core config.Core) (upgrade.RehearsalReport, error) {
 	if core.Persistence.Type == config.EnginePostgres {
 		db, dialect, where, err := openDatabase(ctx, core)
 		if err != nil {
@@ -87,20 +95,20 @@ func rehearseCore(ctx context.Context, configPath string, core config.Core) (upg
 		}, nil
 	}
 
-	plan, err := backupPlan(configPath, core, "", upgrade.PostgresNone, true)
-	if err != nil {
-		return upgrade.RehearsalReport{}, err
+	// The rehearsal migrates the host database alone, so that is all it copies.
+	// A history store or a module database is migrated by its adapter or its
+	// module at start, and it may be many times the size of the host database.
+	plan := upgrade.BackupPlan{
+		ID: "rehearsal", FromVersion: version.Version(),
+		SQLite: []upgrade.SQLiteSource{{Name: "host", Path: core.Authz.Database}},
 	}
-	plan.Files = nil
-	plan.Postgres = nil
-	plan.ID = "rehearsal"
 
-	rehearsalParent := filepath.Dir(core.Overlay)
-	if err = os.MkdirAll(rehearsalParent, 0o700); err != nil {
+	rehearsalParent := rehearsalDir(core)
+	if err := os.MkdirAll(rehearsalParent, 0o700); err != nil {
 		return upgrade.RehearsalReport{}, fmt.Errorf("create rehearsal parent: %w", err)
 	}
 
-	root, err := os.MkdirTemp(rehearsalParent, ".upgrade-rehearsal-")
+	root, err := os.MkdirTemp(rehearsalParent, rehearsalDirPrefix)
 	if err != nil {
 		return upgrade.RehearsalReport{}, fmt.Errorf("create rehearsal directory: %w", err)
 	}
@@ -142,7 +150,7 @@ func rehearseCore(ctx context.Context, configPath string, core config.Core) (upg
 	}
 
 	return upgrade.RehearsalReport{
-		Warnings: []string{"resource database snapshots passed integrity checks; their adapters migrate them at start"},
+		Warnings: []string{"resource and module databases are not rehearsed; they are migrated at start"},
 	}, nil
 }
 

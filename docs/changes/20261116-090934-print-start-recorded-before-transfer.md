@@ -1,0 +1,4 @@
+### Fixed
+- [sdk] `device.print` from a storage now answers with the start command's `command_id` beside `transfer_id`. That command is settled on `device.command.settled` however the print ends, including a server that stopped before sending it. A start the server never sent was lost without a record, leaving the file on an idle printer and the module waiting.
+- A shutdown waits up to 10 seconds for a print whose file has reached the printer to start. A start it did not send is recorded as failed with `core.printer/SESSION_ENDED`.
+- A print from a storage with `keep_both` that lands under a free name, such as `usb/part[1].gcode`, names that path under `substituted` on the start's `device.command.settled`. Its `device.command.requested` frame is written before the name is chosen and names the path asked for.

@@ -44,8 +44,16 @@ const stubClient = (
     readonly commandOk?: boolean;
     readonly ignored?: readonly string[];
     readonly duplicate?: boolean;
+    /** The printer took the command and still runs it. */
+    readonly pending?: boolean;
+    /** The one verb the printer takes and still runs, by name. */
+    readonly running?: string;
     /** What each read of the command record answers, the last one repeated. */
-    readonly records?: readonly (CommandRecord | StubApiError)[];
+    readonly records?: readonly (CommandRecord | Error)[];
+    /** The same for one command, by its id. The nth send has the id c-n. */
+    readonly recordsOf?: Readonly<
+      Record<string, readonly (CommandRecord | Error)[]>
+    >;
   } = {},
 ): { client: DeviceCommandsClient; calls: Calls } => {
   const calls: Calls = {
@@ -56,22 +64,23 @@ const stubClient = (
     presets: [],
     listed: 0,
   };
+  const readsOf = new Map<string, number>();
   const client: DeviceCommandsClient = {
     sendDeviceCommand: (request) => {
       calls.keys.push(request.body.key);
       if (options.refuse) throw options.refuse;
       calls.verbs.push(request.body.verb);
+      const id = `c-${String(calls.verbs.length)}`;
+      if (options.pending === true || options.running === request.body.verb) {
+        return Promise.resolve({ command_id: id, ok: true, pending: true });
+      }
       if (options.duplicate === true) {
-        return Promise.resolve({
-          command_id: 'c-1',
-          duplicate: true,
-          ok: false,
-        });
+        return Promise.resolve({ command_id: id, duplicate: true, ok: false });
       }
 
       return Promise.resolve({
         answer: 'ok',
-        command_id: 'c-1',
+        command_id: id,
         ok: options.commandOk ?? true,
         ...(options.commandOk === false
           ? {
@@ -98,11 +107,22 @@ const stubClient = (
         items: [{ name: 'home', steps: ['G28'], version: '1' }],
       });
     },
-    getCommand: () => {
-      const answers = options.records ?? [];
-      const answer = answers[Math.min(calls.reads, answers.length - 1)];
+    getCommand: (request, signal) => {
+      // The SDK sends nothing under a signal that was stopped, and rejects.
+      if (signal?.aborted === true) {
+        const stopped = new Error('stopped');
+        stopped.name = 'NetworkError';
+
+        return Promise.reject(stopped);
+      }
+      const id = request.path.command_id;
+      const own = options.recordsOf?.[id];
+      const answers = own ?? options.records ?? [];
+      const read = own === undefined ? calls.reads : (readsOf.get(id) ?? 0);
+      const answer = answers[Math.min(read, answers.length - 1)];
       calls.reads += 1;
-      if (answer === undefined || answer instanceof StubApiError) {
+      readsOf.set(id, read + 1);
+      if (answer === undefined || answer instanceof Error) {
         return Promise.reject(
           answer ?? new StubApiError('core.resource/NOT_FOUND', 404),
         );
@@ -343,6 +363,16 @@ describe('DeviceCommands', () => {
 });
 
 /** Runs a waiting task as soon as the current one yields. */
+/** A page whose visibility a test sets. */
+class FakePage extends EventTarget {
+  visibilityState: DocumentVisibilityState = 'visible';
+
+  show(state: DocumentVisibilityState): void {
+    this.visibilityState = state;
+    this.dispatchEvent(new Event('visibilitychange'));
+  }
+}
+
 const instant: Timers = {
   set: (task) => {
     queueMicrotask(task);
@@ -360,6 +390,8 @@ const record = (over: Partial<CommandRecord> = {}): CommandRecord => ({
   verb: 'core.command.pause',
   ...over,
 });
+
+const LOAD = 'core.command.load_filament';
 
 describe('DeviceCommands, a command still open after the send', () => {
   // The record is written a moment after the command ends, so the first reads
@@ -406,6 +438,259 @@ describe('DeviceCommands, a command still open after the send', () => {
     expect(store.last).toMatchObject({ ok: false, unknown: true });
   });
 
+  // A filament load is answered once the printer starts it, and runs for as
+  // long as the person at the printer takes.
+  it('reads a command the printer still runs until it settles', async () => {
+    const { client, calls } = stubClient({
+      pending: true,
+      records: [
+        record({ ok: false }),
+        record({ ok: false }),
+        record({ status: 'succeeded' }),
+      ],
+    });
+    const store = createDeviceCommands(client, 'printer-1', {
+      timers: instant,
+    });
+
+    const sent = store.send(LOAD);
+    expect(store.sending).toBe(true);
+    expect(store.pending).toBe(LOAD);
+
+    await expect(sent).resolves.toEqual({ kind: 'accepted' });
+    expect(calls.reads).toBe(3);
+    expect(store.last).toMatchObject({ ok: true, status: 'succeeded' });
+    // The record settles when the printer finished, so nothing is held on.
+    expect(store.pending).toBeUndefined();
+  });
+
+  // The core waits for a filament command for as long as the printer works
+  // on it, up to twelve hours.
+  it('reads a command the printer still runs for as long as the core waits', async () => {
+    const { client, calls } = stubClient({
+      pending: true,
+      records: [record({ ok: false })],
+    });
+    const store = createDeviceCommands(client, 'printer-1', {
+      timers: instant,
+    });
+
+    // The load may still run, so the caller must not read this as a refusal.
+    await expect(store.send(LOAD)).resolves.toMatchObject({
+      kind: 'refused',
+      unknown: true,
+    });
+
+    // The first read, ten minutes of reads two seconds apart, and the rest
+    // of twelve hours and a minute ten seconds apart.
+    expect(calls.reads).toBe(1 + 10 * 30 + (12 * 60 + 1 - 10) * 6);
+    expect(store.last).toMatchObject({ ok: false, unknown: true });
+  });
+
+  // Hours of reads meet a network that drops and a server that restarts. The
+  // printer still runs the command, so one lost read must not end as unknown.
+  it('goes on reading after a read that got no answer', async () => {
+    const lost = new Error('fetch failed');
+    lost.name = 'NetworkError';
+    const { client, calls } = stubClient({
+      pending: true,
+      records: [
+        record({ ok: false }),
+        lost,
+        new StubApiError('core.internal/UNAVAILABLE', 503),
+        record({ status: 'succeeded' }),
+      ],
+    });
+    const store = createDeviceCommands(client, 'printer-1', {
+      timers: instant,
+    });
+
+    await expect(store.send(LOAD)).resolves.toEqual({ kind: 'accepted' });
+    expect(calls.reads).toBe(4);
+  });
+
+  // The printer took the command, so it may still run it, and nothing read
+  // says how it ended. A server that keeps no record leaves the send's own
+  // answer to decide, and that answer says the command still runs.
+  it.each([
+    [
+      'no record is kept',
+      new StubApiError('core.resource/HISTORY_NOT_CONFIGURED', 501),
+    ],
+    [
+      'the record could not be read',
+      new StubApiError('core.internal/UNEXPECTED', 500),
+    ],
+  ])(
+    'says the outcome is unknown for a command the printer still runs when %s',
+    async (_name, failed) => {
+      const { client, calls } = stubClient({
+        pending: true,
+        records: [failed],
+      });
+      const store = createDeviceCommands(client, 'printer-1', {
+        timers: instant,
+      });
+
+      await expect(store.send(LOAD)).resolves.toMatchObject({
+        kind: 'refused',
+        unknown: true,
+      });
+      expect(calls.reads).toBe(1);
+      expect(store.last).toMatchObject({ ok: false, unknown: true });
+      expect(store.last?.status).toBeUndefined();
+    },
+  );
+
+  describe('while the printer still runs a command', () => {
+    // Each wait between two reads is kept here, so the test says when the
+    // next read goes.
+    const stepped = () => {
+      const waits: (() => void)[] = [];
+      const timers: Timers = {
+        set: (task) => waits.push(task),
+        clear: () => undefined,
+      };
+
+      return { timers, waits };
+    };
+
+    // The printer refuses a command while it loads, and the core answers
+    // that at once.
+    it('sends another verb, and shows its refusal like any other', async () => {
+      const { timers, waits } = stepped();
+      const { client, calls } = stubClient({
+        running: LOAD,
+        commandOk: false,
+        records: [record({ ok: false }), record({ status: 'succeeded' })],
+      });
+      const store = createDeviceCommands(client, 'printer-1', { timers });
+
+      const loaded = store.send(LOAD);
+      await vi.waitFor(() => {
+        expect(waits).toHaveLength(1);
+      });
+      expect(store.sending).toBe(false);
+      expect(store.pending).toBe(LOAD);
+
+      await expect(store.send('core.command.pause')).resolves.toMatchObject({
+        kind: 'refused',
+        fault: { code: 'core.printer/COMMAND_REFUSED' },
+      });
+      expect(calls.verbs).toEqual([LOAD, 'core.command.pause']);
+      expect(store.last).toMatchObject({
+        sent: 'core.command.pause',
+        ok: false,
+        status: 'refused',
+        code: 'core.printer/COMMAND_REFUSED',
+      });
+      // The load still runs once the other verb was answered.
+      expect(store.sending).toBe(false);
+      expect(store.pending).toBe(LOAD);
+
+      waits[0]?.();
+      await expect(loaded).resolves.toEqual({ kind: 'accepted' });
+      expect(store.pending).toBeUndefined();
+      expect(store.last).toMatchObject({ sent: LOAD, status: 'succeeded' });
+    });
+
+    it('goes on reading it while another open command is read', async () => {
+      const { timers, waits } = stepped();
+      const { client } = stubClient({
+        running: LOAD,
+        duplicate: true,
+        recordsOf: {
+          'c-1': [record({ ok: false }), record({ status: 'succeeded' })],
+          'c-2': [record({ ok: false, status: 'refused' })],
+        },
+      });
+      const store = createDeviceCommands(client, 'printer-1', { timers });
+
+      const loaded = store.send(LOAD);
+      await vi.waitFor(() => {
+        expect(waits).toHaveLength(1);
+      });
+
+      await expect(store.send('core.command.pause')).resolves.toMatchObject({
+        kind: 'refused',
+      });
+
+      waits[0]?.();
+      await expect(loaded).resolves.toEqual({ kind: 'accepted' });
+    });
+
+    // The page left while the send was on its way, so its answer starts no
+    // reading that nothing would stop.
+    it('reads no further for a send the page left before the answer', async () => {
+      const { timers, waits } = stepped();
+      const { client } = stubClient({
+        running: LOAD,
+        records: [record({ ok: false })],
+      });
+      const store = createDeviceCommands(client, 'printer-1', { timers });
+
+      const loaded = store.send(LOAD);
+      store.abort();
+
+      await expect(loaded).resolves.toMatchObject({ unknown: true });
+      expect(waits).toHaveLength(0);
+      expect(store.pending).toBeUndefined();
+    });
+
+    // A load may run for hours in a tab nobody looks at.
+    it('reads nothing while the page is hidden, and reads at once when shown', async () => {
+      const { timers, waits } = stepped();
+      const page = new FakePage();
+      const { client, calls } = stubClient({
+        running: LOAD,
+        records: [record({ ok: false }), record({ status: 'succeeded' })],
+      });
+      const store = createDeviceCommands(client, 'printer-1', {
+        timers,
+        page,
+      });
+
+      const loaded = store.send(LOAD);
+      await vi.waitFor(() => {
+        expect(waits).toHaveLength(1);
+      });
+      page.show('hidden');
+      waits[0]?.();
+      await Promise.resolve();
+      expect(calls.reads).toBe(1);
+
+      page.show('visible');
+      await expect(loaded).resolves.toEqual({ kind: 'accepted' });
+      expect(calls.reads).toBe(2);
+    });
+
+    it('stops reading every open command when the page leaves', async () => {
+      const { timers, waits } = stepped();
+      const { client, calls } = stubClient({
+        running: LOAD,
+        duplicate: true,
+        records: [record({ ok: false })],
+      });
+      const store = createDeviceCommands(client, 'printer-1', { timers });
+
+      const loaded = store.send(LOAD);
+      await vi.waitFor(() => {
+        expect(waits).toHaveLength(1);
+      });
+      const paused = store.send('core.command.pause');
+      await vi.waitFor(() => {
+        expect(waits).toHaveLength(2);
+      });
+      store.abort();
+
+      await expect(loaded).resolves.toMatchObject({ unknown: true });
+      await expect(paused).resolves.toMatchObject({ unknown: true });
+      expect(calls.reads).toBe(2);
+      expect(store.sending).toBe(false);
+      expect(store.pending).toBeUndefined();
+    });
+  });
+
   it('reads the record a failed send names', async () => {
     const { client } = stubClient({
       refuse: new StubApiError('core.printer/UNREACHABLE', 503, {
@@ -440,8 +725,188 @@ describe('DeviceCommands, a command still open after the send', () => {
     expect(store.last).toMatchObject({
       ok: false,
       code: 'core.printer/TIMEOUT',
-      unknown: false,
     });
+  });
+
+  // A server that keeps no command record has none to read, so the fault of
+  // the send is all anybody gets. The server gave these refusals itself, and
+  // the printer never got the command.
+  it.each([
+    ['core.printer/COMMAND_QUEUE_FULL', 409],
+    ['core.validation/ARGUMENT_OUT_OF_RANGE', 422],
+  ])(
+    'answers the refusal %s with its reason when the server keeps no command record',
+    async (code, status) => {
+      const { client, calls } = stubClient({
+        refuse: new StubApiError(code, status, { command_id: 'c-1' }),
+        records: [
+          new StubApiError('core.resource/HISTORY_NOT_CONFIGURED', 501),
+        ],
+      });
+      const store = createDeviceCommands(client, 'printer-1', {
+        timers: instant,
+      });
+
+      const outcome = await store.send('core.command.load_filament');
+
+      expect(outcome).toMatchObject({ kind: 'refused', fault: { code } });
+      expect(outcome.unknown).toBeUndefined();
+      expect(calls.reads).toBe(1);
+      expect(store.last).toMatchObject({
+        ok: false,
+        code,
+        reason: `stub refusal ${code}`,
+        unknown: false,
+      });
+    },
+  );
+
+  // The server opened the command a failed send names, so the printer may
+  // still run it. A record that is kept and that nobody could read says
+  // nothing against that, whatever fault the send ended with.
+  it.each([
+    ['failed', [new StubApiError('core.internal/UNEXPECTED', 500)], 1],
+    ['found no record', [new StubApiError('core.resource/NOT_FOUND', 404)], 21],
+  ])(
+    'says the outcome is unknown when the read of an opened command %s',
+    async (_, records, reads) => {
+      const { client, calls } = stubClient({
+        refuse: new StubApiError('core.printer/COMMAND_REFUSED', 409, {
+          command_id: 'c-1',
+        }),
+        records,
+      });
+      const store = createDeviceCommands(client, 'printer-1', {
+        timers: instant,
+      });
+
+      await expect(
+        store.send('core.command.load_filament'),
+      ).resolves.toMatchObject({
+        kind: 'refused',
+        unknown: true,
+        fault: { code: 'core.printer/COMMAND_REFUSED' },
+      });
+      expect(calls.reads).toBe(reads);
+      expect(store.last).toMatchObject({
+        ok: false,
+        code: 'core.printer/COMMAND_REFUSED',
+        unknown: true,
+      });
+    },
+  );
+
+  // A record that was read says the server keeps one, whatever a later read
+  // answers. It is still open, so nobody saw how the command ended.
+  it('says the outcome is unknown when a record still open can no longer be read', async () => {
+    const { client, calls } = stubClient({
+      refuse: new StubApiError('core.printer/COMMAND_REFUSED', 409, {
+        command_id: 'c-1',
+      }),
+      records: [
+        record({ ok: false }),
+        new StubApiError('core.resource/HISTORY_NOT_CONFIGURED', 501),
+      ],
+    });
+    const store = createDeviceCommands(client, 'printer-1', {
+      timers: instant,
+    });
+
+    await expect(
+      store.send('core.command.load_filament'),
+    ).resolves.toMatchObject({ kind: 'refused', unknown: true });
+    expect(calls.reads).toBe(2);
+    expect(store.last).toMatchObject({ ok: false, unknown: true });
+  });
+
+  it('says the outcome is unknown when the read of an opened command is stopped', async () => {
+    const { client } = stubClient({
+      refuse: new StubApiError('core.printer/COMMAND_REFUSED', 409, {
+        command_id: 'c-1',
+      }),
+    });
+    let reading = false;
+    const store = createDeviceCommands(
+      {
+        ...client,
+        // A read that ends only when the page stops it.
+        getCommand: (_request, signal) =>
+          new Promise((_resolve, reject) => {
+            reading = true;
+            signal?.addEventListener('abort', () => {
+              reject(new DOMException('stopped', 'AbortError'));
+            });
+          }),
+      },
+      'printer-1',
+      { timers: instant },
+    );
+
+    const sent = store.send('core.command.load_filament');
+    await vi.waitFor(() => {
+      expect(reading).toBe(true);
+    });
+    store.abort();
+
+    await expect(sent).resolves.toMatchObject({
+      kind: 'refused',
+      unknown: true,
+    });
+    expect(store.last).toMatchObject({ ok: false, unknown: true });
+  });
+
+  // Another request under the same key runs the command, and its record is
+  // the only thing that says how it ended.
+  it('says the outcome is unknown when the record of a running command could not be read', async () => {
+    const { client } = stubClient({
+      duplicate: true,
+      records: [new StubApiError('core.resource/HISTORY_NOT_CONFIGURED', 501)],
+    });
+    const store = createDeviceCommands(client, 'printer-1', {
+      timers: instant,
+    });
+
+    await expect(store.send('core.command.pause')).resolves.toMatchObject({
+      kind: 'refused',
+      unknown: true,
+    });
+    expect(store.last).toMatchObject({ ok: false, unknown: true });
+  });
+
+  // A refusal the server gave before it opened a command names none, and
+  // the printer never got it.
+  it('answers a plain refusal for a failed send that names no command', async () => {
+    const { client, calls } = stubClient({
+      refuse: new StubApiError('core.authz/FORBIDDEN', 403),
+    });
+    const store = createDeviceCommands(client, 'printer-1');
+
+    const outcome = await store.send('core.command.pause');
+
+    expect(outcome.kind).toBe('refused');
+    expect(outcome.unknown).toBeUndefined();
+    expect(calls.reads).toBe(0);
+    expect(store.last).toMatchObject({ ok: false, unknown: false });
+  });
+
+  // The printer got the command and gave no answer the server could use, so
+  // it may have run it. A server that keeps no command record leaves the
+  // fault as the only thing that says so.
+  it('says the outcome is unknown when the printer did not answer and no record is kept', async () => {
+    const { client } = stubClient({
+      refuse: new StubApiError('core.printer/COMMAND_UNANSWERED', 409, {
+        command_id: 'c-1',
+      }),
+      records: [new StubApiError('core.resource/HISTORY_NOT_CONFIGURED', 501)],
+    });
+    const store = createDeviceCommands(client, 'printer-1', {
+      timers: instant,
+    });
+
+    await expect(
+      store.send('core.command.load_filament'),
+    ).resolves.toMatchObject({ kind: 'refused', unknown: true });
+    expect(store.last).toMatchObject({ ok: false, unknown: true });
   });
 
   it('says the outcome is unknown when no answer arrived', async () => {
@@ -450,7 +915,10 @@ describe('DeviceCommands, a command still open after the send', () => {
     const { client, calls } = stubClient({ refuse: lost });
     const store = createDeviceCommands(client, 'printer-1');
 
-    await store.send('core.command.pause');
+    await expect(store.send('core.command.pause')).resolves.toMatchObject({
+      kind: 'refused',
+      unknown: true,
+    });
 
     expect(calls.reads).toBe(0);
     expect(store.last?.unknown).toBe(true);
@@ -475,7 +943,11 @@ describe('DeviceCommands, a command still open after the send', () => {
     });
     store.abort();
 
-    await sent;
+    // The command is still open, and the printer may finish it.
+    await expect(sent).resolves.toMatchObject({
+      kind: 'refused',
+      unknown: true,
+    });
     expect(calls.reads).toBe(1);
     expect(store.sending).toBe(false);
   });

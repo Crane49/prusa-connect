@@ -74,6 +74,8 @@ export {
   type CommandsSource,
   type CommandVerb,
   type FactsSource,
+  type FilamentPick,
+  type FilamentPickerRequest,
   isPrinterDetailTab,
   type LiveSource,
   PRINTER_DETAIL_TABS,

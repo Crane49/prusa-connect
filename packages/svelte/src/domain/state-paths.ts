@@ -53,6 +53,17 @@ export const JOB_TIME_REMAINING_PATH = '/job/time_remaining';
 /** The objects of the print the machine can cancel one by one (ADR-20261021-ktp). */
 export const JOB_OBJECTS_PATH = '/job/objects';
 
+/**
+ * The printer's network interfaces. The firmware leaves out an interface that
+ * is down, and the connector then removes its nodes, so a path that is absent
+ * means the interface is not connected.
+ */
+export const NETWORK_LAN_IPV4_PATH = '/network/lan_ipv4';
+export const NETWORK_LAN_MAC_PATH = '/network/lan_mac';
+export const NETWORK_WIFI_IPV4_PATH = '/network/wifi_ipv4';
+export const NETWORK_WIFI_MAC_PATH = '/network/wifi_mac';
+export const NETWORK_HOSTNAME_PATH = '/network/hostname';
+
 /** A reading the printer sent as a word, or `undefined` when it sent none. */
 export const textAt = (device: Device, path: string): string | undefined => {
   const value = device.state[path];
@@ -218,8 +229,32 @@ export const nozzlePath = (head: number): string =>
 export const nozzleTargetPath = (head: number): string =>
   toolPath(String(head), 'nozzle_target_temp');
 
+const HEATER_PATHS: ReadonlySet<string> = new Set([
+  BED_PATH,
+  BED_TARGET_PATH,
+  CHAMBER_PATH,
+  CHAMBER_TARGET_PATH,
+]);
+
+/**
+ * Whether a path is a heater a card draws: a head's nozzle, the bed or the
+ * chamber, or the target of one.
+ */
+export const isHeaterPath = (path: string): boolean => {
+  if (HEATER_PATHS.has(path)) return true;
+  const head = HEAD_PATH.exec(path)?.[1];
+  if (head === undefined) return false;
+
+  return (
+    path === nozzlePath(Number(head)) || path === nozzleTargetPath(Number(head))
+  );
+};
+
 /** The active member of a tool, such as `/tools/0.2/active`. */
 const ACTIVE_PATH = /^\/tools\/((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))*)\/active$/;
+
+/** Whether a path says if a head or a slot of its feeder is picked. */
+export const isActivePath = (path: string): boolean => ACTIVE_PATH.test(path);
 
 /** The live value of a path first, and the snapshot's second. */
 const valueOf = (

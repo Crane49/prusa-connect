@@ -9,13 +9,13 @@ import type { ModuleCatalogue } from '../../stores/module-catalogue.svelte';
 import type { ExtensionRow } from '../rows';
 import ExtensionsListing from './extensions-listing.svelte';
 
-const rowOf = (installed: boolean): ExtensionRow =>
+const rowOf = (installed: boolean, summary = ''): ExtensionRow =>
   ({
     key: installed ? 'github.com/acme/spools' : 'github.com/acme/other',
     module: installed ? 'github.com/acme/spools' : 'github.com/acme/other',
     namespace: installed ? 'com.github.aux.acme.spools' : undefined,
     title: installed ? 'Spools' : 'Other',
-    summary: '',
+    summary,
     author: '',
     source: 'local',
     state: installed ? 'installed' : 'available',
@@ -64,5 +64,49 @@ describe('the stacked extensions listing', () => {
     await expect
       .element(page.getByRole('link', { name: 'Other' }))
       .not.toBeInTheDocument();
+  });
+
+  // A phone shows the rows, and a description is a sentence, so a row shows
+  // all of it. Cut to one line it ended in an ellipsis that nothing opened.
+  it('shows the whole description of a row on a phone', async () => {
+    const summary =
+      'Lets PrusaSlicer 2.4 and later send sliced files straight to this server and shows every printer in the list.';
+    await page.viewport(390, 844);
+    await render(ExtensionsListing, {
+      props: {
+        rows: [rowOf(true, summary), rowOf(false, summary)],
+        view: 'rows',
+        catalogue,
+        shows: () => true,
+        go: vi.fn(),
+        ask: vi.fn(),
+      },
+    });
+
+    const shown = page.getByText(summary).elements();
+    expect(shown).toHaveLength(2);
+    for (const text of shown) {
+      const row = text.closest('[data-slot="data-row"]')!;
+      // Nothing between the text and its row may cut it, on either axis.
+      for (
+        let box: HTMLElement | null = text as HTMLElement;
+        box !== null && box !== row.parentElement;
+        box = box.parentElement
+      ) {
+        expect(box.scrollWidth, box.className).toBeLessThanOrEqual(
+          box.clientWidth,
+        );
+        expect(box.scrollHeight, box.className).toBeLessThanOrEqual(
+          box.clientHeight + 1,
+        );
+      }
+    }
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+      window.innerWidth,
+    );
+    // The description stays out of the link's name.
+    await expect
+      .element(page.getByRole('link', { name: 'Spools', exact: true }))
+      .toBeInTheDocument();
   });
 });

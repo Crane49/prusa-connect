@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/authz"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
@@ -37,7 +38,7 @@ func (f moduleFleet) Send(
 		Source:   params.Source,
 		Path:     params.Path,
 		KeepBoth: params.KeepBoth,
-	})
+	}, time.Duration(params.AcceptWithinMS)*time.Millisecond)
 	if err != nil {
 		return deviceapi.Sent{}, f.printRefusal(ctx, err, params.Path)
 	}

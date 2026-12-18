@@ -105,6 +105,33 @@ type ReportsPeer interface {
 	Peer() netip.Addr
 }
 
+// AwaitsCommandEnd is a Session that can answer a command when the device
+// reports that the command ended, and not when the device accepts it.
+//
+// It is optional because a dialect does not always say. A device that answers
+// a command once, at its end, already answers this way through Do, and a
+// device that says only that it accepted a command cannot say more. The host
+// refuses a caller who asks for the end of a command on a session that does
+// not implement this, with CommandEndNotReported, before anything is sent.
+//
+// DoUntilEnd is Do with one change. Where the device first accepts a command
+// and reports its end later, the answer waits for that end, for at most wait:
+//
+//   - an end the device reports as a success is a Result with OK true
+//   - an end the device reports as a failure is the error Do gives for a
+//     failure, such as CommandFailed
+//   - a refusal is the Result Do gives for a refusal
+//   - a wait that runs out, or a connection that ends while the command runs,
+//     is a Result with OK true and Running true
+//
+// The wait counts from the moment the device accepts the command. A command
+// still in the queue is not counted, and ctx bounds that wait as it bounds
+// Do. A driver may bound the wait further by its own limits, and answers
+// Running when it stops waiting.
+type AwaitsCommandEnd interface {
+	DoUntilEnd(ctx context.Context, cmd Command, wait time.Duration) (Result, error)
+}
+
 // DialsAbsolutePaths is the half of an inbound driver whose devices dial paths
 // the host may not choose.
 //
@@ -113,7 +140,9 @@ type ReportsPeer interface {
 // and is not updated on this project's schedule, so a driver serving those
 // machines says which paths it needs and is mounted on them verbatim.
 type DialsAbsolutePaths interface {
-	// Routes are the absolute paths this driver's devices dial.
+	// Routes are the absolute paths this driver's devices dial. A route may be
+	// a pattern in the host router's syntax, which is chi's: a segment the
+	// device fills in is written {name}, as in /p/teams/{team_id}/files.
 	Routes() []string
 }
 

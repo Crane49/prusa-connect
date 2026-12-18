@@ -221,6 +221,14 @@ const JobDisplayPath = "/job/display"
 
 The paths a print is addressed at in the state tree.
 
+### `JobSizePath` {#connectorapi-jobsizepath}
+
+```go
+const JobSizePath = "/job/size"
+```
+
+JobSizePath is the printed file's length in bytes, for a machine that reports one. It is optional. A driver writes it with every path it writes, and writes null beside a path whose length the machine did not say. With the shown name it names the file, so a host does not show or start a file of another length under the print's path.
+
 ### `JobStatePath` {#connectorapi-jobstatepath}
 
 ```go
@@ -798,10 +806,10 @@ PrinterChanged reports a command that was waiting for a device and was never sen
 ```go
 var CommandUnanswered = fault.Register(
     fault.DomainPrinter(), "COMMAND_UNANSWERED", statusConflict, fault.Document(
-        "The printer lost its connection before it answered the command",
+        "The printer gave no usable answer to the command",
         "The command reached the printer, so it may have been carried out. Read the printer's state "+
-            "when it connects again and decide from that, rather than sending the command a second "+
-            "time. This server does not resend it for you.",
+            "once the server can read it again and decide from that, rather than sending the command "+
+            "a second time. This server does not resend it for you.",
         fault.RetryNever,
         fault.ShowDetail,
         "verb",
@@ -809,7 +817,7 @@ var CommandUnanswered = fault.Register(
     ))
 ```
 
-CommandUnanswered reports a command that reached the device and lost the connection before any event answered it. The command may have run, so nobody may resend it. The caller reads the device's state once it is reachable.
+CommandUnanswered reports a command that reached the device and got no answer the driver could use: the connection went, the deadline ran out, or the answer could not be read. The command may have run, so nobody may resend it. The caller reads the device's state once it is reachable.
 
 ### `CommandQueueFull` {#connectorapi-commandqueuefull}
 
@@ -865,7 +873,7 @@ var CommandRefusedWithoutReason = fault.Register(
     ))
 ```
 
-CommandRefusedWithoutReason reports a device that refused a command and gave no reason. The text a person reads says the printer is busy with another command. A driver must not put words of its own in machine\_reason. The command did not run, so a retry is safe.
+CommandRefusedWithoutReason reports a device that refused a command and gave no reason. The text a person reads says the printer is busy with another command. A driver must not put words of its own in machine\_reason. The command did not run, so a retry is safe. A driver may answer it without sending the command, while the device runs a command during which it refuses every other one this way.
 
 ### `CommandFailed` {#connectorapi-commandfailed}
 
@@ -905,6 +913,25 @@ var CommandFailedWithoutReason = fault.Register(
 ```
 
 CommandFailedWithoutReason reports a command the device took, tried and did not carry out, and gave no reason. It has no machine\_reason, and a retry is not safe.
+
+### `CommandEndNotReported` {#connectorapi-commandendnotreported}
+
+```go
+var CommandEndNotReported = fault.Register(
+    fault.DomainPrinter(), "COMMAND_END_NOT_REPORTED", statusConflict, fault.Document(
+        "The printer's driver cannot say when a command ends",
+        "Send the command without asking to wait for its end, and read the printer's state to "+
+            "learn when it is done. Nothing was sent, so the command was not carried out.",
+        fault.RetryNever,
+        fault.ShowDetail,
+        "verb",
+        "command_id",
+    ))
+```
+
+CommandEndNotReported refuses a caller who asked to be answered at the end of a command, on a printer whose driver cannot say when a command ends.
+
+It is decided before anything is sent, so the caller may send the same command without asking for its end and read the printer's state instead. See AwaitsCommandEnd.
 
 ### `FileChangeRefused` {#connectorapi-filechangerefused}
 
@@ -1290,6 +1317,14 @@ var ErrListingRefused = errors.New("connectorapi: the device refused to report t
 
 ErrListingRefused reports a device that would not report what is at a path. The device's reason is the fault's machine reason.
 
+### `ErrNothingAtPath` {#connectorapi-errnothingatpath}
+
+```go
+var ErrNothingAtPath = errors.New("connectorapi: the device holds nothing at that path")
+```
+
+ErrNothingAtPath reports a device that said it holds nothing at the path it was asked about. A driver wraps it beside ErrListingRefused, so a caller tells a missing file from any other refusal without reading the device's own words.
+
 ### `ErrNoTransfers` {#connectorapi-errnotransfers}
 
 ```go
@@ -1321,6 +1356,14 @@ var ErrTransferBusy = errors.New("connectorapi: the device is already running a 
 ```
 
 ErrTransferBusy reports a device already running a transfer. A device runs one at a time.
+
+### `ErrContentSequential` {#connectorapi-errcontentsequential}
+
+```go
+var ErrContentSequential = errors.New("connectorapi: the file can be read only once, from its start")
+```
+
+ErrContentSequential reports a second open, or an open past offset 0, of a Content that can be read only once, from its start.
 
 ### `ErrInvalidDialect` {#connectorapi-errinvaliddialect}
 
@@ -1608,6 +1651,27 @@ func (a Artwork) IsZero() bool
 
 IsZero reports whether there is no drawing.
 
+### `AwaitsCommandEnd` {#connectorapi-awaitscommandend}
+
+```go
+type AwaitsCommandEnd interface {
+    DoUntilEnd(ctx context.Context, cmd Command, wait time.Duration) (Result, error)
+}
+```
+
+AwaitsCommandEnd is a Session that can answer a command when the device reports that the command ended, and not when the device accepts it.
+
+It is optional because a dialect does not always say. A device that answers a command once, at its end, already answers this way through Do, and a device that says only that it accepted a command cannot say more. The host refuses a caller who asks for the end of a command on a session that does not implement this, with CommandEndNotReported, before anything is sent.
+
+DoUntilEnd is Do with one change. Where the device first accepts a command and reports its end later, the answer waits for that end, for at most wait:
+
+  - an end the device reports as a success is a Result with OK true
+  - an end the device reports as a failure is the error Do gives for a failure, such as CommandFailed
+  - a refusal is the Result Do gives for a refusal
+  - a wait that runs out, or a connection that ends while the command runs, is a Result with OK true and Running true
+
+The wait counts from the moment the device accepts the command. A command still in the queue is not counted, and ctx bounds that wait as it bounds Do. A driver may bound the wait further by its own limits, and answers Running when it stops waiting.
+
 ### `Capability` {#connectorapi-capability}
 
 ```go
@@ -1667,6 +1731,14 @@ const VerbFileUpload Capability = CorePrefix + "feature.file_upload"
 ```
 
 VerbFileUpload is the capability a device declares when it can be sent a file. It is a feature, not a command. A driver maps it to its own protocol.
+
+#### `VerbFileUploadSequential` {#connectorapi-verbfileuploadsequential}
+
+```go
+const VerbFileUploadSequential Capability = CorePrefix + "feature.file_upload_sequential"
+```
+
+VerbFileUploadSequential is the feature a device declares beside VerbFileUpload when its driver reads a file once, from its first byte to its last. The driver first makes room for the file. When it cannot, it refuses the file and never opens it. A host may then send it a file it does not store, such as the body of a request.
 
 #### `VerbSetPrinterReady` {#connectorapi-verbsetprinterready}
 
@@ -1803,6 +1875,8 @@ type Content interface {
 ```
 
 Content is the bytes of one file a host offers to a device. A device may ask for any range in any order. An implementation must not keep the whole file in memory.
+
+A driver that declares VerbFileUploadSequential may be given a Content that can be read once, from offset 0. Any other Open fails the transfer. In the host's process it returns ErrContentSequential. A driver in a module sees the failure at its first read.
 
 ### `CountsLink` {#connectorapi-countslink}
 
@@ -2034,7 +2108,9 @@ IsZero reports whether the declaration says nothing at all.
 
 ```go
 type DialsAbsolutePaths interface {
-    // Routes are the absolute paths this driver's devices dial.
+    // Routes are the absolute paths this driver's devices dial. A route may be
+    // a pattern in the host router's syntax, which is chi's: a segment the
+    // device fills in is written {name}, as in /p/teams/{team_id}/files.
     Routes() []string
 }
 ```
@@ -2206,7 +2282,10 @@ type Filesystem interface {
     // relative. The empty path is the root, whose entries are the storages.
     // It may send a command to the device, and ctx bounds it. Call
     // RefusePathEscape first: a path that leaves its storage must be refused
-    // with PathNotAllowed and must never reach the device.
+    // with PathNotAllowed and must never reach the device. A device that
+    // refuses to report the path is a ListingRefused wrapping
+    // ErrListingRefused, and ErrNothingAtPath too when the device says the
+    // path holds nothing.
     List(ctx context.Context, path string) (Listing, error)
 }
 ```
@@ -3041,6 +3120,12 @@ type Result struct {
     Ignored []string `json:"ignored,omitempty"`
     // Substituted names the parameters the printer replaced, and with what.
     Substituted map[string]string `json:"substituted,omitempty"`
+    // Running is true when the caller asked to be answered at the command's end
+    // (AwaitsCommandEnd) and the wait ran out first. The device accepted the
+    // command and had not reported that it ended, so it may still be carrying
+    // it out. A caller does not send the command again: it reads the device's
+    // state instead. It is false on every answer Do gives.
+    Running bool `json:"running,omitempty"`
     // Raw is the vendor's own reply, verbatim. The host does not store it.
     Raw json.RawMessage `json:"raw,omitempty"`
 }
@@ -3641,6 +3726,12 @@ type Transfers interface {
     // and the length there before it returns, and return TransferNotOnStorage
     // when they do not match. A driver that cannot list it returns nil and
     // sets Progress.Warning on its last report.
+    //
+    // A driver that declares VerbFileUploadSequential makes room for the file
+    // first, or refuses it with ErrTransferRefused without opening up.Content.
+    // Then it opens up.Content once, at offset 0, and reads it to the end. A
+    // read that fails ends the transfer, and no part of the file stays on the
+    // device.
     Send(ctx context.Context, up Upload) error
 }
 ```

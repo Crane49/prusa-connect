@@ -14,7 +14,8 @@ export interface DropChoiceProps {
   /**
    * The choices modules add in the device-upload-action slot, such as adding
    * the file to a queue. The file is copied to the printer and the module's
-   * action runs while it is on its way.
+   * action runs while it is on its way, or once it lands when it goes
+   * straight to the printer.
    */
   actions?: readonly DropAction[] | undefined;
   /**
@@ -37,11 +38,13 @@ export interface DropChoiceProps {
    */
   onConfirm: (print: number | undefined, action?: DropAction) => void;
   /**
-   * Copies the one firmware image dropped and flashes it once it lands. It is
-   * offered only for a single firmware image, and undefined, for a printer
+   * Copies the other files, if any, then the one firmware image dropped, at
+   * place `at` in `names`, and flashes it once it lands. The sends store keeps
+   * the order of the sends to one printer, so the image goes last. It is offered only
+   * when exactly one file is a firmware image, and undefined, for a printer
    * that cannot flash now, offers no flash.
    */
-  onFlash?: (() => void) | undefined;
+  onFlash?: ((at: number) => void) | undefined;
   /**
    * Closes the dialog without sending anything.
    */

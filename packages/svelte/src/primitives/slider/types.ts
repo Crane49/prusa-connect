@@ -1,4 +1,5 @@
 import type { Slider as SliderPrimitive } from 'bits-ui';
+import type { Snippet } from 'svelte';
 
 /**
  * One thumb or several. `type` is required: the headless layer decides the
@@ -13,6 +14,8 @@ export type SliderProps = SliderPrimitive.RootProps & {
    * changes the machine, such as a print speed.
    */
   tone?: SliderTone;
+  /** Content drawn inside each thumb, such as an icon. */
+  thumb?: Snippet | undefined;
 };
 
 export type SliderTone = 'default' | 'primary';

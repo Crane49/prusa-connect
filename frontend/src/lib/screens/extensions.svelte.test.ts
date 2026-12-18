@@ -104,7 +104,7 @@ const openMenu = async (name: string) => {
 beforeEach(() => {
   localStorage.setItem(
     'listing.settings-extension-modules',
-    JSON.stringify({ view: 'rows' }),
+    JSON.stringify({ picks: true, view: 'rows' }),
   );
 });
 
@@ -1752,6 +1752,11 @@ describe('the Extensions room while modules are switched off', () => {
       props: { registry: new SlotRegistry(), screen: Extensions, ctx },
     });
 
+    // The row gains its reason a moment after it first draws, and a locator
+    // made from the row's text before that no longer finds it.
+    await expect
+      .poll(() => document.body.textContent)
+      .toContain('Locked by core.modules_enabled in config.yaml');
     const row = await rowOf(NAMESPACE);
     await expect
       .element(row.getByText('Locked by core.modules_enabled in config.yaml'))
@@ -2143,6 +2148,7 @@ describe('the Extensions room re-reading memory', () => {
       localStorage.setItem(
         'listing.settings-extension-modules',
         JSON.stringify({
+          picks: true,
           view: 'rows',
           fields: ['module', 'version', 'state', 'memory', 'actions'],
         }),

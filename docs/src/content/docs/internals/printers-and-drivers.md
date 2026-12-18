@@ -178,11 +178,23 @@ sequenceDiagram
 4. `Session.pump` takes one command from the queue at a time. `deliver` waits
    in `waitLink` until a connection exists, so a command for a printer that is
    switched off waits for it. When the write fails, the printer never received
-   the frame, and `deliver` sends it on the next connection.
+   the frame, and `deliver` sends it on the next connection. `START_PRINT` is
+   the exception: it goes only on the connection that was up when it was asked
+   for. It is refused with `SESSION_ENDED` when the printer is away, when that
+   connection goes before the write, or when the write fails. It is never sent
+   on the next connection.
 5. `awaitAnswer` waits for the event with the same id. It also stops at the
    command deadline of 60 seconds, when the connection ends or when the session
    closes. The result is then `COMMAND_UNANSWERED`, and the driver never sends
-   the frame again, because the printer may have done the work.
+   the frame again, because the printer may have done the work. An answer that
+   is not valid JSON ends the same way at once if it ends with the command id
+   and event name. The firmware writes those two last in every event.
+   A message from the printer that is still arriving at the deadline keeps a
+   command answered by a data event until the message has been read. A folder
+   listing arrives in pieces for as long as the printer reads the folder. The
+   deadline is not restarted, so a message that does not answer the command ends
+   it as unanswered. A G-code command and a verb marked `answersLate` end at the
+   deadline.
    `START_PRINT` waits for `start_print_deadline` instead, 120 seconds by
    default. The firmware answers it only once it has taken the start and sends
    nothing until then, so the connection stays open through that silence. `RESET_PRINTER`
@@ -191,6 +203,29 @@ sequenceDiagram
    command answered `ACCEPTED` is still running on the printer, which refuses
    every other command until it reports `FINISHED` or `FAILED`.
    `awaitRunning` holds the queue until then, for at most the same deadline.
+   `LOAD_FILAMENT`, `UNLOAD_FILAMENT` and `CHANGE_FILAMENT` are marked
+   `settlesOnFinish`: their `ACCEPTED` answers nothing, and the call waits for
+   `FINISHED`, `FAILED` or `REJECTED` in `awaitFilament`. The printer has ten
+   minutes, or the command deadline if that is longer, to start. A working
+   state is `BUSY`. Over the screen of a print it is `PRINTING` with the MMU
+   on or while the printer asks for the filament type, and `ATTENTION`
+   otherwise, as the firmware source says. Once the
+   printer took the command and reports one, the call waits for as long as it
+   does, up to `filamentCeiling`, twelve hours. A printer that leaves that
+   state has the rest of its time to start, and at least one command deadline,
+   to answer. `printWatch` ends the wait at once when the printer goes on to
+   print, so a print does not find the queue held. `noteMachineState` gives it
+   every state the printer reports, in order.
+   Until the call ends, `Do` sends no command of a person's and answers it at
+   once with `COMMAND_REFUSED_WITHOUT_REASON`, as the printer would: see
+   `refusedForFilament`. `markStarted` answers a person's command that
+   already waits in the same way. A listing, a transfer and a file change
+   carry `filamentReason` in their own refusal. A command marked
+   `lane.Background` still waits in the queue, until a person starts to wait
+   for it. So does the driver's own `STOP_TRANSFER`, sent under `asOwn`.
+   The `ACCEPTED` closes the `lane.Started` mark the host put on the context.
+   `Command` then answers its HTTP caller pending with the command id, and the
+   settled frame is written when the load ends.
 6. `dispatchEvent` reads the command id first and calls `answer`. `resultOf`
    turns a `REJECTED` event into a result with `OK` false, a fault code and the
    printer's own reason. A `FAILED` event becomes an error. Every other event
@@ -340,7 +375,7 @@ the serial and the model.
 | the registration table is full of approved entries | refuses the new registration with status 503 and `Retry-After` | log `the registration table is full` |
 | the token or the fingerprint is wrong | status 401 on the WebSocket path, status 403 on the auth path | nothing in the log |
 | the printer answers no ping for 60 seconds, or for the start deadline and 60 seconds more while a `START_PRINT` waits | `read` ends, `detach` keeps the session and its queue | event `presence changed`, `pcl_printer_up` |
-| the printer sends a frame the driver cannot read | drops the frame, keeps the connection, counts it | `link.refused_frames`, one warning for each connection |
+| the printer sends a frame the driver cannot read | drops and counts it, but lists a FILE_INFO without metadata. A frame with a command id answers it at once | `link.refused_frames`, one warning for each connection, `COMMAND_UNANSWERED` for the command |
 | the host reads patches too slowly | drops the oldest patch | `link.dropped_telemetry` |
 | the queue of a session is full | refuses the command | status 409, `COMMAND_QUEUE_FULL` |
 | the printer does not answer a command, or disconnects after the write | settles the command, never sends it again | `COMMAND_UNANSWERED`, record status `timed_out` or `failed`. A reset that drops the connection succeeds |

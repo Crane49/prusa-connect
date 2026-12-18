@@ -37,9 +37,6 @@
     isModel,
     isPrintable,
     nameOf,
-    SPLIT_LEADING,
-    SPLIT_ROW,
-    SPLIT_TRAILING,
   } from './presentation';
   import PrinterFileActions from './printer-file-actions.svelte';
   import PrinterFileListing from './printer-file-listing.svelte';
@@ -57,7 +54,6 @@
     RefusalLinesProps,
   } from './types';
 
-  /** The split, at the one tier where both columns fit side by side. */
   const START_PRINT = 'core.command.start_print';
   const CREATE_FOLDER = 'core.command.create_folder';
   const DELETE_FILE = 'core.command.delete_file';
@@ -109,6 +105,7 @@
       state: textAt(device, STATE_PATH),
       locked: commands.locked ?? false,
       permitted: device.verbs,
+      actions: device.actions,
     });
 
   const allows = (verb: string): boolean =>
@@ -126,8 +123,44 @@
   const deleteVerb = (entry: PrinterFileEntry): string =>
     entry.folder ? DELETE_FOLDER : DELETE_FILE;
 
+  // Delete is never hidden: a refused one says why. The printer's own refusal
+  // comes first, then the file's.
+  const deleteRefusalOf = (entry: PrinterFileEntry): CommandControl => {
+    const control = commandControl(project(deleteVerb(entry)));
+    if (control === undefined)
+      return {
+        disabled: true,
+        reason: t(
+          entry.folder
+            ? 'printerDetailFiles.delete.unsupportedFolder'
+            : 'printerDetailFiles.delete.unsupportedFile',
+        ),
+      };
+    if (control.disabled) return control;
+    if (entry.read_only)
+      return {
+        disabled: true,
+        reason: t(
+          entry.folder
+            ? 'printerDetailFiles.delete.readOnlyFolder'
+            : 'printerDetailFiles.delete.readOnlyFile',
+        ),
+      };
+
+    return control;
+  };
+
+  // A command still on its way refuses a Delete the printer and the file allow.
+  const deleteControl = (entry: PrinterFileEntry): CommandControl => {
+    const control = deleteRefusalOf(entry);
+
+    return !control.disabled && commands.sending === true
+      ? { disabled: true, reason: t('printerDetailFiles.delete.sending') }
+      : control;
+  };
+
   const canDelete = (entry: PrinterFileEntry): boolean =>
-    !entry.read_only && allows(deleteVerb(entry));
+    !deleteControl(entry).disabled;
 
   const refusal = $derived(
     files.filesError === undefined
@@ -199,7 +232,7 @@
     atRoot || dropzone !== undefined ? undefined : uploadBlock,
   );
 
-  // The rule divides two columns or it divides nothing.
+  // The rule divides the upload from the listing or it divides nothing.
   const ingesting = $derived(
     dropzone !== undefined ||
       blocked !== undefined ||
@@ -208,13 +241,17 @@
   );
 
   // A firmware image goes to the top of the drive whatever folder is open,
-  // because M997 flashes only a file in the root of the stick.
+  // because M997 flashes only a file in the root of the stick. All the files
+  // go up in one call, each with its folder, so a drop of both kinds is one
+  // question and no file is lost.
   const receive = (dropped: File[]): void => {
-    const images = dropped.filter((file) => isFirmwareName(file.name));
-    const rest = dropped.filter((file) => !isFirmwareName(file.name));
-
-    if (images.length > 0) onUpload?.(images, drive);
-    if (rest.length > 0) onUpload?.(rest, files.directory);
+    onUpload?.(
+      dropped,
+      files.directory,
+      dropped.map((file) =>
+        isFirmwareName(file.name) ? drive : files.directory,
+      ),
+    );
   };
 
   // A search or another folder is a new list, so nothing in it is ticked:
@@ -333,6 +370,19 @@
     revealed.filter((entry) => selection.has(entry.path)),
   );
   const deletable = $derived(pickedEntries.filter(canDelete));
+  // One reason is said as it is; several are summed up. A send in flight
+  // disables the bar's Delete but has no reason of its own here.
+  const deleteRefusal = $derived.by(() => {
+    const refusals = pickedEntries.map(deleteRefusalOf);
+    if (refusals.length === 0 || refusals.some((control) => !control.disabled))
+      return undefined;
+    const reasons = new Set(refusals.map((control) => control.reason));
+    const [only] = reasons;
+
+    return reasons.size === 1 && only !== undefined
+      ? only
+      : t('printerDetailFiles.delete.noneSelected');
+  });
 
   // This answers the folder that holds a path. A write to the path changes
   // that folder.
@@ -492,7 +542,7 @@
     isFirmware,
     isModel,
     canFlash,
-    canDelete,
+    deleteControl,
     shows,
     selection,
     discloses: () => discloses,
@@ -560,7 +610,7 @@
 
 {#snippet uploadPane()}
   <PrinterFilesIngest
-    class={SPLIT_LEADING}
+    class="border-b border-border pb-6"
     {dropzone}
     {driveName}
     {queue}
@@ -577,19 +627,22 @@
 
 <div class="@container/printer-files flex flex-col gap-4">
   <Card>
-    <CardContent class={SPLIT_ROW}>
+    <!-- The upload sits over the listing, so the listing keeps the card's
+         whole width for its columns. -->
+    <CardContent class="flex flex-col">
       {#if ingesting}
         {@render uploadPane()}
       {/if}
       <div
         class={[
           '@container/printer-file-listing flex min-w-0 flex-1 flex-col gap-section-inline',
-          ingesting && SPLIT_TRAILING,
+          ingesting && 'pt-6',
         ]}
       >
         <PrinterFilesToolbar
           {selection}
           {deletable}
+          {deleteRefusal}
           {query}
           {drives}
           {drive}

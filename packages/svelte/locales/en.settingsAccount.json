@@ -17,7 +17,7 @@
   "settingsAccount.identity.photoReadError": "This image could not be opened. Choose another photo.",
   "settingsAccount.identity.photoTypeError": "Choose a JPEG, PNG, WebP or GIF image.",
   "settingsAccount.identity.role": "Role",
-  "settingsAccount.identity.roleNote": "What this account may do. Only an administrator can change it.",
+  "settingsAccount.identity.roleNote": "What this account may do. You cannot change your own role. An administrator can, in People.",
   "settingsAccount.identity.subject": "Signed in as",
   "settingsAccount.identity.title": "Identity",
   "settingsAccount.identity.username": "Username",

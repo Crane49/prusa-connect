@@ -32,7 +32,9 @@ export { isPrintFile, newestFirst } from './print-file';
 export {
   type DeviceStorage,
   type DeviceStorages,
+  FILE_UPLOAD_SEQUENTIAL,
   type PrinterStoragesRead,
+  takesFileStraight,
   type UploadBlock,
   uploadBlockOf,
   writableStorageOf,
@@ -41,8 +43,12 @@ export { sameTag, tagKey } from './tags';
 export {
   type HomePreference,
   type HomeShape,
+  activeOf,
+  HOME_PREFERENCES,
   homeOn,
+  homePrinterOf,
   homeShapeFor,
+  homesOffered,
 } from './home-shape';
 export {
   capabilityFor,
@@ -109,6 +115,11 @@ export {
   JOB_PROGRESS_PATH,
   JOB_STATE_PATH,
   JOB_TIME_REMAINING_PATH,
+  NETWORK_HOSTNAME_PATH,
+  NETWORK_LAN_IPV4_PATH,
+  NETWORK_LAN_MAC_PATH,
+  NETWORK_WIFI_IPV4_PATH,
+  NETWORK_WIFI_MAC_PATH,
   NOZZLE_PATH,
   NOZZLE_TARGET_PATH,
   numberAt,
@@ -186,6 +197,23 @@ export {
   type ChoiceBlock,
   type DeviceRole,
   type DirectRelation,
+  hasOwner,
+  offersClaim,
   type OrgRole,
   orgRoleOf,
 } from './printer-access';
+export {
+  type AddressInput,
+  type AddressProblem,
+  type AddressReason,
+  addressAtHost,
+  isLocalName,
+  isOwnAddress,
+  networkAddress,
+  printerAddressProblem,
+  printerTarget,
+  sameAddress,
+  type ServerAddress,
+  settledAddress,
+  staleAddress,
+} from './printer-address';

@@ -30,7 +30,7 @@
   bind:value
   data-slot="textarea"
   class={[
-    'flex min-h-textarea-min w-full rounded-sm border border-input bg-transparent px-control-inline py-2 text-base transition-colors outline-none not-aria-invalid:border-secondary placeholder:text-muted-foreground enabled:bg-secondary disabled:pointer-events-none disabled:text-disabled-foreground md:text-sm',
+    'flex min-h-textarea-min w-full rounded-sm border border-input bg-transparent px-control-inline py-2 text-base transition-colors outline-none not-aria-invalid:border-secondary placeholder:text-muted-foreground enabled:bg-secondary disabled:pointer-events-none disabled:text-disabled-foreground md:text-sm pointer-coarse:text-field',
     resizable
       ? 'field-sizing-fixed resize-y'
       : 'field-sizing-content resize-none',

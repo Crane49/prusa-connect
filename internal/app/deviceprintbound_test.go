@@ -87,7 +87,7 @@ func TestTheDetachedPrintsThisServerRelaysAreBounded(t *testing.T) {
 		require.True(t, plane.transfers.claimDetached())
 	}
 
-	_, err := plane.StartPrint(t.Context(), printingModule, id, request)
+	_, err := plane.StartPrint(t.Context(), printingModule, id, request, 0)
 	require.Error(t, err, "a print was detached with every place taken")
 	require.True(t, fault.HasCode(err, connectorapi.TransferBusy.Code()),
 		"the refusal carries no code a caller can branch on: %v", err)
@@ -96,7 +96,7 @@ func TestTheDetachedPrintsThisServerRelaysAreBounded(t *testing.T) {
 		plane.transfers.releaseDetached()
 	}
 
-	_, err = plane.StartPrint(t.Context(), printingModule, id, request)
+	_, err = plane.StartPrint(t.Context(), printingModule, id, request, 0)
 	require.False(t, fault.HasCode(err, connectorapi.TransferBusy.Code()),
 		"the places were not given back: %v", err)
 }

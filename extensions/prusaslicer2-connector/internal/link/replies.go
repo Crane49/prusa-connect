@@ -82,7 +82,16 @@ func refusal(printer string, err error) Reply {
 			message: "The printer already holds files of this name. Rename the file in the upload dialog.",
 		}
 	case errors.Is(err, ErrPrintRefused):
-		return Reply{status: http.StatusConflict, title: "Conflict", message: "The printer refused to start the print."}
+		return Reply{
+			status: http.StatusConflict, title: "Conflict",
+			message: "The printer refused the file or did not start the print. " +
+				"Check its screen and the free space on its USB drive.",
+		}
+	case errors.Is(err, ErrBusy):
+		return Reply{
+			status: http.StatusConflict, title: "Conflict",
+			message: "The printer or the server is busy. Try again in a moment.",
+		}
 	case errors.Is(err, ErrNoShelf):
 		return Reply{
 			status: http.StatusServiceUnavailable, title: "Service Unavailable",
@@ -123,6 +132,19 @@ func refusal(printer string, err error) Reply {
 			status: http.StatusServiceUnavailable, title: "Service Unavailable",
 			message: "The server could not finish the upload. Try again.",
 		}
+	}
+}
+
+// noFolder is the reply for a folder the printer did not open. The host gives
+// no cause for a failed listing, so the text does not say the folder is
+// missing. The cause goes where the operator reads it.
+func noFolder(printer, folder string, cause error) Reply {
+	fmt.Fprintf(os.Stderr, "a PrusaSlicer upload for printer %s found no folder %s: %v\n", printer, folder, cause)
+
+	return Reply{
+		status: http.StatusConflict, title: "Conflict",
+		message: "The printer could not open the folder " + folder + " on its USB drive. " +
+			"Create it there first, or leave the folder empty.",
 	}
 }
 

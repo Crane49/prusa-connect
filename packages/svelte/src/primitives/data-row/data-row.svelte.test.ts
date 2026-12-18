@@ -191,4 +191,81 @@ describe('DataRow', () => {
 
     await expectNoViolations(container);
   });
+
+  // A sentence about the row is prose, so it is never cut to one line. It
+  // sits under the actions too, where it has the whole row to wrap in.
+  describe('note', () => {
+    const NOTE =
+      'Lets PrusaSlicer 2.4 and later send sliced files straight to this server and shows every printer in the list.';
+
+    it('shows the whole note under the row, on as many lines as it needs', async () => {
+      await page.viewport(320, 640);
+      await render(DataRow, {
+        props: {
+          primary: 'PrusaSlicer 2 Connector',
+          href: '#connector',
+          secondaryValues: ['Prusa Research', '0.1.4'],
+          actions: actionsMenu,
+          note: NOTE,
+        },
+      });
+
+      const note = page.getByText(NOTE).element() as HTMLElement;
+      const trigger = page.getByRole('button', { name: 'Actions' }).element();
+
+      expect(note.scrollWidth).toBeLessThanOrEqual(note.clientWidth);
+      expect(note.getBoundingClientRect().height).toBeGreaterThan(
+        2 * parseFloat(getComputedStyle(note).lineHeight) - 1,
+      );
+      // Under the actions and as wide as them, never squeezed beside them.
+      expect(note.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        trigger.getBoundingClientRect().bottom,
+      );
+      expect(note.getBoundingClientRect().right).toBeGreaterThanOrEqual(
+        trigger.getBoundingClientRect().right - 1,
+      );
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+        window.innerWidth,
+      );
+    });
+
+    it('keeps the note out of the link name and under the row link', async () => {
+      await page.viewport(320, 640);
+      await render(DataRow, {
+        props: {
+          primary: 'PrusaSlicer 2 Connector',
+          href: '#connector',
+          actions: actionsMenu,
+          note: NOTE,
+        },
+      });
+
+      const link = page
+        .getByRole('link', { name: 'PrusaSlicer 2 Connector', exact: true })
+        .element();
+      const trigger = page.getByRole('button', { name: 'Actions' }).element();
+
+      expect(hitAtCentre(page.getByText(NOTE).element())).toBe(link);
+      expect(hitAtCentre(trigger)).toBe(trigger);
+      await expectNoViolations(document.body);
+    });
+
+    it('breaks a word longer than the row', async () => {
+      await page.viewport(320, 640);
+      const word = 'a-very-long-path-segment/'.repeat(6);
+      await render(DataRow, { props: { primary: 'Manual', note: word } });
+
+      const row = document.querySelector('[data-slot="data-row"]')!;
+      expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+        window.innerWidth,
+      );
+    });
+
+    it('draws no note element for a row without one', async () => {
+      await render(DataRow, { props: { primary: 'benchy.3mf', note: '' } });
+
+      expect(document.querySelector('[data-slot="data-row-note"]')).toBeNull();
+    });
+  });
 });

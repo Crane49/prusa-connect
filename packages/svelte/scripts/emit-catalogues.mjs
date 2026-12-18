@@ -194,20 +194,34 @@ export const formatted = async (source) => {
   return prettify(source, { ...options, filepath: CATALOGUES_FILE });
 };
 
+/**
+ * Writes `content` unless the file already holds it. The build scripts that
+ * pack the extensions treat a source file newer than their last output as a
+ * change, so a rewrite with the same bytes would rebuild all of them.
+ *
+ * @param {string} file
+ * @param {string} content
+ * @returns {Promise<void>}
+ */
+const writeIfChanged = async (file, content) => {
+  const current = await readFile(file, 'utf8').catch(() => undefined);
+  if (current !== content) {
+    await writeFile(file, content, 'utf8');
+  }
+};
+
 /** Writes every output. @returns {Promise<void>} */
 export const emitCatalogues = async () => {
   const errors = await errorCatalogue();
-  await writeFile(ERRORS_FILE, `${JSON.stringify(errors, null, 2)}\n`, 'utf8');
+  await writeIfChanged(ERRORS_FILE, `${JSON.stringify(errors, null, 2)}\n`);
   const byTag = await catalogues();
-  await writeFile(
+  await writeIfChanged(
     CATALOGUES_FILE,
     await formatted(catalogueModule(byTag)),
-    'utf8',
   );
-  await writeFile(
+  await writeIfChanged(
     WIZARD_CATALOGUES_FILE,
     await formatted(wizardCatalogueModule(byTag)),
-    'utf8',
   );
 };
 

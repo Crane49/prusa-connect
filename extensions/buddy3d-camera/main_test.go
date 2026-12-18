@@ -10,6 +10,8 @@ import (
 
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
+
+	"github.com/prusa3d/buddy3d-camera/internal/routes"
 )
 
 type noFrames struct{}
@@ -93,5 +95,32 @@ func waitFor(t *testing.T, ok func() bool) {
 		}
 
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A guessed address that only this container reaches is not given to a
+// camera: the pairing file would point it at a place it cannot open.
+func TestABridgeAddressIsNotGivenToACamera(t *testing.T) {
+	findAddress = func(*slog.Logger) (string, bool) { return "172.19.0.2", true }
+	t.Cleanup(func() { findAddress = hostAddress })
+
+	m := &module{frames: noFrames{}, log: slog.New(slog.DiscardHandler)}
+	t.Cleanup(m.stop)
+
+	err := m.configure(t.Context(), Settings{}, wirerpc.Grants{
+		Data:   t.TempDir(),
+		Listen: map[string]wirerpc.ListenGrant{listenCamera: {Network: "tcp", Port: 9443}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := m.current()
+	if !got.AddressBridged {
+		t.Fatalf("a bridge address was offered as usable: %+v", got)
+	}
+
+	if cfg := routes.SrvCfg(got.CameraAddress(), got.Port); cfg != "" {
+		t.Fatalf("srv_cfg points a camera at the bridge address:\n%s", cfg)
 	}
 }

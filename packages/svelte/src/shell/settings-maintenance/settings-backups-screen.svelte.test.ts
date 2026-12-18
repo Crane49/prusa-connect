@@ -68,3 +68,51 @@ test('shows only the version that made a backup that has no update target', asyn
     .element(backups.nth(1))
     .toMatchTextContent('files · 1.2.0 → 1.3.0 Restore');
 });
+
+test('says a backup is being created while the server makes it', async () => {
+  await render(SettingsBackupsScreen, {
+    props: { source: maintenanceSource({ busy: 'backup' }) },
+  });
+
+  await expect
+    .element(page.getByRole('status'))
+    .toMatchTextContent('Creating a backup');
+  await expect
+    .element(page.getByRole('button', { name: 'Create backup' }))
+    .toHaveAttribute('aria-busy', 'true');
+});
+
+test('names the backup the server made', async () => {
+  await render(SettingsBackupsScreen, {
+    props: {
+      source: maintenanceSource({ madeBackup: '20261217T080000Z-1.2.0' }),
+    },
+  });
+
+  await expect
+    .element(page.getByRole('status'))
+    .toMatchTextContent('20261217T080000Z-1.2.0');
+});
+
+test('shows why the server could not make a backup', async () => {
+  await render(SettingsBackupsScreen, {
+    props: {
+      source: maintenanceSource({
+        backupRefusal: {
+          code: 'core.internal/UNEXPECTED',
+          message: 'create a backup',
+          params: {},
+          status: 500,
+          traceId: 'backup-trace',
+        },
+      }),
+    },
+  });
+
+  await expect
+    .element(page.getByRole('alert'))
+    .toMatchTextContent('create a backup');
+  await expect
+    .element(page.getByRole('button', { name: 'Create backup' }))
+    .toBeEnabled();
+});

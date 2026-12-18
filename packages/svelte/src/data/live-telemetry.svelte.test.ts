@@ -69,6 +69,20 @@ describe('LiveTelemetry', () => {
     expect(store.frames).toBe(0);
   });
 
+  // A new print clears the figures of the print before with a null, and an
+  // open printer page must not keep showing them.
+  it('drops a reading the core removes with a null, and keeps its points', () => {
+    const store = createLiveTelemetry(stubClient(), 'printer-1');
+
+    store.apply(sampled('printer-1', '/job/time_remaining', 10140));
+    store.apply(sampled('printer-1', '/job/time_remaining', null));
+
+    expect(store.value('/job/time_remaining')).toBeUndefined();
+    expect(store.paths).toEqual([]);
+    expect(store.points('/job/time_remaining')).toHaveLength(1);
+    expect(store.frames).toBe(2);
+  });
+
   it('ignores a value that is neither a number, a word nor a flag', () => {
     const store = createLiveTelemetry(stubClient(), 'printer-1');
 
@@ -97,6 +111,16 @@ describe('LiveTelemetry', () => {
     ]);
     expect(store.rows).toEqual([]);
     expect(store.frames).toBe(1);
+  });
+
+  it('remembers a removal until the path reports again', () => {
+    const store = createLiveTelemetry(stubClient(), 'printer-1');
+
+    expect(store.removed('/network/lan_ipv4')).toBe(false);
+    store.apply(sampled('printer-1', '/network/lan_ipv4', null));
+    expect(store.removed('/network/lan_ipv4')).toBe(true);
+    store.apply(sampled('printer-1', '/network/lan_ipv4', '10.0.0.2'));
+    expect(store.removed('/network/lan_ipv4')).toBe(false);
   });
 
   it('reads null objects as a new print and ignores another printer', () => {

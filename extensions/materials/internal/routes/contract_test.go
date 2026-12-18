@@ -14,6 +14,7 @@ import (
 
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 
+	"github.com/prusa3d/materials/internal/printers"
 	"github.com/prusa3d/materials/internal/routes"
 	"github.com/prusa3d/materials/internal/stock"
 )
@@ -230,6 +231,22 @@ func TestEveryRouteAnswersWhatOpenAPISays(t *testing.T) {
 	h.sendHeld(t, doc, "/materials/{uuid}/spools", http.MethodGet, "/materials/m-1/spools", "", http.StatusOK)
 	h.sendHeld(t, doc, "/printers/{device}/tools/{tool}", http.MethodDelete, "/printers/d1/tools/0", "",
 		http.StatusNoContent)
+
+	// A spool picked while the printer loads filament waits for the load.
+	loading := printer("d4", "BUSY", new("PLA"))
+	loading.Load = printers.Load{ID: "load-1"}
+	h.fleet["d4"] = loading
+	h.sendHeld(t, doc, "/printers/{device}/tools/{tool}", http.MethodPut, "/printers/d4/tools/0",
+		`{"spool_id":2,"after_load":"load-1"}`, http.StatusAccepted)
+	h.sendHeld(t, doc, "/printers/{device}/tools", http.MethodGet, "/printers/d4/tools", "", http.StatusOK)
+	h.sendHeld(t, doc, "/printers/{device}/tools/{tool}/pending", http.MethodDelete, "/printers/d4/tools/0/pending", "",
+		http.StatusNoContent)
+
+	// A spool picked before the load a person sends waits for that load.
+	h.fleet["d5"] = printer("d5", "IDLE", new(""))
+	h.sendHeld(t, doc, "/printers/{device}/tools/{tool}", http.MethodPut, "/printers/d5/tools/0",
+		`{"spool_id":2,"next_load":true}`, http.StatusAccepted)
+	h.sendHeld(t, doc, "/printers/{device}/tools", http.MethodGet, "/printers/d5/tools", "", http.StatusOK)
 
 	// A spool the printer read off a tag that names only itself and its
 	// material, merged with one added by hand.

@@ -6,13 +6,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"math"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/authz"
+	"github.com/prusa3d/prusa-connect/internal/kernel/lane"
 	"github.com/prusa3d/prusa-connect/internal/printer/capability"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
 	"github.com/prusa3d/prusa-connect/internal/transport/stream"
@@ -65,19 +68,28 @@ func (d *devices) mintCommand() string {
 // The caller is told the id on the problem document rather than in a body,
 // because a refusal has no body. Without it the caller holds a 403 and no way
 // to read back the record this just wrote.
+//
+// requested says the requested frame is already on the origin, which it is
+// for a start reserved when its print was accepted.
 func (d *devices) refuseCommand(
-	ctx context.Context, entry *device, commandID string,
+	ctx context.Context, entry *device, commandID string, requested bool,
 	cmd httpapi.PrinterCommand, kind authz.DeviceKind, refusal error,
 ) error {
 	if commandID == "" {
 		return refusal
 	}
 
-	d.publishRequested(ctx, entry.id, commandID, cmd, kind, entry.resolution())
+	var substituted map[string]string
+
+	if requested {
+		substituted = d.landedPath(true, commandID, cmd, nil)
+	} else {
+		d.publishRequested(ctx, entry.id, commandID, cmd, kind, entry.resolution())
+	}
 
 	d.publishCommand(ctx, entry.id, event.TypeDeviceCommandSettled, event.ClassState,
 		settledFrame(commandID, cmd.Verb, event.CommandUnauthorized, false,
-			false, "", nil, nil, codeOf(refusal), 0),
+			false, "", nil, substituted, codeOf(refusal), 0),
 		commandID, nil, "", "")
 
 	return withCommandID(refusal, commandID)
@@ -318,6 +330,10 @@ func settleStatus(ctx context.Context, result connectorapi.Result, err error) (s
 		return event.CommandFailed, false
 	case !result.OK:
 		return event.CommandRefused, false
+	case result.Running:
+		// Accepted, and its end was not seen inside the wait the caller asked
+		// for, so how it ended is not known here.
+		return event.CommandSucceeded, true
 	}
 
 	return event.CommandSucceeded, false
@@ -330,9 +346,12 @@ func settleStatus(ctx context.Context, result connectorapi.Result, err error) (s
 // answered with the first invocation's id and publishes no frames of its own.
 // That is a real and stated gap in the trail: it then shows one principal
 // requesting a command two callers asked for, and the second asker exists only
-// in the access log. The window is the first invocation's lifetime, which the
-// caller's context bounds, and for a printer that is away the context is the
-// only bound, so the window is not necessarily short.
+// in the access log. The window is the first invocation's lifetime. The
+// caller's context bounds it until the printer takes the command, and for a
+// printer that is away the context is the only bound. A filament load answered
+// pending holds the key until the driver settles it. The driver waits for as
+// long as the printer works on the load, up to its ceiling of twelve hours or
+// until the printer goes on to print.
 //
 // Dedup across a restart is not promised and nothing here may promise it. The
 // requested frame is in memory for up to the feed's flush interval, nothing in
@@ -467,6 +486,19 @@ func (d *devices) publishCommand(
 	ctx context.Context, id, kind string, class event.Class, data json.RawMessage,
 	causation string, ttl *uint32, authType, authID string,
 ) {
+	// A start reserved when its print was accepted has its outcome now, so a
+	// shutdown no longer has to record it as dropped. A requested command is
+	// this run's until it settles, which the restart sweep reads.
+	switch kind {
+	case event.TypeDeviceCommandRequested:
+		d.starts.request(causation)
+	case event.TypeDeviceCommandSettled:
+		d.starts.settle(causation)
+		// Only once the settled frame is written, so a sweep that reads the
+		// store in between does not settle the command a second time.
+		defer d.starts.forget(causation)
+	}
+
 	if len(data) == 0 {
 		d.log.ErrorContext(ctx, "a command frame could not be rendered and is unpublished",
 			"device", id, "type", kind, "command_id", causation)
@@ -504,4 +536,340 @@ func (d *devices) publishCommand(
 	d.durable.write(ctx, factNow(origin, env))
 
 	d.meters.published(kind)
+}
+
+// doCommand is entry.session.Do on a goroutine Command started. A driver is
+// code this project did not write, and nothing above that goroutine catches a
+// panic, so one is written down here and becomes the command's error. caller
+// is the context the command was asked on, whose deadline bounds a wait for
+// the command's end: ctx is detached from it.
+func (d *devices) doCommand(
+	ctx, caller context.Context, entry *device, cmd httpapi.PrinterCommand,
+) (result connectorapi.Result, err error) {
+	defer func() {
+		recovered := recover()
+		if recovered == nil {
+			return
+		}
+
+		d.log.ErrorContext(ctx, "a driver stopped while running a command",
+			"device_id", entry.id, "verb", cmd.Verb, "panic", fmt.Sprint(recovered),
+			"stack", string(debug.Stack()))
+
+		result, err = connectorapi.Result{}, fmt.Errorf("the driver stopped while running %s", cmd.Verb)
+	}()
+
+	return dispatch(ctx, caller, entry.session, connectorapi.Command{
+		Verb: connectorapi.Capability(cmd.Verb),
+		Args: cmd.Args,
+		Key:  cmd.Key,
+	}, cmd.AwaitEndMS)
+}
+
+// callerEnded adds the caller's reason to an error Do returned because the
+// caller stopped waiting before the printer took the command. Do runs on a
+// context detached from the caller and cancelled by it, so its error says
+// canceled even when the caller's deadline passed. The transport reads the
+// reason to answer REQUEST_TIMED_OUT or REQUEST_ABANDONED.
+func callerEnded(ctx context.Context, err error) error {
+	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		return errors.Join(err, ctx.Err())
+	}
+
+	return err
+}
+
+// recoverSettle is deferred on the goroutine Command starts. doCommand already
+// catches a driver panic, so a panic here came from settling the record.
+// Nothing above that goroutine would catch it, so it is written down here and
+// a caller still waiting is answered with a failure.
+func (d *devices) recoverSettle(
+	ctx context.Context, id, commandID, verb string, answered chan<- detachedAnswer[httpapi.PrinterResult],
+) {
+	recovered := recover()
+	if recovered == nil {
+		return
+	}
+
+	d.log.ErrorContext(ctx, "settling a command stopped",
+		"device_id", id, "command_id", commandID, "verb", verb, "panic", fmt.Sprint(recovered),
+		"stack", string(debug.Stack()))
+
+	failed := withCommandID(fmt.Errorf("settling %s stopped", verb), commandID)
+
+	select {
+	case answered <- detachedAnswer[httpapi.PrinterResult]{err: failed}:
+	default:
+	}
+}
+
+// commandSettled records how one command ended and makes the caller's answer.
+// asked is the context the caller waited on, which says whether it gave up.
+// requested says the command's requested frame was published when the print
+// it starts was accepted: see landedPath.
+func (d *devices) commandSettled(
+	ctx, asked context.Context, entry *device, commandID string, requested bool, cmd httpapi.PrinterCommand,
+	result connectorapi.Result, err error, started time.Time,
+) (httpapi.PrinterResult, error) {
+	elapsed := time.Since(started)
+
+	if changesStorage(cmd.Verb) {
+		written := err
+		if written == nil && !result.OK {
+			written = fmt.Errorf("the printer refused %s", cmd.Verb)
+		}
+
+		d.fileChanged(entry, connectorapi.Capability(cmd.Verb), cmd.Args["path"], nil, written)
+	}
+
+	d.meters.commanded(entry.driver, cmd.Verb, commandOutcome(result, err), elapsed)
+
+	// The instruction is held for the print it starts, so the frame that opens
+	// that print can name it. A start the machine refused names nothing: see
+	// printStarts in devicejobevents.go.
+	d.notePrintStart(entry.id, commandID, cmd.Verb, result, err)
+
+	result.Substituted = d.landedPath(requested, commandID, cmd, result.Substituted)
+
+	// On a context detached from the request, so a command abandoned by its
+	// caller still terminates its own record. On the request's context, a
+	// caller that went away would leave the command with no settled frame.
+	d.publishSettled(context.WithoutCancel(ctx), asked, entry.id, commandID, cmd.Verb, result, err, elapsed)
+
+	if err != nil {
+		d.meters.failed(codeOf(err), entry.id)
+
+		// The id goes back with the failure as well as with the answer. A
+		// caller that cannot address the row this wrote holds a problem
+		// document naming a record it cannot read.
+		return httpapi.PrinterResult{}, withCommandID(err, commandID)
+	}
+
+	// A refusal the printer decided is an answer and not a fault of this
+	// server's, so it leaves as a 200 whose body says no, carrying the code for
+	// the refusal beside the machine's own word. That holds whether or not the
+	// firmware said why: a bare REJECTED answering a 409 problem document while a
+	// refusal carrying FILE_EXISTS answers 200 puts the machine's own no in the
+	// shape this API reserves for a refusal this server decided.
+	//
+	// A refusal is not counted as an error either. printer_errors is what an
+	// operator watches to see a machine or a link going wrong, and a printer
+	// answering no is neither.
+	return httpapi.PrinterResult{
+		OK:            result.OK,
+		CommandID:     commandID,
+		Running:       result.Running,
+		FaultCode:     refusalCode(result),
+		MachineReason: refusalReason(result),
+		Answer:        commandAnswer(result),
+		Ignored:       result.Ignored,
+		Substituted:   result.Substituted,
+	}, nil
+}
+
+// Command validates one command against the printer's resolved capability set
+// and, only if it passes, sends it. The check is capability.Session's, which is
+// above the driver: a driver is never reached with an argument nothing checked.
+//
+// A command for a printer that is away waits for it rather than failing, which
+// is the queue-and-drain rule, and the caller's context is what bounds the wait.
+// The print start is the exception: it is refused at once.
+//
+// The action is derived from the verb and never named here. This is the one
+// place every transport passes through. A site that named operate directly
+// would hand the raw gcode verbs to anybody who may pause a print.
+//
+// The refusal for a verb nothing declares happens in two stages, so that one
+// answer stays uniform and the other does not become an oracle.
+//
+// Stage one runs before the device is resolved. The verb is looked up in the
+// union of every kind this build carries, both halves of the verb table
+// together. A verb the union does not hold is refused with
+// core.printer/VERB_UNKNOWN, carrying the verb and no fact about any device:
+// the same answer whatever the caller holds and whether or not the id names a
+// machine. The refusal names the verb this build spells the same command under
+// where the spelling only differs in case or in the prefix, and that suggestion
+// comes from the same union, so every caller gets the same one. The union is
+// published to a caller holding no credential, so neither discloses anything
+// the vocabulary route does not.
+//
+// Stage two runs behind the read grant. A verb the union holds but this
+// device's kind does not declare is refused by name, and a caller who reaches
+// nothing on the device gets the ordinary not-found instead, indistinguishable
+// from a device that does not exist. That is deliberate: what stage two tells a
+// caller is the device's kind, which the read grant already discloses.
+func (d *devices) Command(
+	ctx context.Context, principal string, id string, cmd httpapi.PrinterCommand,
+) (httpapi.PrinterResult, error) {
+	return d.command(ctx, principal, id, cmd, "")
+}
+
+// command is Command, sent under an id reserved earlier when reserved is not
+// empty. A reserved id already has its requested frame on the device's origin,
+// published when the print it starts was accepted, so it is not published a
+// second time. See reservedStarts.
+func (d *devices) command(
+	ctx context.Context, principal string, id string, cmd httpapi.PrinterCommand, reserved string,
+) (httpapi.PrinterResult, error) {
+	if !authz.KnownVerb(cmd.Verb) {
+		refusal := fault.PrinterVerbUnknown.
+			New("this build has no such capability verb").
+			With(fault.StringParam("verb", cmd.Verb))
+
+		if suggestion, named := authz.CanonicalVerb(cmd.Verb); named {
+			refusal = refusal.With(fault.StringParam("suggested_verb", suggestion))
+		}
+
+		return httpapi.PrinterResult{}, refusal
+	}
+
+	kind, err := d.kindOf(ctx, id)
+	if err != nil {
+		return httpapi.PrinterResult{}, err
+	}
+
+	action := authz.ActionForVerb(kind, cmd.Verb)
+	if !action.Valid() {
+		// Stage two, and it is behind the read grant: a caller who holds
+		// nothing on this device is told the device is not there, before it is
+		// told what kind of device it is not.
+		if _, sightErr := d.reach(ctx, principal, id, authz.ActionObserve); sightErr != nil {
+			return httpapi.PrinterResult{}, sightErr
+		}
+
+		return httpapi.PrinterResult{}, fault.PrinterVerbUnknown.
+			New("this device's kind does not declare that verb, though another kind in this build does").
+			With(fault.StringParam("verb", cmd.Verb), fault.StringParam("kind", kind.String()))
+	}
+
+	// Minted before the authorization check and not after it. A refusal is
+	// recorded under this id. With no id, a caller reaching for a verb they
+	// may not send would exist only in the access log.
+	commandID, requested := d.commandIDFor(reserved)
+
+	entry, err := d.reach(ctx, principal, id, action)
+	if err != nil {
+		// A caller the graph refuses publishes nothing. A frame put on a
+		// device's origin is a frame in that device's replay window, and
+		// letting a caller who reaches nothing write into one would be a way to
+		// evict a printer's presence frames while holding no grant on it. The
+		// id is minted and unused, which costs a ULID.
+		return httpapi.PrinterResult{}, err
+	}
+
+	// Past this line the caller reaches the device, so every refusal below is
+	// recorded on the device's own origin: the reach check is what separates a
+	// refusal worth a durable record from one that would be a write primitive
+	// for anybody who can spell an id.
+	if departed := entry.departure(); departed != nil {
+		return httpapi.PrinterResult{}, d.refuseCommand(ctx, entry, commandID, requested, cmd, kind,
+			fault.PrinterSessionEnded.
+				New("the printer's session has ended, so nothing can be sent to it").
+				With(fault.StringParam("device_id", id)))
+	}
+
+	// The dangerous tier, after the class and never instead of it. A verb no
+	// class confers is reached by a row naming it or by owning the machine.
+	// CanVerb answers true for a verb no hand marked, so the ordinary verb
+	// pays one indexed lookup.
+	if err = d.reachesVerb(ctx, principal, id, kind, cmd.Verb); err != nil {
+		return httpapi.PrinterResult{}, d.refuseCommand(ctx, entry, commandID, requested, cmd, kind, err)
+	}
+
+	held, mine := d.claimKey(entry.id, cmd.Key, commandID)
+	if !mine {
+		// A second caller inside the first invocation's lifetime. It is not
+		// dispatched twice and it publishes no frames of its own: the trail
+		// then shows one principal requesting a command two callers asked for.
+		// See inFlight.
+		return httpapi.PrinterResult{CommandID: held, Duplicate: true}, nil
+	}
+
+	// The instruction first, because that is the order the two things happened
+	// in: a caller asked, and then this server allowed it. Each frame is
+	// stamped as it is published. Published the other way round, a stored
+	// command would read authorized_at before requested_at, and the record
+	// would say the command was allowed before anybody asked for it.
+	//
+	// It is still after the reach check and after the claim, which is what keeps
+	// a caller who reaches nothing from writing into a device's replay window
+	// and a deduplicated second caller from publishing frames of its own. It is
+	// before the driver is reached, which narrows the window in which a command
+	// can run unrecorded from the whole call to the feed's flush interval. It is
+	// the only one of the three that carries a TTL, because it is the only one
+	// of the three that expires.
+	if !requested {
+		d.publishRequested(ctx, entry.id, commandID, cmd, kind, entry.session.Resolution())
+	}
+
+	// Then the audit frame, at the authorization point, which is the only place
+	// holding the principal, the action and the device together. Its class is
+	// audit and seeing it takes view_audit on this device, on the live stream
+	// and on the history read alike.
+	authType, authID := principalParts(principal)
+	d.publishAudit(ctx, entry.id, commandID, cmd.Verb, authType, authID)
+
+	if cmd.Verb == httpapi.StartPrintVerb {
+		entry.stopPrefetch()
+	}
+
+	// The gauge is moved either side of the call and not around the whole
+	// function, because a command for a printer that is away waits inside Do:
+	// what this measures is commands a machine has been given and not answered,
+	// which is the queue an operator wants to see.
+	pending := d.meters.pending(entry.driver)
+	pending.Add(1)
+
+	started := time.Now()
+
+	// A filament load runs for minutes, longer than any request budget, so Do
+	// runs on a goroutine of its own, on a context the caller ends only until
+	// the printer takes the command. The driver closes the started mark then,
+	// and the caller is answered pending with the command id. The command's
+	// record settles when Do returns, which the driver bounds by its own
+	// deadline. Every other command is answered when Do returns, as before.
+	mark := lane.NewStarted()
+	running, stop := context.WithCancel(lane.WithStarted(context.WithoutCancel(ctx), mark))
+	stopWithCaller := context.AfterFunc(ctx, func() {
+		select {
+		case <-mark.Done():
+		default:
+			stop()
+		}
+	})
+
+	// Buffered, so the goroutine never blocks on a caller that has gone.
+	answered := make(chan detachedAnswer[httpapi.PrinterResult], 1)
+
+	d.settling.Go(func() {
+		defer stop()
+		defer stopWithCaller()
+		defer d.releaseKey(entry.id, cmd.Key)
+		defer d.recoverSettle(ctx, entry.id, commandID, cmd.Verb, answered)
+
+		result, failure := d.doCommand(running, ctx, entry, cmd)
+
+		pending.Add(-1)
+
+		// The caller's context says how a command it waited for ended, and
+		// it is gone once the caller was answered pending.
+		asked := ctx
+
+		select {
+		case <-mark.Done():
+			asked = context.WithoutCancel(ctx)
+		default:
+			failure = callerEnded(ctx, failure)
+		}
+
+		answer, failure := d.commandSettled(ctx, asked, entry, commandID, requested, cmd, result, failure, started)
+		answered <- detachedAnswer[httpapi.PrinterResult]{value: answer, err: failure}
+	})
+
+	select {
+	case got := <-answered:
+		return got.value, got.err
+	case <-mark.Done():
+		return httpapi.PrinterResult{OK: true, Pending: true, CommandID: commandID}, nil
+	}
 }

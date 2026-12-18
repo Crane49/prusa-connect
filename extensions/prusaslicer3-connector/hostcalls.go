@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/accessapi"
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
@@ -102,22 +103,32 @@ func (f fleet) Printer(ctx context.Context, principal, id string) (connect.Print
 
 // Print keeps the printer's file of the same name and sends this one under a
 // free name, as the cloud does when a person sends the same file again. The
-// host deletes source once the print has settled.
-func (f fleet) Print(ctx context.Context, principal, id, source, target string) (string, error) {
-	started, err := f.devices.Print(ctx, deviceapi.PrintParams{
-		Principal:    principal,
-		ID:           id,
-		Storage:      deviceapi.ModuleDataStorage,
-		Source:       source,
-		Path:         target,
-		KeepBoth:     true,
-		DeleteSource: true,
-	})
+// host deletes source once the print has settled. The call answers once the
+// printer has taken the file, and waits for that for at most accept.
+func (f fleet) Print(
+	ctx context.Context, principal, id, source, target string, accept time.Duration,
+) (string, error) {
+	started, err := f.devices.Print(ctx, printParams(principal, id, source, target, accept))
 	if err != nil {
 		return "", deviceRefusal(err)
 	}
 
 	return started.Path, nil
+}
+
+// printParams is the print of one file of the module's print folder. The host
+// stops the transfer when the printer has not taken the file by accept.
+func printParams(principal, id, source, target string, accept time.Duration) deviceapi.PrintParams {
+	return deviceapi.PrintParams{
+		Principal:      principal,
+		ID:             id,
+		Storage:        deviceapi.ModuleDataStorage,
+		Source:         source,
+		Path:           target,
+		KeepBoth:       true,
+		AcceptWithinMS: accept.Milliseconds(),
+		DeleteSource:   true,
+	}
 }
 
 func printerOf(device deviceapi.Device) connect.Printer {
@@ -141,6 +152,8 @@ func deviceRefusal(err error) error {
 		return fmt.Errorf("%w: %w", connect.ErrNotReady, err)
 	case errors.Is(err, deviceapi.ErrPrintRefused), errors.Is(err, deviceapi.ErrPrintFailed):
 		return fmt.Errorf("%w: %w", connect.ErrPrintRefused, err)
+	case errors.Is(err, deviceapi.ErrBusy):
+		return fmt.Errorf("%w: %w", connect.ErrBusy, err)
 	default:
 		return err
 	}

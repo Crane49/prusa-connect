@@ -1,6 +1,7 @@
 // The sample grants the access stories and tests read. The people are the
 // People screen's: two administrators, a shared operator account and a viewer.
 import type { Account } from '../../data';
+import type { Grant } from '../../data';
 import type { Device, DirectRelation } from '../../domain';
 import { fakeDevice } from '../../test/fakes';
 import { people } from '../settings-people/people.fixtures';
@@ -31,9 +32,23 @@ export const fakeGrants = (
 ): FakeGrants => {
   const asked: string[] = [];
 
+  const grants: Grant[] = Object.entries(held).flatMap(([subject, relations]) =>
+    relations.map((relation) => ({
+      object: `device:${PRINTER}`,
+      relation,
+      subject,
+    })),
+  );
+
   return {
     asked,
     busy: () => false,
+    claimOwnership: (device, subject) => {
+      asked.push(`${device} ${subject} owner`);
+
+      return Promise.resolve(true);
+    },
+    grants,
     direct: (_device, subject) => held[subject] ?? [],
     error: undefined,
     load: () => Promise.resolve(),

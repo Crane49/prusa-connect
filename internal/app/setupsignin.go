@@ -19,11 +19,11 @@ const issuerTimeout = 10 * time.Second
 
 // discoverIssuer reads an issuer's discovery document the way the next start
 // does, and checks it the same way.
-func discoverIssuer(ctx context.Context, issuer string) error {
+func discoverIssuer(ctx context.Context, issuer string, haveSecret bool) error {
 	ctx, cancel := context.WithTimeout(ctx, issuerTimeout)
 	defer cancel()
 
-	_, err := oidc.Discover(ctx, &http.Client{Timeout: issuerTimeout}, issuer)
+	_, err := oidc.Discover(ctx, &http.Client{Timeout: issuerTimeout}, issuer, haveSecret)
 	if unreachable := reachFailure(err); unreachable != nil {
 		return unreachable
 	}
@@ -39,7 +39,7 @@ func (f *firstRun) checkIssuer(ctx context.Context, core config.Core) error {
 		return nil
 	}
 
-	if err := f.discover(ctx, core.Auth.Issuer); err != nil {
+	if err := f.discover(ctx, core.Auth.Issuer, core.Auth.ClientSecret != ""); err != nil {
 		return httpfault.RequestInvalid("body.configuration.core.auth.issuer",
 			"an OpenID Connect issuer this server reaches", err.Error())
 	}

@@ -1,0 +1,9 @@
+# The basic Fractal test tree: servers joined by Fractal, with simulated
+# printers. Its description is frontend/test/fractal/trees/basic.ts, and
+# `make fractal-check` starts one under a project of its own for each suite
+# that runs over it, and removes it after the tests.
+name: prusa-connect-fractal
+include:
+  - path:
+      - docker/fractal-fixture/fractal-fixture.yml
+      - docker/fractal-fixture/fractal-fixture.local.yml

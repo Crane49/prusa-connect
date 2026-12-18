@@ -6,6 +6,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
+	"github.com/prusa3d/prusa-connect/sdk/fault"
 )
 
 // What the old backlog asks of one call: the file reaches the machine and the
@@ -58,6 +61,21 @@ func TestPrintingFromAStorageTransfersTheFileAndThenStartsIt(t *testing.T) {
 	require.Equal(t, map[string]string{StartPrintPathArgument: "usb/part.bgcode"}, fleet.received[0].Args)
 
 	t.Logf("observed: %s", rec.Body.String())
+}
+
+// Start arguments are taken; whether the printer takes them is the device
+// plane's to check.
+func TestAPrintWithStartArgsIsTaken(t *testing.T) {
+	t.Parallel()
+
+	fleet := fleetThatPrints()
+
+	rec := call(t, serverWithFleet(t, fleet).Handler(),
+		http.MethodPost, "/api/v1/devices/pdeadbeef/print",
+		`{"path":"usb/part.bgcode","start_args":{"tool_mapping":"{\"0\":[1,4]}"}}`)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, fleet.received, 1)
 }
 
 func TestPrintingAFileTheMachineHoldsSendsNoTransfer(t *testing.T) {
@@ -114,6 +132,10 @@ func TestHalfASourceIsRefusedBeforeAnythingIsSent(t *testing.T) {
 		{name: "a storage with no source", body: `{"storage":"local","path":"usb/part.bgcode"}`},
 		{name: "a source with no storage", body: `{"source":"models/part.bgcode","path":"usb/part.bgcode"}`},
 		{name: "no path at all", body: `{"storage":"local","source":"models/part.bgcode","path":" "}`},
+		{
+			name: "a start argument naming the path",
+			body: `{"path":"usb/part.bgcode","start_args":{"path":"usb/x.bgcode"}}`,
+		},
 	}
 
 	for _, tt := range cases {
@@ -130,6 +152,33 @@ func TestHalfASourceIsRefusedBeforeAnythingIsSent(t *testing.T) {
 			require.Empty(t, fleet.received)
 		})
 	}
+}
+
+// A send or a print from a storage is refused for a path that starts or ends
+// in white space, ends in a slash or a dot, or holds a control character. A
+// print of a file the printer already holds is not checked: the printer named
+// it.
+func TestAPathAPrinterWouldShortenIsRefused(t *testing.T) {
+	t.Parallel()
+
+	for _, at := range []string{
+		"usb/part.gcode/", "usb/part.gcode.", "usb/part.bgcode ", "usb/part.gcode/. ", "usb/",
+		"usb/part.gcode\t", "usb/part.gcode\n", "usb/part.gcode\r", "usb/part.gcode\u00a0", "usb/part.gcode\u0085",
+		"usb/part.gcode\x00.txt", "usb/pa\x7frt.gcode", " usb/part.gcode", "\u00a0usb/part.gcode",
+	} {
+		sent := ValidateUpload(DeviceUpload{Storage: "local", Source: "part.gcode", Path: at})
+		require.True(t, fault.HasCode(sent, httpfault.CodeRequestInvalid()), "a send to %q: %v", at, sent)
+
+		printed := ValidatePrint(DevicePrint{Storage: "local", Source: "part.gcode", Path: at})
+		require.True(t, fault.HasCode(printed, httpfault.CodeRequestInvalid()), "a print to %q: %v", at, printed)
+	}
+
+	for _, at := range []string{"usb/part.gcode", "usb/part", "usb/.part.gcode", "usb/my part.bgcode", "usb/díl.gcode"} {
+		require.NoError(t, ValidateUpload(DeviceUpload{Storage: "local", Source: "part.gcode", Path: at}))
+		require.NoError(t, ValidatePrint(DevicePrint{Storage: "local", Source: "part.gcode", Path: at}))
+	}
+
+	require.NoError(t, ValidatePrint(DevicePrint{Path: "usb/part.gcode."}))
 }
 
 // A printer this server has never been dialled by is refused on the transfer,

@@ -118,6 +118,7 @@
   "buddy3d.problemStatus": "Stav kamery se nepodařilo obnovit",
   "buddy3d.problemModule": "Služba kamery není dostupná",
   "buddy3d.problemPairing": "Párování kamery není dokončené",
+  "buddy3d.problemPairingExpired": "Okno pro párování se zavřelo. Zvol Stáhnout local_cfg.tar pro nový token a zkopíruj ho znovu na kartu.",
   "buddy3d.problemPicture": "Obraz z kamery se nepodařilo doručit",
   "buddy3d.assigned": "Přiřazeno k",
   "buddy3d.unassigned": "Nepřiřazeno",
@@ -184,6 +185,7 @@
   "buddy3d.check.address.ok": "Kamery se připojují na {address}",
   "buddy3d.check.address.failed": "Pro kamery není žádná adresa",
   "buddy3d.check.address.fix": "Tento počítač nemá IPv4 adresu. Nastav adresu pro připojení kamer na kartě Nastavení.",
+  "buddy3d.check.address.bridged": "Server běží v kontejneru a {address} je jeho adresa uvnitř kontejneru. Kamera ve tvé síti se k ní nepřipojí. Na kartě Nastavení nastav adresu pro připojení kamer na IP adresu počítače, na kterém kontejner běží, například 192.168.1.20, ne localhost ani {address}. Pak zveřejni TCP port {port}, port kamery, a kontejner vytvoř znovu. Kamery, které už jsou spárované, je potřeba spárovat znovu.",
   "buddy3d.check.address.guessed": "Nalezena automaticky. Pokud se k ní kamery nepřipojí, nastav adresu pro připojení kamer na kartě Nastavení.",
   "buddy3d.check.port.ok": "Port pro kamery povolen",
   "buddy3d.check.port.failed": "Port pro kamery není povolen",
@@ -191,5 +193,7 @@
   "buddy3d.check.listening.ok": "Port pro kamery otevřen",
   "buddy3d.check.listening.failed": "Port pro kamery není otevřen",
   "buddy3d.check.listening.fix": "Možná ho používá jiný program. Zvol jiný port na kartě Porty.",
-  "buddy3d.check.incomplete": "Nastavení není dokončené. Karta Návod říká, co chybí."
+  "buddy3d.check.incomplete": "Nastavení není dokončené. Karta Návod říká, co chybí.",
+  "buddy3d.rotate": "Otočit obraz o 90°",
+  "buddy3d.notTurned": "Obraz se neotočil."
 }

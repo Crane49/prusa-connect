@@ -22,8 +22,15 @@ export const cameraProblems = (
   if (module && (!module.ready || !module.listening || module.problem))
     add('buddy-module', 'error', 'buddy3d.problemModule');
   if (!camera) return problems;
-  if (!camera.bound) add('buddy-pairing', 'warning', 'buddy3d.problemPairing');
-  else if (!camera.connected) add('buddy-offline', 'error', 'buddy3d.offline');
+  // The module decides the window, with the clock it refuses the token by. A
+  // page comparing the stamp itself would disagree with it whenever the two
+  // clocks do.
+  if (!camera.bound) {
+    if (camera.pairing_closed)
+      add('buddy-pairing-expired', 'warning', 'buddy3d.problemPairingExpired');
+    else add('buddy-pairing', 'warning', 'buddy3d.problemPairing');
+  } else if (!camera.connected)
+    add('buddy-offline', 'error', 'buddy3d.offline');
   if (camera.problem) add('buddy-picture', 'error', 'buddy3d.problemPicture');
   if (!camera.connected) return problems;
   const storage = storageOf(camera);
@@ -69,6 +76,26 @@ const step = (id: string, ok: boolean, fix: string): SetupCheck =>
   ok
     ? { id, ok, key: `buddy3d.check.${id}.ok` }
     : { id, ok, key: `buddy3d.check.${id}.failed`, fix };
+/** The port module.yaml asks for, told when none is granted yet. */
+const DEFAULT_PORT = 9443;
+/** The address step: failed with none, failed with one only this container reaches, passed otherwise. */
+const addressCheck = (module: Status, address: string): SetupCheck => {
+  if (module.address_bridged)
+    return {
+      ...step('address', false, 'buddy3d.check.address.bridged'),
+      values: {
+        address: module.address,
+        port: String(module.port || DEFAULT_PORT),
+      },
+    };
+  if (module.address === '')
+    return step('address', false, 'buddy3d.check.address.fix');
+  return {
+    ...step('address', true, ''),
+    values: { address },
+    ...(module.address_guessed ? { hint: 'buddy3d.check.address.guessed' } : {}),
+  };
+};
 /** The module's setup steps, each on its own, in the order a person fixes them. */
 export const setupChecks = (module: Status): SetupCheck[] => {
   if (!module.ready) return [step('ready', false, 'buddy3d.check.ready.fix')];
@@ -78,15 +105,7 @@ export const setupChecks = (module: Status): SetupCheck[] => {
       : `${module.address}:${String(module.port)}`;
   const checks = [
     step('data', module.data_granted, 'buddy3d.check.data.fix'),
-    module.address === ''
-      ? step('address', false, 'buddy3d.check.address.fix')
-      : {
-          ...step('address', true, ''),
-          values: { address },
-          ...(module.address_guessed
-            ? { hint: 'buddy3d.check.address.guessed' }
-            : {}),
-        },
+    addressCheck(module, address),
     step('port', module.port_granted, 'buddy3d.check.port.fix'),
   ];
   // A port never granted cannot open, so that step waits for the grant.

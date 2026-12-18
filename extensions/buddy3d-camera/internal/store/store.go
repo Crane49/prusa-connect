@@ -343,6 +343,16 @@ type Entry struct {
 	Bound   bool      `json:"bound"`
 	Token   string    `json:"token,omitempty"`
 	Created time.Time `json:"created"`
+	// PairingClosed says the token of an unbound camera waited longer than the
+	// pairing window, so Bind refuses it from now on.
+	//
+	// The store answers it rather than the page working it out from Created.
+	// Bind decides with this server's clock, and a browser's can be minutes
+	// from it on a machine with no internet. A page comparing stamps itself
+	// would tell a person to pair again while this server still takes the
+	// token, and the pairing they then start throws away a token that may
+	// already be on the camera.
+	PairingClosed bool `json:"pairing_closed"`
 	// Settings are what a person chose for the camera.
 	Settings Settings `json:"settings"`
 	// Features are what the camera said it supports, such as RotationZ.
@@ -373,6 +383,7 @@ func (s *Store) List() []Entry {
 		}
 		if !entry.Bound {
 			entry.Token = c.Token
+			entry.PairingClosed = s.now().Sub(c.Created) > PairingWindow
 		}
 
 		if seen := s.seen[c.Name]; seen != nil {

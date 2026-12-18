@@ -4,6 +4,42 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.11.4 - 2026-12-17
+
+### Changed
+
+- Built with Vite 8.3.7, which fixes GHSA-p4f5-76q4-ffq7. Nothing on the page changes.
+
+## 0.11.3 - 2026-12-15
+
+### Fixed
+
+- A server in a container on a bridge network no longer gives a camera the container's own address. With the address setting empty, the module took the first address of the machine. In a container on a bridge network that address is one only the container reaches. A camera joined the Wi-Fi and stayed offline. The module now sees that every link of its container is a bridge link. It shows the address step as failed and says to set Camera connection address to this machine's address on your network. It writes no `srv_cfg` until the setting names an address. After you set it, pair each camera again, because the certificate changes with the address. A container on the host network or on a macvlan network keeps the address it found.
+
+## 0.11.2 - 2026-12-14
+
+### Fixed
+
+- A camera whose pairing window has closed says so, and names Download local_cfg.tar as the way to get a new token. A token no camera uses within the window stops working. The settings page said only that pairing was not complete, however long ago the token was made. A person then kept waiting for a camera that could no longer join. The module decides the window with its own clock, so a browser whose clock differs cannot offer to pair a camera whose token is still good.
+
+## 0.11.1 - 2026-12-10
+
+### Fixed
+
+- The page calls the module's routes under the namespace the module is installed under. Before, a copy installed under another namespace, such as a fork, sent them to `com.github.aux.prusa3d.buddy3d-camera`.
+
+## 0.11.0 - 2026-12-10
+
+### Added
+
+- **Turn the picture by 90°** is the button with a round arrow over a camera's picture, beside the movement controls. Each press turns the picture a quarter further clockwise, and the fourth press turns it back. The core keeps the turn as the camera's own setting and turns the picture and the live view, so the button takes a person who may change the camera. The turn pad then turns the camera the way the picture shows, so Turn up moves the picture up. This release needs server 0.1.0-beta.4 or later.
+
+## 0.10.5 - 2026-12-09
+
+### Changed
+
+- Built with Go 1.27.5.
+
 ## 0.10.4 - 2026-12-04
 
 ### Added

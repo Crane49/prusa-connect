@@ -1,7 +1,7 @@
 // The printer page wiring: the commands a tab sends reach the printer the
 // person confirmed them on, whichever printer the page shows afterwards.
 import type { StreamEvent } from '@prusa/connect';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
@@ -10,6 +10,7 @@ import { toast } from '@prusa/connect-ui/primitives';
 import { SlotRegistry } from '@prusa/connect-ui/slots';
 
 import {
+  empty,
   frame,
   json,
   problem,
@@ -21,6 +22,8 @@ import {
 // Not exported from the package: reaches for the same fixture the registry's
 // own tests use, rather than keep a second copy in sync.
 import PlainSection from '../../../../packages/svelte/src/test/plain-section.svelte';
+import FilamentPickerBroken from '../../test/filament-picker-broken.svelte';
+import FilamentPickerStandIn from '../../test/filament-picker-stand-in.svelte';
 import WithSlots from '../../test/with-slots.svelte';
 import type * as Isolation from '../isolation';
 import PrinterDetail from './printer-detail.svelte';
@@ -135,6 +138,63 @@ describe('the printer page', () => {
   });
 });
 
+describe('retiring the printer on its page', () => {
+  // A read already in flight was started before the delete, so it still lists
+  // the printer. The page drops the row itself before it leaves.
+  it('leaves for the printers address with the printer already out of the fleet', async () => {
+    const stale = [
+      {
+        ...printer('a'),
+        actions: ['observe', 'administer'],
+        link: { counted: false },
+      },
+      printer('b'),
+    ];
+    let retired = false;
+    let release: (() => void) | undefined;
+    const read: { gate?: Promise<void> } = {};
+    const routes: Routes = {
+      'GET /api/v1/devices': async () => {
+        const items = retired ? [printer('b')] : stale;
+        await read.gate;
+
+        return json(200, { items, total: items.length });
+      },
+      'DELETE /api/v1/devices/a': () => {
+        retired = true;
+
+        return empty(204);
+      },
+    };
+    // The page's own client reaches the server through the global fetch.
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const left: { path: string; fleet: string[] }[] = [];
+    const ctx = appContext(routes, {
+      params: { id: 'a', tab: 'info' },
+      go: (path) => {
+        left.push({ path, fleet: ctx.fleet.devices.map(({ id }) => id) });
+      },
+    });
+    await render(PrinterDetail, { props: { ctx } });
+    await vi.waitFor(() => {
+      expect(ctx.fleet.devices.map(({ id }) => id)).toEqual(['a', 'b']);
+    });
+    // A read that began before the delete and has not answered yet.
+    read.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    void ctx.fleet.load();
+
+    await page.getByRole('button', { name: 'Remove this printer' }).click();
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+
+    await vi.waitFor(() => {
+      expect(left).toEqual([{ path: '/printers', fleet: ['b'] }]);
+    });
+    release?.();
+  });
+});
+
 describe('the upload area on the printer page', () => {
   const uploads = json(200, {
     items: [
@@ -202,6 +262,212 @@ describe('the upload area on the printer page', () => {
     await expect
       .element(page.getByRole('button', { name: 'Check again' }))
       .not.toBeInTheDocument();
+  });
+});
+
+// A printer that refused a file before its first byte, as the server says it.
+const refusedTransfer = {
+  code: 'core.printer/TRANSFER_REFUSED',
+  status: 409,
+  params: {},
+  message: undefined,
+  traceId: undefined,
+};
+
+// A printer that reads a file once from its start takes a file straight from
+// the browser, so this server needs no storage of its own to send it.
+describe('a printer that takes a file straight', () => {
+  const STRAIGHT = [
+    'core.feature.file_upload',
+    'core.feature.file_upload_sequential',
+  ];
+  const drives = json(200, {
+    items: [
+      {
+        free_space: 1024,
+        mountpoint: '/usb',
+        name: 'usb',
+        read_only: false,
+        type: 'USB',
+      },
+    ],
+    reported: true,
+  });
+  const uploads = json(200, {
+    items: [
+      {
+        browse: true,
+        display_name: 'Uploads',
+        download_url: true,
+        move: true,
+        name: 'uploads',
+        ranges: true,
+        write: true,
+      },
+    ],
+  });
+  const routesFor = (capabilities: string[], storages = uploads): Routes => ({
+    'GET /api/v1/devices': json(200, {
+      items: [{ ...printer('a'), capabilities }],
+      total: 1,
+    }),
+    'GET /api/v1/devices/a/files': json(200, { items: [] }),
+    'GET /api/v1/devices/a/storages': drives,
+    'GET /api/v1/storages': storages,
+  });
+  const nowhere = json(200, { items: [] });
+
+  const drop = async (name: string): Promise<void> => {
+    await expect
+      .poll(() => document.querySelector('input[type="file"]'), {
+        timeout: 5000,
+      })
+      .not.toBeNull();
+    const input =
+      document.querySelector<HTMLInputElement>('input[type="file"]');
+    const files = new DataTransfer();
+    files.items.add(new File(['G28'], name));
+    if (input !== null) {
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  };
+
+  it('offers the upload area on a server with no storage', async () => {
+    const routes = routesFor(STRAIGHT, nowhere);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+
+    await render(PrinterDetail, {
+      props: {
+        ctx: appContext(routes, { params: { id: 'a', tab: 'status' } }),
+      },
+    });
+
+    await expect
+      .element(page.getByText('Drag files here, or choose files to upload.'))
+      .toBeVisible();
+    await expect
+      .element(page.getByText('This server has nowhere to keep an upload'))
+      .not.toBeInTheDocument();
+  });
+
+  it('says a printer that does not take a file straight needs a storage here', async () => {
+    const routes = routesFor(['core.feature.file_upload'], nowhere);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+
+    await render(PrinterDetail, {
+      props: {
+        ctx: appContext(routes, { params: { id: 'a', tab: 'status' } }),
+      },
+    });
+
+    await expect
+      .element(page.getByText('This server has nowhere to keep an upload'))
+      .toBeVisible();
+  });
+
+  it('sends a dropped file straight to the printer on a server with no storage', async () => {
+    const routes = routesFor(STRAIGHT, nowhere);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const ctx = appContext(routes, { params: { id: 'a', tab: 'status' } });
+    const send = vi.spyOn(ctx.sends, 'send').mockResolvedValue('done');
+    await render(PrinterDetail, { props: { ctx } });
+
+    await drop('cube.gcode');
+    await page.getByRole('radio', { name: /Only copy to printer/u }).click();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    await vi.waitFor(() => {
+      expect(send).toHaveBeenCalledOnce();
+    });
+    expect(send.mock.calls[0]?.[5]).toMatchObject({
+      keep: undefined,
+      print: false,
+      stream: true,
+    });
+  });
+
+  // No row is left for a file sent straight that never landed, so the page
+  // says why it was not sent.
+  it('says why a file sent straight was not sent', async () => {
+    const routes = routesFor(STRAIGHT, nowhere);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const ctx = appContext(routes, { params: { id: 'a', tab: 'status' } });
+    const said = vi.spyOn(toast, 'error').mockReturnValue('');
+    vi.spyOn(ctx.sends, 'send').mockImplementation(
+      (_file, _device, _printer, _storage, _directory, options) => {
+        options?.onFailed?.(refusedTransfer);
+
+        return Promise.resolve('failed');
+      },
+    );
+    await render(PrinterDetail, { props: { ctx } });
+
+    await drop('cube.gcode');
+    await page.getByRole('radio', { name: /Only copy to printer/u }).click();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    await vi.waitFor(() => {
+      expect(said).toHaveBeenCalledOnce();
+    });
+    expect(String(said.mock.calls[0]?.[0])).toContain('cube.gcode');
+  });
+
+  // A printer that does not take a file straight gets a temporary copy, and
+  // a copy this server refused leaves no row either.
+  it('says why a dropped file whose copy was refused was not sent', async () => {
+    const routes = routesFor(['core.feature.file_upload']);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const ctx = appContext(routes, { params: { id: 'a', tab: 'status' } });
+    const said = vi.spyOn(toast, 'error').mockReturnValue('');
+    const send = vi
+      .spyOn(ctx.sends, 'send')
+      .mockImplementation(
+        (_file, _device, _printer, _storage, _directory, options) => {
+          options?.onFailed?.(refusedTransfer);
+
+          return Promise.resolve('failed');
+        },
+      );
+    await render(PrinterDetail, { props: { ctx } });
+
+    await drop('cube.gcode');
+    await page.getByRole('radio', { name: /Only copy to printer/u }).click();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    await vi.waitFor(() => {
+      expect(said).toHaveBeenCalledOnce();
+    });
+    expect(send.mock.calls[0]?.[5]).toMatchObject({ stream: false });
+    expect(String(said.mock.calls[0]?.[0])).toContain('cube.gcode');
+  });
+
+  it('says the file goes straight beside the choice to keep it here', async () => {
+    const routes = routesFor(STRAIGHT);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const ctx = appContext(routes, { params: { id: 'a', tab: 'status' } });
+    const send = vi.spyOn(ctx.sends, 'send').mockResolvedValue('done');
+    await render(PrinterDetail, { props: { ctx } });
+
+    await expect
+      .element(
+        page.getByText(
+          'The file goes straight to the printer, and this server keeps no copy.',
+        ),
+      )
+      .toBeVisible();
+
+    // A file the person keeps goes up to the storage and from there.
+    await page.getByRole('switch', { name: 'Save to storage' }).click();
+    await drop('cube.gcode');
+    await page.getByRole('radio', { name: /Only copy to printer/u }).click();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    await vi.waitFor(() => {
+      expect(send).toHaveBeenCalledOnce();
+    });
+    expect(send.mock.calls[0]?.[3]).toBe('uploads');
+    expect(send.mock.calls[0]?.[5]).toMatchObject({ keep: '' });
   });
 });
 
@@ -708,6 +974,37 @@ describe('a module tab only for the printer the server runs on', () => {
     expect(go).toHaveBeenCalledWith('/printers/host/display.screen');
   });
 
+  it('offers the switch between two active printers past a retired one', async () => {
+    const go = vi.fn();
+    const retired = {
+      ...printer('old'),
+      retired: { at: '2026-12-01T00:00:00Z', reason: 'ownership_changed' },
+    };
+
+    await render(WithSlots, {
+      props: {
+        registry: displayRegistry(),
+        screen: PrinterDetail,
+        ctx: appContext(
+          {
+            'GET /api/v1/devices': json(200, {
+              items: [retired, printer('a'), printer('b')],
+              total: 3,
+            }),
+          },
+          { params: { id: 'a' }, go },
+        ),
+      },
+    });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Printer a' }))
+      .toBeInTheDocument();
+    await page.getByRole('button', { name: /Printer b/ }).click();
+
+    expect(go).toHaveBeenCalledWith('/printers/b/status');
+  });
+
   // A telemetry value replaces the printer's record about once a second while
   // it prints. The strip is built again only when the record's resident value
   // changes, so the module tabs are not read again on every value.
@@ -1126,6 +1423,36 @@ describe('the landing toasts on the printer page', () => {
     ).toHaveLength(0);
   });
 
+  // A folder of that name is not a file to replace or to print, so the question
+  // says a folder has the name and offers only Keep both and Cancel.
+  it('says a folder has the name and offers no replace of it', async () => {
+    const routes: Routes = {
+      'GET /api/v1/devices': json(200, { items: [printer('a')], total: 1 }),
+      'POST /api/v1/devices/a/files': problem(
+        409,
+        'core.printer/FILE_NAME_TAKEN',
+        { read_only: false, folder: true },
+      ),
+    };
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const ctx = appContext(routes, { params: { id: 'a', tab: 'status' } });
+    await render(PrinterDetail, { props: { ctx } });
+
+    void ctx.transfers('a').send('local', 'one.gcode', 'usb/one.gcode');
+
+    await expect
+      .element(
+        page.getByText('A folder named one.gcode is already on this printer.'),
+      )
+      .toBeVisible();
+    expect(
+      page.getByRole('button', { name: 'Replace' }).elements(),
+    ).toHaveLength(0);
+    await expect
+      .element(page.getByRole('button', { name: 'Keep both' }))
+      .toBeVisible();
+  });
+
   // ADR-20261106-xm4 rule 3: the Cameras tab is on the page when the printer
   // has a camera or the person may add one, and never only to say it is empty.
   it.each([
@@ -1241,7 +1568,7 @@ describe('a firmware image dropped to be flashed', () => {
     },
   });
 
-  const drop = async (name: string): Promise<void> => {
+  const drop = async (...names: string[]): Promise<void> => {
     await expect
       .poll(() => document.querySelector('input[type="file"]'), {
         timeout: 5000,
@@ -1250,7 +1577,7 @@ describe('a firmware image dropped to be flashed', () => {
     const input =
       document.querySelector<HTMLInputElement>('input[type="file"]');
     const files = new DataTransfer();
-    files.items.add(new File(['firmware'], name));
+    for (const name of names) files.items.add(new File(['firmware'], name));
     if (input !== null) {
       input.files = files.files;
       input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1313,6 +1640,34 @@ describe('a firmware image dropped to be flashed', () => {
       verb: 'core.command.flash',
       args: { path: 'usb/firmware.bbf' },
     });
+  });
+
+  it('says why a firmware image was not sent', async () => {
+    const commands: string[] = [];
+    const routes = routesFor(['core.command.flash'], commands);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const ctx = appContext(routes, { params: { id: 'a', tab: 'status' } });
+    const said = vi.spyOn(toast, 'error').mockReturnValue('');
+    vi.spyOn(ctx.sends, 'send').mockImplementation(
+      (_file, _device, _printer, _storage, _directory, options) => {
+        options?.onFailed?.(refusedTransfer);
+
+        return Promise.resolve('failed');
+      },
+    );
+    await render(PrinterDetail, { props: { ctx } });
+
+    await drop('firmware.bbf');
+    await expect
+      .element(page.getByRole('radio', { name: /Flash firmware/u }))
+      .toBeChecked();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    await vi.waitFor(() => {
+      expect(said).toHaveBeenCalledOnce();
+    });
+    expect(String(said.mock.calls[0]?.[0])).toContain('firmware.bbf');
+    expect(commands).toEqual([]);
   });
 
   it('flashes nothing when the file did not reach the printer', async () => {
@@ -1657,6 +2012,154 @@ describe('a firmware image dropped to be flashed', () => {
     });
   });
 
+  // A drop of print files and a firmware image asks once, with the three
+  // choices side by side: print one, flash the image, or only copy. Whatever
+  // is picked, no file is lost, and the image goes to the top of the drive.
+  describe('a drop of print files and a firmware image', () => {
+    const mixed = async (extra: string[] = []) => {
+      const commands: string[] = [];
+      const routes: Routes = {
+        ...routesFor(
+          ['core.command.flash', 'core.command.start_print', ...extra],
+          commands,
+        ),
+        'GET /api/v1/devices/a/files': json(200, {
+          items: [
+            {
+              folder: true,
+              name: 'usb',
+              path: 'usb',
+              read_only: false,
+              size: 0,
+            },
+            {
+              folder: true,
+              name: 'models',
+              path: 'usb/models',
+              read_only: false,
+              size: 0,
+            },
+          ],
+        }),
+      };
+      vi.stubGlobal('fetch', stubFetch(routes).fetch);
+      const ctx = appContext(routes, { params: { id: 'a', tab: 'files' } });
+      const send = vi.spyOn(ctx.sends, 'send').mockResolvedValue('done');
+      await render(PrinterDetail, { props: { ctx } });
+      await page
+        .getByRole('button', { name: /^models/u })
+        .first()
+        .click();
+      await drop('part.bgcode', 'firmware.bbf', 'other.bgcode');
+
+      return { commands, send };
+    };
+    const landed = (
+      send: MockInstance<ReturnType<typeof appContext>['sends']['send']>,
+    ) => send.mock.calls.map((call) => [call[0].name, call[4], call[5]?.print]);
+
+    it('offers print, flash and copy in one question, and sends all three files to print', async () => {
+      const { commands, send } = await mixed();
+
+      await expect
+        .element(page.getByRole('radio', { name: /Print one of them/u }))
+        .toBeChecked();
+      await expect
+        .element(
+          page.getByRole('radio', { name: /Flash firmware, copy the rest/u }),
+        )
+        .toBeEnabled();
+      await page.getByRole('button', { name: 'Confirm' }).click();
+
+      await vi.waitFor(() => {
+        expect(send).toHaveBeenCalledTimes(3);
+      });
+      expect(landed(send)).toEqual(
+        expect.arrayContaining([
+          ['part.bgcode', 'usb/models', true],
+          ['other.bgcode', 'usb/models', false],
+          ['firmware.bbf', 'usb', false],
+        ]),
+      );
+      expect(commands).toEqual([]);
+    });
+
+    it('copies the other files first and flashes the image last', async () => {
+      const { commands, send } = await mixed();
+
+      await page
+        .getByRole('radio', { name: /Flash firmware, copy the rest/u })
+        .click();
+      await page.getByRole('button', { name: 'Confirm' }).click();
+
+      await vi.waitFor(() => {
+        expect(commands).toHaveLength(1);
+      });
+      expect(landed(send).map(([name]) => name)).toEqual([
+        'part.bgcode',
+        'other.bgcode',
+        'firmware.bbf',
+      ]);
+      expect(landed(send)).toEqual([
+        ['part.bgcode', 'usb/models', undefined],
+        ['other.bgcode', 'usb/models', undefined],
+        ['firmware.bbf', 'usb', undefined],
+      ]);
+      expect(JSON.parse(commands[0] ?? '{}')).toMatchObject({
+        args: { path: 'usb/firmware.bbf' },
+      });
+    });
+
+    // A printer that takes files straight gets every file of the drop that
+    // way. Each file can say why it was not sent, and the image still goes
+    // last.
+    it('sends every file of the drop straight, the image last', async () => {
+      const { commands, send } = await mixed([
+        'core.feature.file_upload',
+        'core.feature.file_upload_sequential',
+      ]);
+
+      await page
+        .getByRole('radio', { name: /Flash firmware, copy the rest/u })
+        .click();
+      await page.getByRole('button', { name: 'Confirm' }).click();
+
+      await vi.waitFor(() => {
+        expect(commands).toHaveLength(1);
+      });
+      expect(
+        send.mock.calls.map((call) => [
+          call[0].name,
+          call[5]?.stream,
+          call[5]?.flash,
+          typeof call[5]?.onFailed,
+        ]),
+      ).toEqual([
+        ['part.bgcode', true, undefined, 'function'],
+        ['other.bgcode', true, undefined, 'function'],
+        ['firmware.bbf', true, true, 'function'],
+      ]);
+    });
+
+    it('sends the image without waiting for the copies to finish', async () => {
+      const { send } = await mixed();
+      send.mockImplementation((file) =>
+        file.name === 'firmware.bbf'
+          ? Promise.resolve('done')
+          : new Promise(() => undefined),
+      );
+
+      await page
+        .getByRole('radio', { name: /Flash firmware, copy the rest/u })
+        .click();
+      await page.getByRole('button', { name: 'Confirm' }).click();
+
+      await vi.waitFor(() => {
+        expect(send).toHaveBeenCalledTimes(3);
+      });
+    });
+  });
+
   it('flashes the file the printer holds without sending one', async () => {
     const commands: string[] = [];
     const routes: Routes = {
@@ -1718,5 +2221,125 @@ describe('a firmware image dropped to be flashed', () => {
     await expect
       .element(page.getByRole('radio', { name: /Flash/u }))
       .not.toBeInTheDocument();
+  });
+});
+
+// The Filament menu's picker comes from Materials, by the name its manifest
+// exports. The page hands it the printer and sends what it hands back.
+describe('the filament picker of Materials', () => {
+  const MATERIALS = 'com.github.aux.prusa3d.materials';
+  const loading = (commands: string[]): Routes => ({
+    'GET /api/v1/devices': json(200, {
+      items: [
+        {
+          ...printer('a'),
+          capabilities: [
+            'core.command.load_filament',
+            'core.command.load_filament#filament',
+            'core.command.load_filament#color',
+          ],
+        },
+      ],
+      total: 1,
+    }),
+    'POST /api/v1/devices/a/commands': (call) => {
+      commands.push(call.body ?? '');
+
+      return json(200, { ok: true, command_id: 'c' });
+    },
+  });
+  /** What each command asked for, without the key that makes it one request. */
+  const sent = (commands: string[]) =>
+    commands.map((body) => {
+      const { verb, args } = JSON.parse(body) as {
+        verb: string;
+        args: unknown;
+      };
+
+      return { verb, args };
+    });
+  const open = async (registry: SlotRegistry, routes: Routes) => {
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    await render(WithSlots, {
+      props: {
+        registry,
+        screen: PrinterDetail,
+        ctx: appContext(routes, { params: { id: 'a', tab: 'status' } }),
+      },
+    });
+    await page.getByRole('button', { name: 'Material Load / unload' }).click();
+  };
+
+  it('loads the type and the colour the picker hands back', async () => {
+    const commands: string[] = [];
+    const registry = new SlotRegistry();
+    registry.declareExports(MATERIALS, ['filament-picker']);
+    registry.registerComponent(
+      MATERIALS,
+      'filament-picker',
+      FilamentPickerStandIn,
+    );
+    await open(registry, loading(commands));
+
+    const spool = page.getByRole('button', { name: 'Orange spool' });
+    await expect.element(spool).toBeVisible();
+    expect(spool.element().getAttribute('data-device')).toBe('a');
+    expect(spool.element().closest('[data-module]')).toHaveAttribute(
+      'data-module',
+      MATERIALS,
+    );
+    await expect
+      .element(page.getByRole('button', { name: 'PETG', exact: true }))
+      .not.toBeInTheDocument();
+    await spool.click();
+
+    await vi.waitFor(() => {
+      expect(sent(commands)).toEqual([
+        {
+          verb: 'core.command.load_filament',
+          args: { filament: 'PETG', color: '#FF8000' },
+        },
+      ]);
+    });
+  });
+
+  // A picker that fails must not cost the person the load: the menu draws
+  // the list of types it would hand the picker.
+  it('keeps the list of filament types when the picker throws', async () => {
+    const commands: string[] = [];
+    const registry = new SlotRegistry();
+    registry.declareExports(MATERIALS, ['filament-picker']);
+    registry.registerComponent(
+      MATERIALS,
+      'filament-picker',
+      FilamentPickerBroken,
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await open(registry, loading(commands));
+
+    await page.getByRole('button', { name: 'PETG', exact: true }).click();
+
+    await vi.waitFor(() => {
+      expect(sent(commands)).toEqual([
+        { verb: 'core.command.load_filament', args: { filament: 'PETG' } },
+      ]);
+    });
+  });
+
+  // A Materials from before the picker exports no such name, and a printer
+  // page with no Materials has no registry entry at all.
+  it('keeps the list of filament types for a Materials with no picker', async () => {
+    const commands: string[] = [];
+    const registry = new SlotRegistry();
+    registry.declareExports(MATERIALS, ['printer-positions']);
+    await open(registry, loading(commands));
+
+    await page.getByRole('button', { name: 'PETG', exact: true }).click();
+
+    await vi.waitFor(() => {
+      expect(sent(commands)).toEqual([
+        { verb: 'core.command.load_filament', args: { filament: 'PETG' } },
+      ]);
+    });
   });
 });

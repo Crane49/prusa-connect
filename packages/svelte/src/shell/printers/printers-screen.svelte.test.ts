@@ -110,16 +110,7 @@ describe('PrintersScreen', () => {
       .toBeVisible();
   });
 
-  it('drops the machinery for one printer when the reader asked it to', async () => {
-    const { container } = await render(PrintersScreen, {
-      props: { ...propsOf(1), preference: 'auto' },
-    });
-
-    expect(container.querySelector('[data-slot="listing-toolbar"]')).toBe(null);
-    expect(page.getByRole('button', { name: 'Next' }).query()).toBe(null);
-  });
-
-  it('keeps the machinery for one printer by default', async () => {
+  it('keeps the toolbar and pager for one printer', async () => {
     const { container } = await render(PrintersScreen, { props: propsOf(1) });
 
     expect(container.querySelector('[data-slot="listing-toolbar"]')).not.toBe(
@@ -226,6 +217,30 @@ describe('PrintersScreen', () => {
       .click();
 
     expect(lastAsked(listing)?.retired).toBe('only');
+  });
+
+  it('follows the host that holds the retired list', async () => {
+    const listing = fakeListing({ items: devicesOf(2) });
+    const chosen: boolean[] = [];
+    await render(PrintersScreen, {
+      props: {
+        ...propsOf(2, listing),
+        retired: {
+          shown: true,
+          onChange: (next: boolean) => {
+            chosen.push(next);
+          },
+        },
+      },
+    });
+
+    expect(lastAsked(listing)?.retired).toBe('only');
+
+    await page
+      .getByRole('button', { name: t('printers.retired.only') })
+      .click();
+
+    expect(chosen).toEqual([false]);
   });
 
   // The cards of both lists look alike, so the heading is what says which one
@@ -489,7 +504,7 @@ describe('PrintersScreen', () => {
     expect(lastAsked(listing)?.filters?.severity).toEqual(['error']);
   });
 
-  it('lets go of a severity from the no-match state in the hero shape', async () => {
+  it('lets go of a severity from the no-match state', async () => {
     const listing = fakeListing({
       items: [],
       total: 0,
@@ -499,9 +514,7 @@ describe('PrintersScreen', () => {
         by_severity: { error: 2, warning: 0, info: 0 },
       },
     });
-    await render(PrintersScreen, {
-      props: { ...propsOf(1, listing), preference: 'my-printer' },
-    });
+    await render(PrintersScreen, { props: propsOf(1, listing) });
     await page
       .getByRole('button', { name: t('printers.issues.error', { count: 2 }) })
       .click();
@@ -575,35 +588,10 @@ describe('PrintersScreen', () => {
     );
   });
 
-  // The hero shape draws no facets, so a chosen tag is let go through the
-  // toolbar the screen draws for it, and exactly once.
-  it('clears a chosen tag once from the hero shape', async () => {
-    const picked: (readonly string[])[] = [];
-    await render(PrintersScreen, {
-      props: {
-        ...propsOf(1),
-        preference: 'my-printer',
-        tags: tagFilter({
-          chosen: ['workshop', 'gone'],
-          onChange: (next) => {
-            picked.push(next);
-          },
-        }),
-      },
-    });
-
-    await page
-      .getByRole('button', { name: t('primitives.listing.clearFilters') })
-      .click();
-
-    expect(picked).toEqual([[]]);
-  });
-
   it('clears a chosen tag once from the fleet toolbar and from the no-match state', async () => {
     const picked: (readonly string[])[] = [];
     const filters = [tagFilterOf([['workshop', 1]])];
     const props = {
-      preference: 'auto' as const,
       tags: tagFilter({
         chosen: ['workshop'],
         onChange: (next: readonly string[]) => {
@@ -695,7 +683,7 @@ describe('PrintersScreen', () => {
       ['table', 2],
     ] as const) {
       const viewStore = {
-        read: () => JSON.stringify({ view }),
+        read: () => JSON.stringify({ picks: true, view }),
         write: () => undefined,
       };
       const { unmount } = await render(PrintersScreen, {

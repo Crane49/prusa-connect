@@ -76,3 +76,11 @@
   args={{ key: { kind: 'none' } }}
   globals={{ viewport: { value: 'phone' } }}
 />
+<Story
+  name="Https"
+  args={{
+    key: { kind: 'none' },
+    address:
+      'https://192.168.1.20:8443/api/v1/modules/com.github.aux.prusa3d.prusaslicer2-connector/printers/01JF8K3M2Q/',
+  }}
+/>

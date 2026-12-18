@@ -58,7 +58,11 @@ type Fleet interface {
 	// where the file lands on the printer. The host deletes source once the
 	// print has settled. It answers the file the printer prints, which is a
 	// numbered name when the printer already holds another file at target.
-	Print(ctx context.Context, principal, id, source, target string) (string, error)
+	//
+	// It answers once the printer has taken the file, and waits for that for
+	// at most accept. At the bound the host stops the transfer, nothing
+	// prints, and the answer is ErrBusy.
+	Print(ctx context.Context, principal, id, source, target string, accept time.Duration) (string, error)
 }
 
 // Access answers whether a person may print on a printer, before the slicer
@@ -74,6 +78,9 @@ var (
 	ErrNameTaken    = errors.New("connect: the printer holds a file of that name")
 	ErrNotReady     = errors.New("connect: the printer is not ready to print")
 	ErrPrintRefused = errors.New("connect: the printer refused to start the print")
+	// ErrBusy is a printer that did not answer in time, or a server that took
+	// no more transfers. Nothing was printed.
+	ErrBusy = errors.New("connect: the printer or the server is busy")
 	// ErrCannotAsk is an Access the operator did not let the module ask. The
 	// print itself is then the check.
 	ErrCannotAsk = errors.New("connect: the module may not ask whether a person may print")
@@ -303,6 +310,8 @@ func (s *Service) mayPrint(ctx context.Context, principal string, printer Printe
 // Receive answers PUT /app/teams/{team_id}/files/raw?upload_id=<id>. The host
 // wrote the body to file, relative to the data folder.
 func (s *Service) Receive(w http.ResponseWriter, r *http.Request, principal, team, file string) {
+	began := s.now()
+
 	teamID, ok := teamID(team)
 	if !ok {
 		cloud.NotFound().Write(w)
@@ -349,9 +358,11 @@ func (s *Service) Receive(w http.ResponseWriter, r *http.Request, principal, tea
 		return
 	}
 
-	printed, err := s.fleet.Print(r.Context(), principal, pending.Printer, source, pending.Path)
+	printed, err := s.fleet.Print(r.Context(), principal, pending.Printer, source, pending.Path, s.acceptLeft(began))
 	if err != nil {
-		_ = os.Remove(kept)
+		if refusedBeforeTransfer(err) {
+			_ = os.Remove(kept)
+		}
 
 		fleetRefusal(err).Write(w)
 
@@ -374,9 +385,39 @@ func (s *Service) Receive(w http.ResponseWriter, r *http.Request, principal, tea
 	})
 }
 
+// The time one upload aims to take to answer the slicer, and the least a
+// printer is given when the work before it used most of that. A proxy in front
+// of this server commonly cuts a request at 60 s, so the answer aims to come
+// before that.
+const (
+	answerGoal  = 55 * time.Second
+	answerFloor = 10 * time.Second
+)
+
+// acceptLeft is how long the printer has to take the file: what is left of the
+// goal since the request began, and never less than the floor.
+func (s *Service) acceptLeft(began time.Time) time.Duration {
+	return max(answerGoal-s.now().Sub(began), answerFloor)
+}
+
+// refusedBeforeTransfer reports a print the host refused while the printer was
+// not reading the file, so the file can go at once. After any other failure,
+// such as the slicer going away while the call waits, the printer may be
+// reading it, and the sweep removes it later.
+func refusedBeforeTransfer(err error) bool {
+	for _, refusal := range []error{ErrNoPrinter, ErrDenied, ErrNameTaken, ErrNotReady, ErrPrintRefused, ErrBusy} {
+		if errors.Is(err, refusal) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // printKeep is how long a file stays in the print folder at most. The host
 // deletes a printed file once its print has settled, so only a file whose
-// send failed is left, and the module deletes it (ADR-20261123-vvb rule 3).
+// send failed is left. The module deletes it at once after a refusal, and
+// after this long in any other case (ADR-20261123-vvb rule 3).
 const printKeep = 24 * time.Hour
 
 // SweepEvery is how often Sweeper sweeps.
@@ -544,7 +585,9 @@ func fleetRefusal(err error) cloud.Error {
 	case errors.Is(err, ErrNotReady):
 		return cloud.BadRequest("the printer is not ready to print")
 	case errors.Is(err, ErrPrintRefused):
-		return cloud.BadRequest("the printer refused to start the print")
+		return cloud.BadRequest("the printer refused the file or did not start the print")
+	case errors.Is(err, ErrBusy):
+		return cloud.BadRequest("the printer or the server is busy, try again in a moment")
 	default:
 		return cloud.Unavailable()
 	}

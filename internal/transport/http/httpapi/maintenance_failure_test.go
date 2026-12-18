@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -143,6 +144,21 @@ func TestABundleThatFailsACheckIsRefused(t *testing.T) {
 		t.Fatalf("error is %v", raised)
 	}
 	if raised.Status() != http.StatusUnprocessableEntity {
+		t.Fatalf("status is %d", raised.Status())
+	}
+}
+
+// A rehearsal the operator cancelled, under a prepare that still waits, is the
+// update leaving the state the step needs. Nothing in the server failed.
+func TestAStoppedRehearsalIsAConflict(t *testing.T) {
+	t.Parallel()
+
+	cause := fmt.Errorf("%w: %w", upgrade.ErrRehearsalStopped, context.Canceled)
+	raised, ok := errors.AsType[*fault.Fault](maintenanceFailure("prepare the upgrade", cause))
+	if !ok || !fault.HasCode(raised, httpfault.CodeUpgradeConflict()) {
+		t.Fatalf("error is %v", raised)
+	}
+	if raised.Status() != http.StatusConflict {
 		t.Fatalf("status is %d", raised.Status())
 	}
 }

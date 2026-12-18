@@ -50,10 +50,23 @@
     subject,
     store = browserStore(),
     personHref,
+    provider,
   }: SettingsPeopleScreenProps = $props();
 
+  // With a sign-in provider, adding, removing and passwords are its own.
+  const local = $derived(provider === undefined);
+
   const FIELDS: ListField[] = [
-    { id: 'person', label: t('settingsPeople.username'), required: true },
+    {
+      id: 'person',
+      // A getter, so the label follows the provider prop rather than its first value.
+      get label() {
+        return provider === undefined
+          ? t('settingsPeople.username')
+          : t('settingsPeople.provider.username');
+      },
+      required: true,
+    },
     { id: 'name', label: t('settingsPeople.name') },
     { id: 'role', label: t('settingsPeople.role') },
     { id: 'added', label: t('settingsPeople.added') },
@@ -142,9 +155,9 @@
   };
 </script>
 
-{#snippet addButton()}
+{#snippet addButton(size: 'sm' | 'md')}
   <Button
-    size="md"
+    {size}
     onclick={() => {
       adding = true;
     }}
@@ -152,6 +165,10 @@
     <PlusIcon aria-hidden="true" />
     {t('settingsPeople.add')}
   </Button>
+{/snippet}
+
+{#snippet emptyAddButton()}
+  {@render addButton('md')}
 {/snippet}
 
 <div class="flex flex-col gap-4">
@@ -166,9 +183,9 @@
         <h2 class="contents">{t('settingsPeople.title')}</h2>
       </CardTitle>
 
-      {#if !isEmpty && unread === undefined}
+      {#if local && !isEmpty && unread === undefined}
         <CardAction>
-          {@render addButton()}
+          {@render addButton('sm')}
         </CardAction>
       {/if}
     </CardHeader>
@@ -183,13 +200,20 @@
           headingLevel="h3"
           description={unread.detail}
         />
+      {:else if isEmpty && provider !== undefined}
+        <EmptyState
+          icon={UsersIcon}
+          heading={t('settingsPeople.provider.empty.heading')}
+          headingLevel="h3"
+          description={t('settingsPeople.provider.empty.note', { provider })}
+        />
       {:else if isEmpty}
         <EmptyState
           icon={UsersIcon}
           heading={t('settingsPeople.empty.heading')}
           headingLevel="h3"
           description={t('settingsPeople.empty.note')}
-          action={addButton}
+          action={emptyAddButton}
         />
       {:else}
         <div bind:this={toolbarRegion}>
@@ -223,13 +247,18 @@
             busy={people.writing}
             {shows}
             onRoleChange={changeRole}
-            onPassword={(row: PersonRow) => {
-              resetting = row;
-            }}
-            onRemove={(row: PersonRow) => {
-              removing = row;
-            }}
+            onPassword={local
+              ? (row: PersonRow) => {
+                  resetting = row;
+                }
+              : undefined}
+            onRemove={local
+              ? (row: PersonRow) => {
+                  removing = row;
+                }
+              : undefined}
             {personHref}
+            {provider}
           />
 
           {#if listing.pager}

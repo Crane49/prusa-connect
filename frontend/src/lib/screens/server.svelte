@@ -32,6 +32,7 @@
   const discovery = $derived(ctx.discovery);
   const timeServer = $derived(ctx.timeServer);
   const allowedOrigins = $derived(ctx.allowedOrigins);
+  const printerAddress = $derived(ctx.printerAddress);
   const restart = $derived(ctx.restart);
   let confirming = $state(false);
   const tabOf = (path: string): ServerSettingsTab => {
@@ -83,6 +84,10 @@
   $effect(() => {
     if (active === 'network') void allowedOrigins.load();
   });
+
+  $effect(() => {
+    if (active === 'network') void printerAddress.load();
+  });
 </script>
 
 {#if !upgrades && (active === 'updates' || active === 'backups')}
@@ -116,7 +121,7 @@
             refusal={restart.refusal}
             error={restart.error}
             readError={restartAllowed(maintenance) === undefined
-              ? maintenance.error
+              ? maintenance.loadError
               : undefined}
             onRetryRead={() => {
               void maintenance.load();
@@ -136,6 +141,8 @@
           source={discovery}
           {timeServer}
           origins={allowedOrigins}
+          {printerAddress}
+          pageAt={new URL(window.location.href)}
           extensionHref={ctx.settings.modules
             ? (namespace: string) => extensionDetailHref(namespace)
             : undefined}

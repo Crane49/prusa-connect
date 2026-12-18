@@ -122,7 +122,7 @@ These surprise people, so they are explained here:
   `scripts/check-hooks.sh` refuses a push from a clone whose hooks do nothing.
 - **`make test-race`**, not `go test -race`. The race detector needs cgo, which
   needs a C compiler. On a machine with none, the target runs the tests in a
-  `golang:1.26` container and says which way it took.
+  container built from `docker/race/Dockerfile` and says which way it took.
 
 ## The server that came before
 

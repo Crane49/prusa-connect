@@ -78,7 +78,9 @@ func isBusyLine(line string) bool {
 // a timer. A test inside a synctest bubble sees the move end on the first
 // telemetry frame past the deadline and never on a goroutine it did not start.
 func (p *Printer) endBusyLocked() {
-	if p.state != stateBusy || time.Now().Before(p.busyUntil) {
+	p.finishFilamentLocked()
+
+	if (p.state != stateBusy && p.busyResume != statePaused) || time.Now().Before(p.busyUntil) {
 		return
 	}
 
@@ -144,6 +146,10 @@ func (p *Printer) telemetryLoop(ctx context.Context) error {
 
 		finished := p.advance()
 
+		if err := p.finishFilament(conn); err != nil {
+			return err
+		}
+
 		if err := p.announceState(conn); err != nil {
 			return err
 		}
@@ -171,8 +177,10 @@ func (p *Printer) advance() (finished bool) {
 
 	p.endBusyLocked()
 
-	if p.state == statePrinting {
+	if p.state == statePrinting && p.filamentOp == nil {
+		before := p.progress()
 		p.job.printed++
+		p.feed(before, p.progress())
 
 		if p.job.frames > 0 && p.job.printed >= p.job.frames {
 			p.state = stateFinished
@@ -242,6 +250,19 @@ func (p *Printer) telemetryFields() map[string]any {
 		fields["target_bed"] = 0.0
 		fields["axis_x"] = 0.0
 		fields["axis_y"] = 0.0
+	}
+
+	// A load or unload heats the nozzle, and the firmware names the G frame
+	// running it in every frame until it ends.
+	if target, heating, ok := p.filamentHeat(0); ok {
+		fields["target_nozzle"] = target
+		if !heating {
+			fields["temp_nozzle"] = target
+		}
+	}
+
+	if p.filamentOp != nil {
+		fields["command_id"] = p.filamentOp.id
 	}
 
 	if p.hasChamber() {
@@ -522,6 +543,13 @@ func (p *Printer) SetJobID(id uint32) {
 	p.nextJobID = id
 }
 
+// loadsOverAPrint reports whether a load or unload runs on a paused print,
+// which a printer without an MMU reports as ATTENTION. The caller holds the
+// lock.
+func (p *Printer) loadsOverAPrint() bool {
+	return p.filamentOp != nil && p.busyResume == statePaused
+}
+
 // startJob begins a print and reports whether the printer was free to take one.
 // A machine already printing has one job, so a second START_PRINT is refused
 // and does not replace what is on the bed.
@@ -529,7 +557,7 @@ func (p *Printer) startJob(id uint32, path string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if p.state == statePrinting || p.state == statePaused {
+	if p.state == statePrinting || p.state == statePaused || p.loadsOverAPrint() {
 		return false
 	}
 
@@ -579,7 +607,7 @@ func (p *Printer) setIdleState(state string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if p.state == statePrinting || p.state == statePaused {
+	if p.state == statePrinting || p.state == statePaused || p.loadsOverAPrint() {
 		return false
 	}
 
@@ -607,7 +635,7 @@ func (p *Printer) infoData() map[string]any {
 
 	info := map[string]any{
 		"firmware":     p.cfg.Firmware,
-		"printer_type": p.model.DeviceTypeID,
+		"printer_type": p.printerType(),
 		"sn":           p.cfg.Serial,
 		"fingerprint":  p.cfg.Fingerprint,
 		"appendix":     false,
@@ -619,6 +647,10 @@ func (p *Printer) infoData() map[string]any {
 			"lan_ipv4": "127.0.0.1",
 			"hostname": "prusa-" + strings.ToLower(p.model.Name),
 		},
+	}
+
+	if p.cfg.UnlistedStorages {
+		delete(info, "storages")
 	}
 
 	if p.cfg.ToolTree {
@@ -683,4 +715,27 @@ func (p *Printer) jobDataLocked() map[string]any {
 		"state": state,
 		"path":  reported.path,
 	}
+}
+
+// finishFilament answers each G frame whose load or unload ended with
+// FINISHED, and then volunteers an INFO, because the material changed. The
+// firmware sends INFO whenever the material of a tool changes, so a change
+// that emptied its head volunteers one too.
+func (p *Printer) finishFilament(conn *websocket.Conn) error {
+	emptied := p.takeFilamentEmptied()
+	done := p.takeFilamentDone()
+
+	for _, id := range done {
+		if err := p.send(conn, event{
+			Event: eventFinished, CommandID: &id, State: p.State(), Data: map[string]any{AnswerKey: gcodeOK},
+		}); err != nil {
+			return err
+		}
+	}
+
+	if len(done) > 0 || emptied {
+		p.volunteerInfo()
+	}
+
+	return nil
 }

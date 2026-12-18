@@ -15,6 +15,8 @@ It is set up for each printer, not for the server. Each printer has its own addr
 
 A person opens the printer's page in the web app. On its Printer tab, under the Connection card, the PrusaSlicer 2 Connector card shows the printer's address and makes an API key. It also says when PrusaSlicer last reached the printer. In PrusaSlicer the person adds a physical printer, sets the host type to PrusaLink, and pastes the address and the key. The key is an [API credential](../../scoped-credentials-and-app-pairing.md) of this server with the operate scope, and PrusaSlicer sends it in the `X-Api-Key` header.
 
+When the setup wizard made the server's HTTPS certificate, PrusaSlicer must trust its root certificate. On Linux, its HTTPS CA file is `prusa-connect-ca.crt`, the PEM file the wizard offers. On Windows and macOS, the file goes into the system's certificates. [Encryption](../../config/encryption.md#trust-the-root-certificate-in-prusaslicer) has the steps.
+
 Upload and Print sends the file to the printer and starts it. Upload puts the file on the printer's USB drive and starts nothing, as PrusaLink does. Save to storage is one setting for the printer on the same card. With it on, each upload is also saved in a storage and folder of this server, as the person whose key sent it.
 
 At install, an administrator approves the two upload routes with their largest file of 1024 MiB, and the `Print-After-Upload` header. Without the routes, a file larger than 1 MiB is refused. The extension requires the header and does not start without it.
@@ -31,7 +33,7 @@ Lets PrusaSlicer 2.4 and later send a print to each printer of this server as it
 
 | | |
 |---|---|
-| version | 0.1.2 |
+| version | 0.1.8 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/prusaslicer2-connector` |
 | namespace | `com.github.aux.prusa3d.prusaslicer2-connector` |
@@ -48,7 +50,7 @@ Lets PrusaSlicer 2.4 and later send a print to each printer of this server as it
 ## What it needs {#what-it-needs}
 
 - a server release `>=0.1.0-beta.2`
-- the server methods `access.check`, `device.get`, `device.print`, `device.send`, `storage.stat`, `storage.write`
+- the server methods `access.check`, `device.files`, `device.get`, `device.print`, `device.send`, `storage.stat`, `storage.write`
 - to ask whether a person may `operate`, approved at install
 - a data directory of its own, which an update and a removal keep
 - routes whose request body the server writes into its data directory, with the largest body each asks for: `PUT /printers/{printer}/api/v1/files/{storage}/{name} up to 1024 MiB`, `POST /printers/{printer}/api/files/{storage} up to 1024 MiB`

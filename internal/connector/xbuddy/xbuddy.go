@@ -205,6 +205,7 @@ type Driver struct {
 	grace           time.Duration
 	storage         string
 	chunkCeiling    int
+	downloadIdle    time.Duration
 	live            Liveness
 	commandDeadline time.Duration
 	startDeadline   time.Duration
@@ -378,6 +379,12 @@ func WithStartPrintDeadline(deadline time.Duration) Option {
 	return func(d *Driver) { d.startDeadline = deadline }
 }
 
+// WithDownloadIdleWindow bounds how long one write of a file an SDK printer
+// fetches may take. Zero takes downloadIdleWindow.
+func WithDownloadIdleWindow(window time.Duration) Option {
+	return func(d *Driver) { d.downloadIdle = window }
+}
+
 // WithMaxRegistrations bounds the registration table. Zero takes
 // defaultMaxRegistrations.
 func WithMaxRegistrations(limit int) Option {
@@ -453,7 +460,7 @@ func (d *Driver) sendable(identity connectorapi.Identity) connectorapi.Set {
 //
 //nolint:gochecknoglobals // one immutable value, built once.
 var transferProfiles = sync.OnceValue(func() profile.Registry {
-	built, err := profile.Builtin()
+	built, err := driverProfiles()
 	if err != nil {
 		// A build whose own profile file will not parse has a bigger problem
 		// than this, and it is reported where the file is loaded for the
@@ -518,7 +525,10 @@ func (d *Driver) Handler(arrivals connectorapi.Arrivals) (http.Handler, error) {
 			d.handleAuth(w, r, arrivals)
 		case r.URL.Path == websocketPath && r.Method == http.MethodGet:
 			d.handleWebsocket(w, r, arrivals)
-		case r.URL.Path == registerPath || r.URL.Path == authPath || r.URL.Path == websocketPath:
+		case isDownload(r.URL.Path) && r.Method == http.MethodGet:
+			d.handleDownload(w, r)
+		case r.URL.Path == registerPath || r.URL.Path == authPath || r.URL.Path == websocketPath ||
+			isDownload(r.URL.Path):
 			w.Header().Set("Allow", allowedMethods(r.URL.Path))
 			http.Error(w, "that method is not one this route answers", http.StatusMethodNotAllowed)
 		default:
@@ -536,7 +546,12 @@ func (d *Driver) Handler(arrivals connectorapi.Arrivals) (http.Handler, error) {
 // so a host serving those printers has to put the
 // handler exactly here. A host that only serves printers it can configure is
 // free to ignore this and mount the handler wherever it likes.
-func (d *Driver) Routes() []string { return []string{registerPath, authPath, websocketPath} }
+//
+// The download route is the SDK printers' (Prusa-Connect-SDK-Printer), and the
+// pattern is the host router's syntax.
+func (d *Driver) Routes() []string {
+	return []string{registerPath, authPath, websocketPath, downloadPattern}
+}
 
 // Profiles are the capability profiles this dialect ships.
 //
@@ -547,7 +562,10 @@ func (d *Driver) Routes() []string { return []string{registerPath, authPath, web
 // registry is what bounds a device none of its profiles cover, and holding one
 // dialect's unknown devices to another's data subtracts capabilities the device
 // really has.
-func (d *Driver) Profiles() (profile.Registry, error) { return profile.Builtin() }
+//
+// The machines the matrix does not carry and this driver still talks to are
+// added to it here, from models.go.
+func (d *Driver) Profiles() (profile.Registry, error) { return driverProfiles() }
 
 // Approve lets one registration through. It is the operator's half of the
 // handshake, and it is on the driver because the driver is what holds the code
@@ -782,9 +800,13 @@ func (d *Driver) join(
 	resolved := baseline().Intersect(profile)
 
 	session := newSession(settings{
-		identity:        identity,
-		caps:            resolved,
-		sends:           d.sendable(identity),
+		identity: identity,
+		caps:     resolved,
+		sends:    d.sendable(identity),
+		sdk: sdkFetch{
+			on:   strings.HasPrefix(r.Header.Get("User-Agent"), sdkUserAgent),
+			idle: d.downloadIdle,
+		},
 		storage:         d.storage,
 		chunkCeiling:    d.chunkCeiling,
 		queueDepth:      d.queueDepth,
@@ -861,7 +883,7 @@ func (d *Driver) identityOf(fingerprint string, r *http.Request) connectorapi.Id
 		identity.Serial = entry.Serial
 
 		if identity.Model == "" {
-			identity.Model = entry.PrinterType
+			identity.Model = modelOf(entry.PrinterType)
 		}
 
 		if identity.Firmware.IsZero() {

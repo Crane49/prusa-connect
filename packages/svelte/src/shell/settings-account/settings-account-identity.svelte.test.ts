@@ -38,7 +38,7 @@ it.each([false, true])(
       expect(style(label).fontWeight).toBe('400');
       expect(style(label).color).not.toBe(style('Administrator').color);
     }
-    for (const metadata of ['Added', 'Signed in as', 'user:alice']) {
+    for (const metadata of ['Added']) {
       expect(parseFloat(style(metadata).fontSize)).toBeCloseTo(12, 2);
       expect(style(metadata).fontWeight).toBe('400');
       expect(style(metadata).color).toBe(style('Username').color);
@@ -70,16 +70,14 @@ it.each([true, false])(
     expect(labelBox.width).toBe(110);
     expect(valueBox.left - labelBox.right).toBe(12);
     const roleBox = row('Role').getBoundingClientRect();
-    const subjectBox = row('Signed in as').getBoundingClientRect();
-    const metadataBox = withDate
-      ? row('Added').getBoundingClientRect()
-      : subjectBox;
-    expect(metadataBox.top - roleBox.bottom).toBeGreaterThanOrEqual(20);
     if (withDate) {
-      expect(subjectBox.top - metadataBox.bottom).toBe(10);
+      const metadataBox = row('Added').getBoundingClientRect();
+      expect(metadataBox.top - roleBox.bottom).toBeGreaterThanOrEqual(20);
       const date = row('Added').lastElementChild!.firstElementChild!;
       expect(parseFloat(getComputedStyle(date).fontSize)).toBeCloseTo(12, 2);
       expect(getComputedStyle(date).fontWeight).toBe('400');
+    } else {
+      expect(container.textContent).not.toContain('Added');
     }
   },
 );

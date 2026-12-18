@@ -87,6 +87,57 @@ type link struct {
 	// not read. It is per connection rather than per session because it is what
 	// bounds the log: see Session.refuse.
 	refused atomic.Uint64
+	// rebuilt is how many FILE_INFO frames this connection sent that were
+	// listed without their metadata. Only the first is logged at warn.
+	rebuilt atomic.Uint64
+	// openMu guards open and openEnded: the reader sets and clears them for every
+	// message, and the pump asks at a command's deadline.
+	openMu sync.Mutex
+	// open is true from the moment the reader has the first bytes of a message
+	// until it has dispatched that message. See openMessage.
+	open bool
+	// openEnded is closed when the open message ends. It is made only when a
+	// command asks, so the reader allocates nothing per message.
+	openEnded chan struct{}
+}
+
+// markOpen records that a message from the printer has started to arrive.
+func (l *link) markOpen() {
+	l.openMu.Lock()
+	l.open = true
+	l.openMu.Unlock()
+}
+
+// clearOpen records that the reader is between messages, and wakes whoever
+// asked to be told when the open message ended.
+func (l *link) clearOpen() {
+	l.openMu.Lock()
+	defer l.openMu.Unlock()
+
+	l.open = false
+
+	if l.openEnded != nil {
+		close(l.openEnded)
+		l.openEnded = nil
+	}
+}
+
+// openMessage reports whether a message from the printer is being read. When it
+// is, ended is closed once the reader has dispatched it, so a command that
+// waits on it hears the answer settle before it hears the message end.
+func (l *link) openMessage() (open bool, ended <-chan struct{}) {
+	l.openMu.Lock()
+	defer l.openMu.Unlock()
+
+	if !l.open {
+		return false, nil
+	}
+
+	if l.openEnded == nil {
+		l.openEnded = make(chan struct{})
+	}
+
+	return true, l.openEnded
 }
 
 // waitLink blocks until a connection is live. ok is false when the session
@@ -278,11 +329,20 @@ func (s *Session) askStorages(ctx context.Context, bound time.Duration) error {
 	}
 }
 
+// flyAsk sends the SEND_INFO and, once it is answered, the folder probes. A
+// refused SEND_INFO probes nothing, since a refusal says nothing about the
+// drive, and the last answer stands. While the printer runs a filament
+// command that refusal comes at once and holds no place in the queue.
 func (s *Session) flyAsk(ctx context.Context, ask *storagesAsk, bound time.Duration) {
 	asked, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 
-	_, ask.err = s.Do(asked, connectorapi.Command{Verb: connectorapi.VerbSendInfo})
+	var result connectorapi.Result
+
+	result, ask.err = s.Do(asked, connectorapi.Command{Verb: connectorapi.VerbSendInfo})
+	if ask.err == nil && result.OK {
+		s.probeFolderStorages(asked)
+	}
 
 	s.mu.Lock()
 	s.asking = nil
@@ -368,6 +428,10 @@ func (s *Session) readMessage(current *link) (int, []byte, error) {
 	if err != nil {
 		return kind, nil, fmt.Errorf("read the next message: %w", err)
 	}
+
+	// A message is open from its first bytes. The reader clears the mark after it
+	// has dispatched the message: see Session.read.
+	current.markOpen()
 
 	data, err := io.ReadAll(&rearmingReader{reader: reader, rearm: func() error { return s.rearm(current) }})
 	if err != nil {

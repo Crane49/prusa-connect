@@ -30,8 +30,8 @@ Prusa Connect is one server on your own network. Printers dial it, and
 you drive them over its API. This page starts the server with a fleet of
 simulated printers, reads one of them, and then connects a real one.
 
-You need Go 1.26 or Docker, and port `8080` has to be free. No configuration
-file and no certificate is needed.
+You need Docker, or Go 1.27.5 and pnpm. Port `8080`
+has to be free. No configuration file and no certificate is needed.
 
 | you want | run |
 |---|---|
@@ -44,14 +44,14 @@ set it up, and no printer until one dials in.
 
 ## Start the server with simulated printers
 
-`make demo` compiles one binary and runs it. That binary is the server and the
-simulated printers in one process. The server half needs Go and nothing else.
+`make demo` builds the web app, then compiles one binary and runs it. That
+binary is the server and the simulated printers in one process. Building the
+web app needs Go and pnpm.
 
 It also builds the example modules in `examples/` and the extensions in
 `extensions/`, and offers them on the extensions page, so you can install one
-without a network. That half needs pnpm. Without pnpm the demo prints one line,
-starts anyway, and offers nothing. An extension that does not build prints a
-warning and is not offered, and the demo starts anyway.
+without a network. An extension that does not build prints a warning and is not
+offered, and the demo starts anyway.
 
 ```bash
 make demo
@@ -222,7 +222,8 @@ Klipper one.
 ## Start the server alone
 
 `make run` compiles the Go binary and runs the server in the foreground.
-Ctrl+C stops it.
+Ctrl+C stops it. It does not build the web app, so run `make embed-app` or
+`make build` once first, or the server has no page to show.
 
 ```bash
 make run
@@ -319,8 +320,8 @@ sentence each.
 
 `mode` says whether a caller has to present a credential. `required` asks for
 one, and the same call creates the first administrator from the `account`
-field. `open` serves every request as `core.principal`, which is `operator` in
-the shipped file. With `open`, the server answers only a request sent to its
+field. `open` serves every request as `core.principal`, which is `operator`
+unless a configuration file sets it. With `open`, the server answers only a request sent to its
 address, to a name of one label, or to a local-network name such as
 `printers.local` or `farm.lan`. Any other name is refused with `HOST_REFUSED`
 until an allowed origin names it. A web page then cannot point a name it owns at

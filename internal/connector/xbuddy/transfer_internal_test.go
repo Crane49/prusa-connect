@@ -1,9 +1,13 @@
 package xbuddy
 
 import (
+	"context"
 	"errors"
+	"io"
+	"strings"
 	"testing"
 
+	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
 )
 
@@ -212,4 +216,47 @@ func TestATerminalEventOnlyEndsTheTransferItNames(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An SDK printer puts the transfer's hash into a URL path unescaped, so its
+// session names a transfer only in the URL-safe alphabet. A Buddy session keeps
+// the standard one, which a sixteen-byte hash always shows by its padding.
+func TestAnSDKSessionNamesATransferInTheURLSafeAlphabet(t *testing.T) {
+	t.Parallel()
+
+	for _, sdk := range []bool{true, false} {
+		session := newSession(settings{
+			identity: connectorapi.Identity{
+				Vendor: Vendor,
+				Model:  "6.1.0",
+			},
+			sdk:     sdkFetch{on: sdk},
+			storage: defaultStorage,
+		})
+
+		for range 200 {
+			pending, err := session.beginTransfer(connectorapi.Upload{Path: "usb/a.gcode", Content: emptyContent{}})
+			if err != nil {
+				t.Fatalf("begin: %v", err)
+			}
+
+			session.endTransfer(pending)
+
+			urlSafe := len(pending.hash) == 22 &&
+				strings.Trim(pending.hash, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") == ""
+			if urlSafe != sdk {
+				t.Fatalf("sdk=%v session named a transfer %q", sdk, pending.hash)
+			}
+		}
+
+		_ = session.Close()
+	}
+}
+
+type emptyContent struct{}
+
+func (emptyContent) Size() int64 { return 0 }
+
+func (emptyContent) Open(context.Context, int64) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader("")), nil
 }

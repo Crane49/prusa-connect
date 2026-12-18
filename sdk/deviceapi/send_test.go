@@ -2,6 +2,7 @@ package deviceapi_test
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
@@ -16,7 +17,7 @@ func TestTheHostReadsASendAsItWasWritten(t *testing.T) {
 	params := deviceapi.SendParams{
 		Principal: "user:alpha", ID: "p1",
 		Storage: deviceapi.ModuleDataStorage, Source: "1-x/part.bgcode", Path: "usb/part.bgcode",
-		KeepBoth: true, DeleteSource: true,
+		KeepBoth: true, DeleteSource: true, AcceptWithinMS: 55000,
 	}
 
 	answered, err := call(t, deviceapi.Handlers(fleet), deviceapi.MethodSend, params)
@@ -24,7 +25,7 @@ func TestTheHostReadsASendAsItWasWritten(t *testing.T) {
 		t.Fatalf("send: %v", err)
 	}
 
-	if fleet.sawSend != params {
+	if !reflect.DeepEqual(fleet.sawSend, params) {
 		t.Fatalf("the host was asked for %+v, want %+v", fleet.sawSend, params)
 	}
 
@@ -44,6 +45,10 @@ func TestASendNamingNoStorageIsRefused(t *testing.T) {
 		"half a source":    {ID: "p1", Storage: "bench", Path: "usb/part.bgcode"},
 		"no path":          {ID: "p1", Storage: "bench", Source: "part.bgcode"},
 		"delete another's": {ID: "p1", Storage: "bench", Source: "part.bgcode", Path: "usb/part.bgcode", DeleteSource: true},
+		"start arguments": {
+			ID: "p1", Storage: "bench", Source: "part.bgcode", Path: "usb/part.bgcode",
+			StartArgs: map[string]string{"tool_mapping": `{"1":[2]}`},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -57,7 +62,7 @@ func TestASendNamingNoStorageIsRefused(t *testing.T) {
 				t.Fatal("the host took a send the contract refuses")
 			}
 
-			if fleet.sawSend != (deviceapi.SendParams{}) {
+			if !reflect.DeepEqual(fleet.sawSend, deviceapi.SendParams{}) {
 				t.Fatalf("the refused send reached the host as %+v", fleet.sawSend)
 			}
 		})

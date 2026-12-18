@@ -788,6 +788,12 @@ var checkedConstraints = []struct {
 		Statement: `INSERT INTO dashboard_sequence (slot, next_id) VALUES (2, 1)`,
 	},
 	{
+		Table: "auth_login_mode",
+		// The server started last with one login, and a second row would be a
+		// second answer.
+		Statement: `INSERT INTO auth_login_mode (slot, mode) VALUES (2, 'local')`,
+	},
+	{
 		Table: "server_instance",
 		// The server answers to one id, and a second row would be a second one.
 		Statement: `INSERT INTO server_instance (slot, instance_id, created_at) VALUES (2, 'x', '2026-10-24 08:00:00')`,

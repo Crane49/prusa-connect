@@ -39,6 +39,10 @@ const (
 // token.
 var ErrNotRegistered = errors.New("the printer has no token, so it has not registered")
 
+// ErrTokenRefused is a websocket upgrade the server answered with 401: it does
+// not know the printer's token, so only a new registration gets it back in.
+var ErrTokenRefused = errors.New("the server refused the printer's token")
+
 // Storage is one storage device the printer reports in INFO and prints from.
 type Storage struct {
 	// Mountpoint is the firmware-side path, with its leading slash: /usb.
@@ -79,6 +83,16 @@ type Config struct {
 	// the whole session inside a testing/synctest bubble. Nil means a real TCP
 	// socket, which does not.
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
+	// PrinterType is the device type code the printer registers with and
+	// reports in INFO, in place of its model's own. A printer given one sends
+	// no User-Agent-Printer header, as a printer on the Prusa Connect SDK does,
+	// so the server knows its model only by the code. Empty means the model's
+	// own code and the header.
+	PrinterType string
+	// UnlistedStorages makes the printer leave its storage list out of INFO
+	// while it still holds and serves the storages, as a Prusa Pro HT90 has
+	// been seen to do after a reconnect.
+	UnlistedStorages bool
 	// Storages are the devices the printer reports. A nil value means one
 	// writable USB stick.
 	Storages []Storage
@@ -102,6 +116,10 @@ type Config struct {
 	// of a server that writes larger chunks. A smaller value is a board that
 	// hangs up on a frame the default would take.
 	MaxChunkBytes int
+	// FilamentDuration is how long a load or an unload holds the machine at
+	// BUSY, heating the nozzle for the first half. Zero means two seconds. A
+	// real one takes a minute or more. See filament.go.
+	FilamentDuration time.Duration
 	// BusyDuration is how long a long move holds the machine at BUSY: G28 and
 	// G29 in busyGCodes. Zero means defaultBusyDuration. A real MK4 takes 80
 	// to 100 seconds, which is too long for a test, so this is a setting.
@@ -172,6 +190,9 @@ type Printer struct {
 	offline bool
 	online  chan struct{}
 	delay   time.Duration
+	// filamentEndLost is whether a load or unload ends with no FINISHED. See
+	// LoseFilamentEnd.
+	filamentEndLost bool
 	// startStall is how long a valid START_PRINT holds the whole printer,
 	// stallFrame whether one telemetry frame leaves first, and stalled is true
 	// while it holds. See SetStartStall.
@@ -225,6 +246,20 @@ type Printer struct {
 	// blocksSession the connection they were sent on. See sendChanged.
 	blocksSent    map[string]string
 	blocksSession uint64
+	// filament is the filament of each tool that holds one, by tree id, and
+	// filamentOp the load or unload running now. filamentDone is the frames
+	// whose load or unload ended and that are still owed a FINISHED. See
+	// filament.go.
+	filament     map[string]*toolFilament
+	filamentOp   *filamentOp
+	filamentDone []uint32
+	// filamentEmptied is set when a change emptied its head, and the INFO
+	// that says so is still owed.
+	filamentEmptied bool
+	// loadedSlot is the MMU slot whose filament is in the nozzle: the slot
+	// the last load reached. An idle printer reports it active, and an
+	// unload with no T empties it.
+	loadedSlot int
 	// filamentToLoad is the name the last M701 carried, and filamentAsked is
 	// whether one arrived at all. See FilamentToLoad.
 	filamentToLoad string
@@ -332,6 +367,16 @@ func (p *Printer) Fingerprint() string { return p.cfg.Fingerprint }
 // Serial is the serial number registration carried.
 func (p *Printer) Serial() string { return p.cfg.Serial }
 
+// printerType is the device type code the printer reports: Config.PrinterType,
+// or its model's own.
+func (p *Printer) printerType() string {
+	if p.cfg.PrinterType != "" {
+		return p.cfg.PrinterType
+	}
+
+	return p.model.DeviceTypeID
+}
+
 // Model returns the wire vocabulary this printer answers with.
 func (p *Printer) Model() Model { return p.model }
 
@@ -427,14 +472,25 @@ func (p *Printer) Run(ctx context.Context) error {
 
 	go p.emit(ctx)
 
+	// Whether the last dial was refused, so a run of refusals is warned about
+	// once and not at every redial.
+	refused := false
+
 	for {
 		if !p.waitOnline(ctx) {
 			return nil
 		}
 
-		if err := p.session(ctx); err != nil && ctx.Err() == nil {
+		err := p.session(ctx)
+		if err != nil && ctx.Err() == nil {
+			if errors.Is(err, ErrTokenRefused) && !refused {
+				p.logTokenRefused(ctx)
+			}
+
 			p.logSessionEnd(ctx, err)
 		}
+
+		refused = errors.Is(err, ErrTokenRefused)
 
 		select {
 		case <-ctx.Done():
@@ -511,12 +567,18 @@ func (p *Printer) connect(ctx context.Context) (*websocket.Conn, error) {
 	header := http.Header{}
 	header.Set("Fingerprint", p.cfg.Fingerprint)
 	header.Set("Token", token)
-	header.Set("User-Agent-Printer", p.model.Name)
+	if p.cfg.PrinterType == "" {
+		header.Set("User-Agent-Printer", p.model.Name)
+	}
 	header.Set("User-Agent-Version", p.cfg.Firmware)
 
 	conn, resp, err := p.dialer.DialContext(ctx, endpoint, header)
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
+	}
+
+	if resp != nil && resp.StatusCode == http.StatusUnauthorized {
+		return nil, fmt.Errorf("connect %s: %w", endpoint, ErrTokenRefused)
 	}
 
 	if err != nil {
@@ -586,7 +648,7 @@ func (p *Printer) sendJSON(conn *websocket.Conn, body map[string]any) error {
 
 func (p *Printer) beginRegistration(ctx context.Context) (string, error) {
 	body := fmt.Sprintf(`{"sn":%q,"fingerprint":%q,"printer_type":%q,"firmware":%q}`,
-		p.cfg.Serial, p.cfg.Fingerprint, p.model.DeviceTypeID, p.cfg.Firmware)
+		p.cfg.Serial, p.cfg.Fingerprint, p.printerType(), p.cfg.Firmware)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		p.cfg.BaseURL+registerPath, strings.NewReader(body))
@@ -704,6 +766,19 @@ func (p *Printer) logSessionEnd(ctx context.Context, err error) {
 		slog.String("fingerprint", p.cfg.Fingerprint),
 		slog.String("model", p.model.Name),
 		slog.String("error", err.Error()))
+}
+
+// logTokenRefused warns that the printer keeps redialling with a token the
+// server does not know. Nothing else is shown at the default level, and the
+// printer goes on trying.
+func (p *Printer) logTokenRefused(ctx context.Context) {
+	if p.log == nil {
+		return
+	}
+
+	p.log.WarnContext(ctx, "the server refused the simulated printer's token; it keeps trying",
+		slog.String("serial", p.cfg.Serial),
+		slog.String("fingerprint", p.cfg.Fingerprint))
 }
 
 func (p *Printer) logBadFrame(ctx context.Context, err error) {

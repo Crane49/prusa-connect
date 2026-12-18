@@ -163,6 +163,39 @@ func TestACommandReachesThePrinterAndItsResultComesBack(t *testing.T) {
 			t.Errorf("the answer is not an INFO event: %s", result.Raw)
 		}
 
+		// LOAD_FILAMENT is M701 with the name in S"...", so the printer receives
+		// the filament the caller chose and the result reports nothing ignored.
+		loaded, err := session.Do(rig.ctx, connectorapi.Command{
+			Verb: xbuddy.VerbLoadFilament, Args: map[string]string{"filament": "PETG"},
+		})
+		if err != nil {
+			t.Fatalf("LOAD_FILAMENT: %v", err)
+		}
+
+		t.Logf("observed result for LOAD_FILAMENT: ok=%v ignored=%v", loaded.OK, loaded.Ignored)
+
+		if len(loaded.Ignored) != 0 {
+			t.Errorf("the printer receives the filament name and the result reports %v as ignored", loaded.Ignored)
+		}
+
+		if name, asked := rig.printer.FilamentToLoad(); !asked || name != "PETG" {
+			t.Errorf("the printer was asked to load %q (asked: %v), want PETG", name, asked)
+		}
+
+		// The firmware keeps seven bytes of a name. The host refuses an
+		// eight-byte name before the driver sees it, so the printer is never
+		// sent a name it would read as no name.
+		_, err = session.Do(rig.ctx, connectorapi.Command{
+			Verb: xbuddy.VerbLoadFilament, Args: map[string]string{"filament": "ABCDEFGH"},
+		})
+		if !fault.HasCode(err, connectorapi.ArgumentOutOfRange.Code()) {
+			t.Errorf("an eight-byte filament name reported %v, want %s", err, connectorapi.ArgumentOutOfRange.Code())
+		}
+
+		if name, _ := rig.printer.FilamentToLoad(); name != "PETG" {
+			t.Errorf("the refused name reached the printer, which was asked to load %q", name)
+		}
+
 		// A gcode verb: HOME never travels as JSON, so this is the half a
 		// driver generated from profiles.json alone would get wrong.
 		homed, err := session.Do(rig.ctx, connectorapi.Command{
@@ -198,37 +231,18 @@ func TestACommandReachesThePrinterAndItsResultComesBack(t *testing.T) {
 
 		t.Logf("observed: the simulated printer is %q", rig.printer.State())
 
-		// LOAD_FILAMENT is M701 with the name in S"...", so the printer receives
-		// the filament the caller chose and the result reports nothing ignored.
-		loaded, err := session.Do(rig.ctx, connectorapi.Command{
-			Verb: xbuddy.VerbLoadFilament, Args: map[string]string{"filament": "PETG"},
-		})
-		if err != nil {
-			t.Fatalf("LOAD_FILAMENT: %v", err)
-		}
-
-		t.Logf("observed result for LOAD_FILAMENT: ok=%v ignored=%v", loaded.OK, loaded.Ignored)
-
-		if len(loaded.Ignored) != 0 {
-			t.Errorf("the printer receives the filament name and the result reports %v as ignored", loaded.Ignored)
-		}
-
-		if name, asked := rig.printer.FilamentToLoad(); !asked || name != "PETG" {
-			t.Errorf("the printer was asked to load %q (asked: %v), want PETG", name, asked)
-		}
-
-		// The firmware keeps seven bytes of a name. The host refuses an
-		// eight-byte name before the driver sees it, so the printer is never
-		// sent a name it would read as no name.
+		// Prusa Connect sends a load only to a printer that is not busy, and the
+		// firmware would run one queued behind the print as soon as it ends.
 		_, err = session.Do(rig.ctx, connectorapi.Command{
-			Verb: xbuddy.VerbLoadFilament, Args: map[string]string{"filament": "ABCDEFGH"},
+			Verb: xbuddy.VerbLoadFilament, Args: map[string]string{"filament": "ASA"},
 		})
-		if !fault.HasCode(err, connectorapi.ArgumentOutOfRange.Code()) {
-			t.Errorf("an eight-byte filament name reported %v, want %s", err, connectorapi.ArgumentOutOfRange.Code())
+		if !fault.HasCode(err, fault.PrinterVerbNotAllowedInState.Code()) {
+			t.Errorf("LOAD_FILAMENT while PRINTING reported %v, want %s",
+				err, fault.PrinterVerbNotAllowedInState.Code())
 		}
 
 		if name, _ := rig.printer.FilamentToLoad(); name != "PETG" {
-			t.Errorf("the refused name reached the printer, which was asked to load %q", name)
+			t.Errorf("a load refused while printing reached the printer, which was asked to load %q", name)
 		}
 	})
 }
@@ -561,20 +575,7 @@ func start(t *testing.T, model string, mode admissionMode, opts ...rigOption) *r
 		apply(&options)
 	}
 
-	profiles, err := profile.Builtin()
-	if err != nil {
-		t.Fatalf("load the profiles: %v", err)
-	}
-
 	quiet := slog.New(slog.DiscardHandler)
-
-	host := &arrivals{
-		profiles: profiles,
-		resolver: capability.NewResolver(profiles, quiet),
-		refuse:   mode == withRefusal,
-		sessions: make(chan *capability.Session, 4),
-		spies:    make(chan *driverSpy, 4),
-	}
 
 	// ModeToken is the strictest mode a simulated printer can satisfy: it
 	// presents the token registration issued and nothing else. Every
@@ -601,7 +602,22 @@ func start(t *testing.T, model string, mode admissionMode, opts ...rigOption) *r
 	}
 
 	driver := xbuddy.NewDriver(xbuddy.ModeToken, 8, options.grace, "", driverLog, settings...)
-	host.baseline = driver.Baseline()
+
+	// The driver's own profiles, as the host resolves a printer of this
+	// dialect against them.
+	profiles, err := driver.Profiles()
+	if err != nil {
+		t.Fatalf("load the profiles: %v", err)
+	}
+
+	host := &arrivals{
+		profiles: profiles,
+		resolver: capability.NewResolver(profiles, quiet),
+		refuse:   mode == withRefusal,
+		sessions: make(chan *capability.Session, 4),
+		spies:    make(chan *driverSpy, 4),
+		baseline: driver.Baseline(),
+	}
 
 	handler, err := driver.Handler(host)
 	if err != nil {

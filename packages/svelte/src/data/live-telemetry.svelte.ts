@@ -53,10 +53,10 @@ const instantOf = (event: StreamEvent): number => {
  * A shared store, so a class (svelte-5.md). The client comes in through the
  * constructor, which lets a test pass a fake.
  *
- * One store per printer. The fleet store subscribes to six event types and
- * telemetry is not one of them: a fleet of four hundred printers reports
- * several times a second, and the fleet list draws none of it. This store
- * subscribes for one printer, so the cost is one subscription per open page.
+ * One store per printer. The fleet store keeps only the few readings a card
+ * draws, and writes its heaters once per stream window, because a fleet of four
+ * hundred printers reports several times a second. This store keeps every
+ * path of one printer, so the cost is one subscription per open page.
  *
  * The map and each history are `$state.raw` and are replaced whole, so a frame
  * is one recomputation for the readers of that map and not one per path
@@ -70,6 +70,7 @@ export class LiveTelemetry {
 
   #values = $state.raw<Readonly<Record<string, TelemetryReading>>>({});
   #series = $state.raw<Readonly<Record<string, readonly TelemetryPoint[]>>>({});
+  #removed = $state.raw<readonly string[]>([]);
   #jobObjects = $state.raw<readonly JobObject[] | null | undefined>(undefined);
   #error = $state<DataFault | undefined>(undefined);
   #frames = $state(0);
@@ -127,6 +128,11 @@ export class LiveTelemetry {
     return this.#values[path]?.value;
   }
 
+  /** Whether the core removed the reading at a path and sent none since. */
+  removed(path: string): boolean {
+    return this.#removed.includes(path);
+  }
+
   /**
    * The newest objects of the print the machine can cancel, null for a print
    * it has said nothing about, and undefined before the first frame. They are
@@ -178,6 +184,21 @@ export class LiveTelemetry {
     const sample = sampleOf(event);
     if (sample?.deviceId !== this.#deviceId) return;
 
+    // A null is the core removing the reading. The value goes, so nothing
+    // reads a figure the printer no longer reports; the chart keeps its points.
+    if (sample.value === null) {
+      if (!this.#removed.includes(sample.path))
+        this.#removed = [...this.#removed, sample.path];
+      this.#values = Object.fromEntries(
+        Object.entries(this.#values).filter(([held]) => held !== sample.path),
+      );
+      this.#frames += 1;
+      return;
+    }
+
+    if (this.#removed.includes(sample.path))
+      this.#removed = this.#removed.filter((held) => held !== sample.path);
+
     const at = instantOf(event);
     this.#values = {
       ...this.#values,
@@ -202,6 +223,7 @@ export class LiveTelemetry {
   clear(): void {
     this.#values = {};
     this.#series = {};
+    this.#removed = [];
     this.#jobObjects = undefined;
     this.#frames = 0;
   }

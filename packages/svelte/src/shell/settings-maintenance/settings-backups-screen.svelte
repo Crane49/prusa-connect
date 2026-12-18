@@ -7,6 +7,9 @@
     t,
   } from '../../i18n';
   import {
+    Alert,
+    AlertDescription,
+    AlertTitle,
     Button,
     Checkbox,
     ConfirmDialog,
@@ -25,6 +28,12 @@
   let deleting = $state<BackupManifest | undefined>(undefined);
 
   const working = $derived(source.busy !== undefined);
+  const creating = $derived(source.busy === 'backup');
+  const refusal = $derived(
+    source.backupRefusal === undefined
+      ? undefined
+      : describeFault(source.backupRefusal),
+  );
   const backupFault = $derived(
     source.backupError === undefined
       ? undefined
@@ -42,6 +51,7 @@
 {#snippet create()}
   <Button
     disabled={working}
+    pending={creating}
     onclick={() =>
       void source.createBackup(source.upgrade?.to_version, postgresAck)}
   >
@@ -67,6 +77,24 @@
         <span>{t('settingsMaintenance.apply.postgres')}</span>
       </Label>
     {/if}
+
+    <!-- A backup of a large print history takes minutes, and the server goes
+         on with it when this page closes. -->
+    {#if creating}
+      <Alert variant="info" role="status">
+        <AlertTitle>{t('settingsMaintenance.backups.creating')}</AlertTitle>
+        <AlertDescription>
+          {t('settingsMaintenance.backups.creatingDescription')}
+        </AlertDescription>
+      </Alert>
+    {:else if source.madeBackup !== undefined}
+      <Alert variant="success" role="status">
+        <AlertDescription>
+          {t('settingsMaintenance.backups.created', { id: source.madeBackup })}
+        </AlertDescription>
+      </Alert>
+    {/if}
+    <FaultAlert fault={refusal} />
 
     {#if source.backupLoading}
       <div class="flex flex-col gap-2" aria-busy="true">

@@ -50,7 +50,7 @@ Every command below was run in the order it appears, and the output is what it p
 
 | requirement | why |
 | --- | --- |
-| Go 1.26.11, the version `sdk/go.mod` declares | the scaffold copies it into the driver's `go.mod` |
+| Go 1.27.5, the version `sdk/go.mod` declares | the scaffold copies it into the driver's `go.mod` |
 | a checkout of `prusa-connect` | the sdk module carries no published version. `go get github.com/prusa3d/prusa-connect/sdk` resolves nothing, so the scaffold writes a `replace` pointing at the `sdk` directory of a checkout |
 
 The version above is checked, not remembered. `scripts/check-go-version.sh` compares this page, `go.mod` and `sdk/go.mod`, and fails when one of the three says something different.
@@ -198,6 +198,8 @@ The skeleton speaks JSON over HTTP. Three functions carry that and nothing else 
 Everything else in the file is the contract and stays as it is. Change the fake device in `acme_test.go` at the same time, and the suite keeps holding the driver to the same rules.
 
 `Result.Ignored` and `Result.Substituted` are worth filling in rather than leaving empty. They are how a printer says it carried out a command differently instead of silently disagreeing with its caller, and the suite refuses a name in either that was not sent.
+
+A device may take a command at once and report its end later, as a Buddy printer does with G-code. `Do` answers when the device takes it. A caller may ask to be answered at the end instead. Implement `connectorapi.AwaitsCommandEnd` on the session for that: `DoUntilEnd` waits for the end for at most the wait it is given. It answers a success as `OK`, a failure as the error `Do` gives for one, and a wait that runs out as `OK` with `Running` set. A session without it is refused with `core.printer/COMMAND_END_NOT_REPORTED` before anything is sent, so a driver whose device never says more than that it took a command leaves it out. See [ADR-20261123-t4r](../../../decisions/20261123-t4r-a-caller-may-wait-for-a-command-to-end.md).
 
 ## Declare what the printer can do
 

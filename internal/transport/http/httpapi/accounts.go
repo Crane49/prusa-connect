@@ -5,6 +5,8 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -391,6 +393,7 @@ func registerPasswordLogin(api huma.API, cfg Config) {
 		}
 
 		cfg.Logins.Passed(address, in.Body.Username)
+		warnIfTheCookieWillNotStick(ctx, cfg)
 
 		out := &loginOutput{SetCookie: sessionCookie(cfg, session)}
 		out.Body.ExpiresAt = session.ExpiresAt
@@ -399,13 +402,51 @@ func registerPasswordLogin(api huma.API, cfg Config) {
 	})
 }
 
+// warnIfTheCookieWillNotStick logs a login the browser undoes: the cookie is
+// Secure and the page it came from was opened over plain http, as through a
+// proxy that ends https for this server and is itself reached over http.
+// Loopback is left out, because browsers keep a Secure cookie there.
+func warnIfTheCookieWillNotStick(ctx context.Context, cfg Config) {
+	if cfg.InsecureCookies {
+		return
+	}
+
+	request := requestFrom(ctx)
+	if request == nil {
+		return
+	}
+
+	origin, err := url.Parse(request.Header.Get("Origin"))
+	if err != nil || origin.Scheme != "http" || isLoopbackHost(origin.Hostname()) {
+		return
+	}
+
+	cfg.Logger.WarnContext(ctx, "the session cookie is Secure and this sign-in came from a page opened "+
+		"over plain http, so the browser drops it and sends the person back to the sign-in form; "+
+		"open the app over https, or serve the proxy in front of this server over https",
+		"origin", origin.Scheme+"://"+origin.Host)
+}
+
+// isLoopbackHost says whether a host name is this machine, which a browser
+// treats as a secure context even over http.
+func isLoopbackHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+
+	address, err := netip.ParseAddr(host)
+
+	return err == nil && address.IsLoopback()
+}
+
 func registerListAccounts(api huma.API, cfg Config) {
 	register(api, huma.Operation{
 		OperationID: "list-accounts",
 		Method:      http.MethodGet,
 		Path:        accountsPath,
-		Summary:     "List the local accounts",
-		Description: "Returns every account this server holds a password for, without the hashes. Each row " +
+		Summary:     "List the people on this server",
+		Description: "Returns every local account, without the password hashes. With an OpenID Connect issuer " +
+			"it returns everyone who has signed in there, named by what the issuer last sent. Each row " +
 			"carries the org role that account holds and every org relation behind it, so a user " +
 			"management page says what each person may do without a request per person. An account with " +
 			"no role can log in and do nothing. Change a role with set-account-role. It takes " +

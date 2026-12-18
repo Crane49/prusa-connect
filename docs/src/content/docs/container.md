@@ -79,6 +79,8 @@ services:
     ports:
       # The browser, the API and the printers.
       - "8080:8080"
+      # Only to use the Buddy3D camera extension, which a camera dials here.
+      # - "9443:9443"
     volumes:
       - ./config.yaml:/config/config.yaml:ro
       # The database and the settings the server writes.
@@ -168,13 +170,26 @@ there, and keep other accounts out of the folder with `chmod 700` on it.
 Every image is signed with [cosign](https://docs.sigstore.dev/), with no key of its own. The
 signature names the workflow file that built the image and the tag or branch it ran from. A release
 is published from its tag. A release that was out before images were published, such as
-`0.1.0-beta.1`, was published later from `main`. With cosign installed:
+`0.1.0-beta.1`, was published later from `main`. Check an image with cosign 3.1.6 or later. cosign
+2.6.2 and older, such as 2.5, does not find the signature and answers `no signatures found`, though
+the image is signed. With cosign installed:
 
 ```bash
 cosign verify ghcr.io/prusa3d/prusa-connect:<version> \
   --certificate-identity-regexp '^https://github\.com/prusa3d/prusa-connect/\.github/workflows/container-image\.yml@refs/(tags/v.+|heads/main)$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+Without installing cosign, run it from its own image, which is cosign 3:
+
+```bash
+docker run --rm ghcr.io/sigstore/cosign/cosign:v3.1.6 verify ghcr.io/prusa3d/prusa-connect:<version> \
+  --certificate-identity-regexp '^https://github\.com/prusa3d/prusa-connect/\.github/workflows/container-image\.yml@refs/(tags/v.+|heads/main)$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The binary inside the image is built again, so it is not the same file as the release's binary and
+`SHA256SUMS` does not match it. Check the image with cosign, not with `SHA256SUMS`.
 
 The image also carries its build provenance and an SBOM, a software bill of materials: the list of
 the packages inside the image. `docker buildx imagetools inspect` reads both.
@@ -688,8 +703,16 @@ make docker-check
 It builds the image and asserts it does not run as uid 0. It asserts the runtime user can write
 every path in [Volumes and ownership](#volumes-and-ownership). It runs the image with no
 configuration file and proves `/api/v1/health`, `/api/v1/readiness`, `/openapi.json` and `/docs`
-all answer 200, and that `SIGTERM` stops it cleanly. Then it brings the compose stack up until the
+all answer 200, and that `SIGTERM` stops it cleanly. Then it brings the server up from compose until the
 health check passes. The same checks run in CI as the **Docker / Hardened image** job.
+
+The check touches nothing of your own stack. It builds the image as `prusa-connect:check`, so
+`prusa-connect:local` is not overwritten, and it starts the server alone from
+`docker-compose.check.yml`, a project named `prusa-connect-check`. That project has its own
+container, its own five data volumes and its own network, and it publishes no host port. A server
+you have running, its data and its fixtures keep running and keep their data. At the end it
+removes the project with its volumes. CI runs the same checks against `docker-compose.local.yml` on
+a runner with nothing else on it.
 
 A second, cheaper gate runs under `go test` and builds nothing. It reads the Dockerfile, the compose
 service and the command's source, and refuses four things:

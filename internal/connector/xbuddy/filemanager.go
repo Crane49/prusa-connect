@@ -57,7 +57,7 @@ func (s *Session) manage(ctx context.Context, verb connectorapi.Capability, path
 			With(
 				fault.StringParam("path", path),
 				fault.StringParam("machine_reason", result.MachineReason),
-				fault.StringParam("reason", explained(humanReason(result.Raw))),
+				fault.StringParam("reason", explained(whyRefused(result))),
 			).
 			Wrap(connectorapi.ErrFileChangeRefused)
 	}
@@ -89,6 +89,33 @@ func explained(reason string) string {
 	return "The printer kept its file at this path because it still has it open, " +
 		"in a transfer, the print preview, a print or the end-of-print screen. " +
 		"Close it or let it end on the printer, then try again"
+}
+
+// driveWriteReasons are the firmware's sentences for a transfer it refused to
+// start after it had created the transfer's folder, so the write that failed
+// was a write to the drive: Transfer::begin (transfer.cpp),
+// PartialFile::create (partial_file.cpp) and UsbPartialFile::create
+// (partial_file_usb.cpp). "Failed to create directory" is left out because a
+// missing parent folder or a name the file system refuses fails it too.
+var driveWriteReasons = map[string]struct{}{
+	"Failed to store path to index":      {},
+	"Failed to create backup file":       {},
+	"Failed to fill the backup file":     {},
+	"Failed to create file":              {},
+	"Failed to prepare file for writing": {},
+}
+
+// explainedStart is the shown reason of a refused start, with what a person
+// does about a drive that would not take a write. The firmware's sentence stays
+// in brackets so the screen and the log can be searched for it. Any other
+// sentence comes back as it was, and the machine reason is never changed.
+func explainedStart(reason string) string {
+	if _, ok := driveWriteReasons[reason]; !ok {
+		return reason
+	}
+
+	return "Writing to the printer's USB drive failed (" + reason + "). " +
+		"Check the drive for errors on a computer, or use another drive"
 }
 
 // humanReason is the sentence the firmware wrote for a person, empty when it

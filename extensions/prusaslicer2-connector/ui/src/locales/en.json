@@ -9,6 +9,7 @@
   "prusalink.steps.title": "How to set up PrusaSlicer",
   "prusalink.steps.add": "Use PrusaSlicer 2.4 or later. Next to the printer profile, click Add physical printer.",
   "prusalink.steps.host": "Set Host Type to PrusaLink and paste the address into Hostname, IP or URL.",
+  "prusalink.steps.https": "If the setup wizard made the server's certificate, PrusaSlicer must trust its root certificate. On Linux, set HTTPS CA file to prusa-connect-ca.crt from the wizard, or to ca.crt from config.d/certs on the server. On Windows and macOS, add that file to the system's certificates.",
   "prusalink.steps.key": "Set Authorization Type to API key and paste the API key.",
   "prusalink.steps.test": "Click Test.",
   "prusalink.keep.title": "Uploads from PrusaSlicer",
@@ -26,6 +27,7 @@
   "howTo.steps.open": "Open a printer's page and its Printer tab. The PrusaSlicer 2 Connector card is under the Connection card.",
   "howTo.steps.copy": "Copy the address and create an API key on that card.",
   "howTo.steps.slicer": "In PrusaSlicer 2.4 or later, click Add physical printer. Set Host Type to PrusaLink and paste the address, set Authorization Type to API key and paste the key, then click Test.",
+  "howTo.steps.https": "For an HTTPS address with a certificate the setup wizard made, PrusaSlicer must trust its root certificate. On Linux, set HTTPS CA file to prusa-connect-ca.crt from the wizard. On Windows and macOS, add that file to the system's certificates.",
   "howTo.steps.more": "Do the same for each printer. One key works for every printer you may operate.",
   "howTo.keep": "Save to storage is on the same card. It is one setting for that printer, and applies to every upload from PrusaSlicer to it, whoever sends it.",
   "howTo.limits": "The largest upload is set for the whole server, on the Uploads tab."

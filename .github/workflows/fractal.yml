@@ -1,0 +1,64 @@
+name: Fractal tree
+
+# Trees of Connect servers joined by Fractal, each server in a container with
+# simulated printers, driven in a real Chromium: `make fractal-check`, which
+# frontend/test/fractal is. The tree of each suite runs under the compose
+# project prusa-connect-fractal-<suite>.
+#
+# It runs only when somebody starts it: Actions, "Fractal tree", "Run
+# workflow". It builds the server image and starts five servers, which takes
+# minutes, so the owners of this repository decide when it runs beside the
+# ci.yml lanes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tree:
+    name: Fractal / Tree
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+        with:
+          package_json_file: packages/typescript/package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: 'pnpm'
+          cache-dependency-path: |
+            packages/typescript/pnpm-lock.yaml
+            packages/svelte/pnpm-lock.yaml
+            packages/fractal/client/pnpm-lock.yaml
+            frontend/pnpm-lock.yaml
+
+      # The trees stay up after the tests, so a failure can show what each
+      # server logged. The last step removes them whatever happened.
+      - name: Run the Fractal tree gates
+        env:
+          PCL_FRACTAL_KEEP: '1'
+        run: make fractal-check
+
+      - name: Show what the trees logged
+        if: failure()
+        run: |
+          for tree in $(docker compose ls --all --quiet --filter name=prusa-connect-fractal-); do
+            docker compose -p "$tree" logs --no-color
+          done
+
+      - name: Remove the trees
+        if: always()
+        run: |
+          for tree in $(docker compose ls --all --quiet --filter name=prusa-connect-fractal-); do
+            docker compose -p "$tree" down --volumes --remove-orphans
+          done

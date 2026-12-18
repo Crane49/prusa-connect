@@ -42,3 +42,37 @@
   outline: 2px solid var(--sl-color-text-accent);
   outline-offset: 2px;
 }
+
+/*
+ * A key table: the first column names a key, the last says what it does.
+ * `rehypeKeyTables` in docs/astro.config.mjs marks it and lets a long name wrap
+ * after a dot, a slash or an underscore.
+ *
+ * A browser shrinks a column towards its longest word when a table is too wide
+ * for its box. The sentence column has the shortest words, so it shrank first:
+ * on /docs/config/extensions/ at 1440 px it was 105 of 720 px wide. Its minimum
+ * of 12rem keeps about 25 characters on a line. On a phone the table still
+ * scrolls in its region, and the sentence keeps that width there.
+ *
+ * The key column asks for 30% of the table. The browser gives the spare width
+ * of a table to the columns with the longest text. Without this the sentence
+ * takes almost all of it, and most keys wrap at an underscore. With it,
+ * a key of up to 24 characters stays on one line at 1440 px. When the page is
+ * narrower, the key column gives width back down to its longest part.
+ *
+ * Each cell has 0.75rem of space at its sides, where Starlight gives 1rem. That
+ * leaves the sentence about 1rem more at 1440 px.
+ */
+.sl-markdown-content table.key-table:not(:where(.not-content *)) :is(th, td) {
+  padding-inline: 0.75rem;
+}
+
+.sl-markdown-content table.key-table:not(:where(.not-content *)) :is(th, td):first-child {
+  padding-inline-start: 0;
+  width: 30%;
+}
+
+.sl-markdown-content table.key-table:not(:where(.not-content *)) :is(th, td):last-child {
+  padding-inline-end: 0;
+  min-width: 12rem;
+}

@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -214,8 +215,8 @@ func (g *gate) link(ctx context.Context) error {
 		return fmt.Errorf("PrusaSlicer refuses this version: %s", got.body)
 	}
 
-	if capabilities, _ := version["capabilities"].(map[string]any); capabilities["upload-by-put"] != true {
-		return fmt.Errorf("the version does not offer PUT: %s", got.body)
+	if capabilities, _ := version["capabilities"].(map[string]any); capabilities["upload-by-put"] != false {
+		return fmt.Errorf("the version does not send PrusaSlicer to the form: %s", got.body)
 	}
 
 	got, err = slicer.send(ctx, http.MethodGet, address(mk4s)+"api/v1/storage", "", nil)
@@ -320,29 +321,35 @@ func (g *gate) keep(ctx context.Context) error {
 	return nil
 }
 
-// form sends the form PrusaSlicer 2.5 and older send, with print=true.
+// postForm sends the form PrusaSlicer sends when the version answer says it
+// may not use PUT: the folder in the field path, print and the file.
+func (g *gate) postForm(ctx context.Context, printer, folder, name string, startPrint bool) (reply, error) {
+	var body bytes.Buffer
+
+	writer := multipart.NewWriter(&body)
+	_ = writer.WriteField("print", strconv.FormatBool(startPrint))
+	_ = writer.WriteField("path", folder)
+
+	part, err := writer.CreateFormFile("file", name)
+	if err != nil {
+		return reply{}, fmt.Errorf("build the form: %w", err)
+	}
+
+	_, _ = part.Write(gcode())
+	_ = writer.Close()
+
+	return g.keyed(g.held.Operate).send(ctx, http.MethodPost,
+		address(printer)+"api/files/local", writer.FormDataContentType(), body.Bytes())
+}
+
+// form sends the form with print=true and no folder.
 func (g *gate) form(ctx context.Context) error {
 	coreOne, err := g.printer(modelCoreOne)
 	if err != nil {
 		return err
 	}
 
-	var body bytes.Buffer
-
-	writer := multipart.NewWriter(&body)
-	_ = writer.WriteField("print", "true")
-	_ = writer.WriteField("path", "")
-
-	part, err := writer.CreateFormFile("file", "gate form.gcode")
-	if err != nil {
-		return fmt.Errorf("build the form: %w", err)
-	}
-
-	_, _ = part.Write(gcode())
-	_ = writer.Close()
-
-	got, err := g.keyed(g.held.Operate).send(ctx, http.MethodPost,
-		address(coreOne)+"api/files/local", writer.FormDataContentType(), body.Bytes())
+	got, err := g.postForm(ctx, coreOne, "", "gate form.gcode", true)
 	if err != nil {
 		return err
 	}
@@ -353,6 +360,53 @@ func (g *gate) form(ctx context.Context) error {
 
 	return g.transferred(ctx, coreOne, "gate form.gcode")
 }
+
+// folder sends a form over 1 MiB into a folder the printer holds, which must
+// land in it, and into one it does not hold, which is refused.
+func (g *gate) folder(ctx context.Context) error {
+	xl, err := g.printer(modelXL)
+	if err != nil {
+		return err
+	}
+
+	admin, err := g.admin(ctx)
+	if err != nil {
+		return err
+	}
+
+	got, err := admin.post(ctx, "/api/v1/devices/"+xl+"/folders", map[string]any{"path": "usb/" + gateFolder})
+	if err != nil {
+		return err
+	}
+
+	if err = expect("making the folder on the printer", got, http.StatusOK); err != nil {
+		return err
+	}
+
+	got, err = g.postForm(ctx, xl, gateFolder, "gate folder.gcode", false)
+	if err != nil {
+		return err
+	}
+
+	if err = expect("the form upload into a folder", got, http.StatusCreated); err != nil {
+		return err
+	}
+
+	if err = g.transferred(ctx, xl, gateFolder+"/gate folder.gcode"); err != nil {
+		return err
+	}
+
+	got, err = g.postForm(ctx, xl, "gate missing", "gate lost.gcode", false)
+	if err != nil {
+		return err
+	}
+
+	return expect("the form upload into a folder the printer does not hold", got, http.StatusConflict)
+}
+
+// gateFolder is the folder the folder check makes on the printer. It holds a
+// space, which the slicer sends as typed.
+const gateFolder = "gate plast"
 
 // refused sends the uploads the module refuses.
 func (g *gate) refused(ctx context.Context) error {

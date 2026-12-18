@@ -186,4 +186,17 @@ describe('SignInScreen', () => {
       .element(page.getByText(/could not accept what the provider sent/))
       .toBeVisible();
   });
+
+  it('says the session was dropped when the browser kept no cookie', async () => {
+    await render(SignInScreen, {
+      props: { failure: 'cookie', onSignIn: () => undefined },
+    });
+
+    await expect
+      .element(page.getByText('The sign-in did not finish'))
+      .toBeVisible();
+    await expect
+      .element(page.getByText(/allow cookies for this site/))
+      .toBeVisible();
+  });
 });

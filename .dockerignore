@@ -9,6 +9,14 @@ docs/out
 docs/.astro
 bin/
 extensions/*/ui/dist
+# The packages' own builds and the i18n catalogues the component library writes
+# from its sources: every Dockerfile builds them again in its own stage, so a
+# host copy only changes the context and busts the layer of the COPY that
+# follows.
+packages/*/dist
+packages/fractal/client/dist
+packages/svelte/src/i18n/catalogues.ts
+packages/svelte/src/shell/setup-wizard/catalogues.ts
 # The Svelte app the core's binary embeds: the app-builder stage builds it and
 # a COPY --from puts it in place, so anything a host build left beside it is not
 # sent to the daemon.

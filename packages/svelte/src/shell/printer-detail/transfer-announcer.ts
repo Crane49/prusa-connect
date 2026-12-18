@@ -78,16 +78,22 @@ export class TransferAnnouncer {
   }
 
   /**
-   * Says a file was not sent, with the reason the fault reads as, for a
-   * send the server refused before any transfer began, such as a printer
-   * still fetching another file or a replace the printer refused to make
-   * room for. No row exists for such a send, so nothing else says it.
+   * Says a file was not sent, with the reason the fault gives, or its message when it gives none. A send the
+   * server refused before any transfer began, such as a printer still fetching
+   * another file or a replace the printer refused to make room for, has no row,
+   * so nothing else says it. A send whose row also failed is said once when the
+   * two come within five seconds of each other.
    */
   notSent(name: string, fault: DataFault): void {
     if (stoppedByPerson(fault)) return;
 
     const text = describeFault(fault);
-    const reason = [text.title, text.detail].filter(Boolean).join(': ');
+    // The driver's own sentence is what says what to do, where the fault's
+    // fixed message only repeats the title.
+    const given = fault.params.reason;
+    const detail =
+      typeof given === 'string' && given !== '' ? given : text.detail;
+    const reason = [text.title, detail].filter(Boolean).join(': ');
     this.#fail(
       name,
       t('printerDetailFiles.transfers.lostBecause', { name, reason }),
@@ -103,6 +109,14 @@ export class TransferAnnouncer {
     if (said !== undefined && now - said < SAID_ONCE_MS) return;
 
     toast.error(text);
+  }
+
+  /**
+   * Says a file to be kept was not sent, because a folder holds its name in
+   * the storage it was to be kept in.
+   */
+  folderTaken(name: string): void {
+    toast.error(t('printerDetailFiles.keep.folderTaken', { name }));
   }
 
   /**

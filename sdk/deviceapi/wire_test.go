@@ -189,6 +189,7 @@ func TestACodedRefusalReachesTheModuleAsItsSentinel(t *testing.T) {
 		{"name taken", deviceapi.CodeNameTaken, deviceapi.ErrNameTaken},
 		{"print refused", deviceapi.CodePrintRefused, deviceapi.ErrPrintRefused},
 		{"print failed", deviceapi.CodePrintFailed, deviceapi.ErrPrintFailed},
+		{"listing unfinished", deviceapi.CodeListingUnfinished, deviceapi.ErrListingUnfinished},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

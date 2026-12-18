@@ -73,7 +73,7 @@ On a server of your own, build the release and install it approved:
 
 ```bash
 cd extensions/easyprint/ui && pnpm install --frozen-lockfile && pnpm run build
-prusa-connect module add github.com/prusa3d/easyprint@0.1.0 -from extensions/easyprint/ui/dist -approve
+prusa-connect module add github.com/prusa3d/easyprint@0.1.1 -from extensions/easyprint/ui/dist -approve
 ```
 
 Without `-approve` the declaration is written switched off, and the command

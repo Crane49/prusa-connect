@@ -76,6 +76,26 @@ const ORG_LEVEL: Readonly<Record<OrgRole, number>> = {
 export const orgRoleOf = (role: string | undefined): OrgRole =>
   role === 'admin' || role === 'operator' || role === 'viewer' ? role : '';
 
+/** Whether any subject, a person or a group, holds `owner` on this printer. */
+export const hasOwner = (
+  grants: readonly { object: string; relation: string }[],
+  deviceId: string,
+): boolean =>
+  grants.some(
+    (grant) =>
+      grant.object === `device:${deviceId}` && grant.relation === 'owner',
+  );
+
+/**
+ * Whether the card offers to make the caller the owner. The server lets only
+ * an organization administrator write `owner`, and only a printer with no
+ * owner needs one.
+ */
+export const offersClaim = (
+  callerOrgRole: OrgRole,
+  ownerPresent: boolean,
+): boolean => callerOrgRole === 'admin' && !ownerPresent;
+
 /** Keeps the relations this module knows, from a grants listing. */
 export const directRelationOf = (
   relation: string,
@@ -141,9 +161,9 @@ export const accessStateOf = (
   isSelf: boolean,
   callerLevel: number,
 ): AccessState => {
+  if (direct.includes('owner')) return { kind: 'locked', lock: 'owner' };
   if (orgRole === 'admin') return { kind: 'locked', lock: 'orgAdmin' };
   if (isSelf) return { kind: 'locked', lock: 'self' };
-  if (direct.includes('owner')) return { kind: 'locked', lock: 'owner' };
 
   const orgLevel = ORG_LEVEL[orgRole];
   const role = directRole(direct);

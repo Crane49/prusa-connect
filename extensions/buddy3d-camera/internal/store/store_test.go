@@ -75,6 +75,72 @@ func TestAnUnusedTokenExpires(t *testing.T) {
 	}
 }
 
+// The listing says whether a token outlived its window, decided by the store's
+// own clock. A page that compared the stamp itself would disagree with
+// Authenticate whenever the browser's clock differs from this server's, and
+// would offer to pair again while the token is still good.
+func TestTheListingSaysWhenAPairingWindowHasClosed(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	cameras, err := store.Open(t.TempDir(), clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = cameras.Pair("bed-cam", "printer-1", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if listed := cameras.List(); len(listed) != 1 || listed[0].PairingClosed {
+		t.Fatalf("a token inside its window is not closed, got %+v", listed)
+	}
+
+	now = now.Add(store.PairingWindow + time.Second)
+
+	listed := cameras.List()
+	if len(listed) != 1 || !listed[0].PairingClosed {
+		t.Fatalf("a token past its window is closed, got %+v", listed)
+	}
+
+	// The same reading Authenticate gives, so the page and the door agree.
+	if _, err = cameras.Authenticate(listed[0].Token, fingerprint); !errors.Is(err, store.ErrWindowClosed) {
+		t.Fatalf("the listing says closed and the door says %v", err)
+	}
+}
+
+// A bound camera has no pairing window left to close, so the listing never
+// marks one.
+func TestABoundCameraIsNeverMarkedClosed(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	cameras, err := store.Open(t.TempDir(), clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	paired, err := cameras.Pair("bed-cam", "printer-1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = cameras.Authenticate(paired.Token, fingerprint); err != nil {
+		t.Fatal(err)
+	}
+
+	now = now.Add(store.PairingWindow + time.Hour)
+
+	listed := cameras.List()
+	if len(listed) != 1 || !listed[0].Bound || listed[0].PairingClosed {
+		t.Fatalf("a bound camera carries no closed window, got %+v", listed)
+	}
+}
+
 // A camera that already holds a token is paired with it, and no two cameras
 // share one.
 func TestATokenTheCameraHoldsIsTaken(t *testing.T) {

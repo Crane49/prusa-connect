@@ -136,7 +136,7 @@ This operation has no sample: one zip archive, for the same reason a stored file
 
 `POST /api/v1/server/backups`. Create a protected core backup.
 
-Creates and verifies a consistent server snapshot. External PostgreSQL protection requires explicit operator confirmation. It returns not found while core.upgrade.enabled is off.
+Creates and verifies a consistent server snapshot. External PostgreSQL protection requires explicit operator confirmation. A large print history takes minutes to copy, and the backup goes on when the request ends. `GET /api/v1/server/backups` lists it when it is done. A second create while one runs waits for the same backup, and one that names another `to_version` returns a conflict. It returns not found while core.upgrade.enabled is off.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|
@@ -592,6 +592,7 @@ The server answers `200`:
   "enabled": true,
   "max_upload_bytes": 209715200,
   "modules": true,
+  "printer_address": "http://192.168.1.10:8080",
   "printer_admission": "approval",
   "printer_custom_ca": false,
   "theme": "system",
@@ -762,7 +763,7 @@ The server answers `200`:
 
 `POST /api/v1/server/upgrade`. Preflight and rehearse the staged release.
 
-Checks platform, capacity, activity, configuration and migrations. Resolve any reported conflict before retrying or applying the prepared transaction. It returns not found while core.upgrade.enabled is off.
+Checks platform, capacity, activity, configuration and migrations. Resolve any reported conflict before retrying or applying the prepared transaction. The migration rehearsal can take minutes, and it goes on when the request ends. The transaction then stays `preflighted` until the rehearsal ends, and a second prepare waits for the same rehearsal. It returns not found while core.upgrade.enabled is off.
 
 - credential: bearer token. The client method is `prepareServerUpgrade`
 - request body: none

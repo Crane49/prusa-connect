@@ -2,8 +2,11 @@ package deviceapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
 )
 
 // MaxCursorBytes is the longest cursor. The host creates the cursor, and a
@@ -83,4 +86,29 @@ func (c *Client) JobHistory(ctx context.Context, params JobHistoryParams) (JobPa
 	}
 
 	return page, nil
+}
+
+func jobHistoryHandler(fleet Fleet) wirerpc.Handler {
+	return func(ctx context.Context, call wirerpc.Call) (any, error) {
+		var params JobHistoryParams
+
+		// An absent params object is the first page over the whole fleet,
+		// because that is the question a report asks first.
+		if len(call.Params) > 0 {
+			if err := json.Unmarshal(call.Params, &params); err != nil {
+				return nil, badParams(MethodJobHistory)
+			}
+		}
+
+		if err := params.Validate(); err != nil {
+			return nil, refusal(err)
+		}
+
+		page, err := fleet.JobHistory(ctx, params)
+		if err != nil {
+			return nil, refusal(err)
+		}
+
+		return page, nil
+	}
 }

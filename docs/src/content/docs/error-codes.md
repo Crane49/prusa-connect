@@ -28,7 +28,7 @@ The machine-readable copy of this page is `docs/errors/error-codes.json`.
 
 Every key a `params` object can carry is in this set, and a code that declares a key outside it fails the build. A key names one fact: the instance a refusal is about is `resource`, carrying the kind, a colon and the name. A key holding a bound names its unit or its subject, so a byte count is `limit_bytes` and a count of streams is `limit_streams`.
 
-`action`, `allowed_characters`, `argument`, `attempts`, `coarsest_step`, `command_id`, `conflicts`, `credential`, `cycle`, `declared`, `device_id`, `event`, `expected_size`, `expires_at`, `extension`, `field`, `file`, `firmware`, `found`, `gcode`, `header`, `held_by`, `id`, `instances`, `job_id`, `kind`, `limit_bytes`, `limit_characters`, `limit_dashboards`, `limit_streams`, `limit_tags`, `location`, `machine_reason`, `max`, `method`, `min`, `mount`, `name`, `object`, `op`, `path`, `preset_models`, `previous_firmware`, `printer_model`, `provider`, `read_only`, `reason`, `relation`, `requires`, `resource`, `retry_after_seconds`, `serves`, `size`, `source`, `state`, `storage_id`, `subject`, `suggested_verb`, `supported`, `tag`, `timeout_ms`, `transfer_id`, `type`, `verb`, `verb_count`, `verbs`, `version`, `word`
+`action`, `allowed_characters`, `argument`, `attempts`, `coarsest_step`, `command_id`, `conflicts`, `credential`, `cycle`, `declared`, `device_id`, `event`, `expected_size`, `expires_at`, `extension`, `field`, `file`, `firmware`, `folder`, `found`, `gcode`, `header`, `held_by`, `id`, `instances`, `job_id`, `kind`, `limit_bytes`, `limit_characters`, `limit_dashboards`, `limit_streams`, `limit_tags`, `location`, `machine_reason`, `max`, `method`, `min`, `mount`, `name`, `object`, `op`, `path`, `preset_models`, `previous_firmware`, `printer_model`, `provider`, `read_only`, `reason`, `relation`, `requires`, `resource`, `retry_after_seconds`, `serves`, `size`, `source`, `state`, `storage_id`, `subject`, `suggested_verb`, `supported`, `tag`, `timeout_ms`, `transfer_id`, `type`, `verb`, `verb_count`, `verbs`, `version`, `word`
 
 ## core.auth
 
@@ -380,7 +380,7 @@ The username or password is wrong.
 - **retryable** no
 - **occurrence detail** redacted
 - **parameters** none
-- **what to do** Type the username and the password again. An administrator sets a new password for an account whose password nobody has.
+- **what to do** Type the username and the password again. If you forgot the password, ask an administrator to set a new one.
 
 ### `core.auth/MISSING_EPOCH` {#core-auth-missing-epoch}
 
@@ -876,6 +876,16 @@ The printer does not have that capability.
 - **parameters** `verb`, `verbs`, `verb_count`, `command_id`
 - **what to do** Send one of the verbs this error carries as verbs, which is the capability set this server resolved for the printer. It is a JSON array of strings and not a joined list, so a key reads back whole. verb_count is how many verbs the printer has: a count above the length of the array means the array is the first 128 and the printer's own capability set is the rest. The set is handed out with an epoch, and the epoch moves whenever the printer reconnects, so a set kept from an earlier epoch describes a printer that is no longer there: read it again rather than caching it across a reconnect.
 
+### `core.printer/COMMAND_END_NOT_REPORTED` {#core-printer-command-end-not-reported}
+
+The printer's driver cannot say when a command ends.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `verb`, `command_id`
+- **what to do** Send the command without asking to wait for its end, and read the printer's state to learn when it is done. Nothing was sent, so the command was not carried out.
+
 ### `core.printer/COMMAND_FAILED` {#core-printer-command-failed}
 
 The printer took the command and could not carry it out.
@@ -938,13 +948,13 @@ The printer refused the command.
 
 ### `core.printer/COMMAND_UNANSWERED` {#core-printer-command-unanswered}
 
-The printer lost its connection before it answered the command.
+The printer gave no usable answer to the command.
 
 - **status** `409`
 - **retryable** no
 - **occurrence detail** shown
 - **parameters** `verb`, `command_id`
-- **what to do** The command reached the printer, so it may have been carried out. Read the printer's state when it connects again and decide from that, rather than sending the command a second time. This server does not resend it for you.
+- **what to do** The command reached the printer, so it may have been carried out. Read the printer's state once the server can read it again and decide from that, rather than sending the command a second time. This server does not resend it for you.
 
 ### `core.printer/DEVICE_RESIDENT` {#core-printer-device-resident}
 
@@ -973,8 +983,8 @@ A file of that name is already on the printer.
 - **status** `409`
 - **retryable** no
 - **occurrence detail** shown
-- **parameters** `device_id`, `path`, `read_only`
-- **what to do** Ask the person whether to replace the file on the printer. If they agree, send the same request again with replace set to true, which deletes the printer's file first. Otherwise send the file under another name.
+- **parameters** `device_id`, `path`, `read_only`, `folder`
+- **what to do** Ask the person whether to replace the file on the printer. If they agree, send the same request again with replace set to true, which deletes the printer's file first. Otherwise send the file under another name. When folder is true, a folder has that name and replace does not remove it: send the file under another name, or delete the folder first.
 
 ### `core.printer/FLASH_NOT_SENT` {#core-printer-flash-not-sent}
 
@@ -1024,7 +1034,7 @@ The printer did not finish reading the folder.
 - **retryable** yes
 - **occurrence detail** shown
 - **parameters** `path`
-- **what to do** Ask for the folder again once the printer is connected. An MK4S takes 12 to 15 s to list a USB root of about 300 files, and a read still running after two minutes is stopped.
+- **what to do** Ask for the folder again once the printer is connected. An MK4S takes 12 to 15 s to list a USB root of about 300 files, and a read still running after ten minutes is stopped.
 
 ### `core.printer/NOT_FOUND` {#core-printer-not-found}
 
@@ -1590,6 +1600,16 @@ The file extension is not one this storage accepts.
 - **parameters** `storage_id`, `path`, `extension`
 - **what to do** Upload a file with an allowed extension. The allow-list is per storage and is part of the server configuration.
 
+### `core.storage/FILE_NAME_TAKEN` {#core-storage-file-name-taken}
+
+A file of that name is already in the storage.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `storage_id`, `path`
+- **what to do** Ask the person whether to replace the file. If they agree, send the same request again with replace set to true. Otherwise use another name.
+
 ### `core.storage/FILE_NOT_FOUND` {#core-storage-file-not-found}
 
 The storage holds no file of that name.
@@ -1600,6 +1620,16 @@ The storage holds no file of that name.
 - **parameters** `storage_id`, `path`
 - **what to do** List the storage and send a name it reports. The name is relative to the storage root.
 
+### `core.storage/FOLDER_NAME_TAKEN` {#core-storage-folder-name-taken}
+
+A folder holds that name, or a folder is moved onto a file.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `storage_id`, `path`
+- **what to do** Use another name. A folder is never replaced and never replaces a file, so sending the request again with replace set to true gets the same answer.
+
 ### `core.storage/INVALID_PATH` {#core-storage-invalid-path}
 
 The request names a path this storage will not accept.
@@ -1609,6 +1639,16 @@ The request names a path this storage will not accept.
 - **occurrence detail** shown
 - **parameters** `storage_id`, `path`
 - **what to do** Send a path relative to the storage root, with no .. segment and no drive or leading separator.
+
+### `core.storage/NOT_A_PRINT_FILE` {#core-storage-not-a-print-file}
+
+The file is not a print file.
+
+- **status** `400`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `storage_id`, `path`
+- **what to do** Upload G-code or binary G-code. A file with a print extension must start like one: binary G-code, or text with a G-code comment or command in its first 4 KiB.
 
 ### `core.storage/NOT_FOUND` {#core-storage-not-found}
 
@@ -1771,6 +1811,16 @@ The payload is not one gcode command.
 - **occurrence detail** shown
 - **parameters** `gcode`, `command_id`
 - **what to do** Send one command: a G, M or T followed immediately by its number, then its parameters, in printable ASCII and on one line. Several commands are a sequence, not a payload, so split them and send them as separate steps.
+
+### `core.validation/LENGTH_REQUIRED` {#core-validation-length-required}
+
+The upload does not state the file's length.
+
+- **status** `411`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** none
+- **what to do** Send the file with a Content-Length header. A printer that takes the file straight from the request needs its length before the first byte.
 
 ### `core.validation/METHOD_NOT_ALLOWED` {#core-validation-method-not-allowed}
 

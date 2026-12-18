@@ -168,6 +168,8 @@ const (
 	CodePrintRefused = 3010
 	// CodePrintFailed is ErrPrintFailed.
 	CodePrintFailed = 3011
+	// CodeListingUnfinished is ErrListingUnfinished.
+	CodeListingUnfinished = 3012
 )
 
 // The refusals this contract publishes. A module branches on them with
@@ -192,7 +194,10 @@ var (
 	// or a device whose session has ended. It is a refusal to retry out of.
 	ErrNotReady = errors.New("deviceapi: not ready")
 	// ErrBusy reports an instance already making as many calls at once as the
-	// host allows it. The excess is refused rather than queued.
+	// host allows it. The excess is refused rather than queued. A print or a
+	// send with AcceptWithinMS gets it too when the printer did not accept the
+	// file in time. The transfer is stopped then and nothing prints, so asking
+	// again is safe.
 	ErrBusy = errors.New("deviceapi: the instance is at its concurrent call limit")
 	// ErrNoRegistration reports a code no connector is holding: one this server
 	// has never been polled with, and one already decided, are the same
@@ -218,6 +223,8 @@ var (
 	// the start command with a refusal, so no job began. The message carries
 	// the printer's own reason where it gave one, which is the printer's word
 	// and not this contract's, so show it to a person and do not branch on it.
+	// A call with AcceptWithinMS gets it too when the printer refused the file
+	// itself, such as for want of room.
 	ErrPrintRefused = errors.New("deviceapi: the printer refused to start the print")
 	// ErrPrintFailed reports a start command the printer took and could not
 	// carry out. It is not ErrPrintRefused: a refusal changed nothing, so a
@@ -225,6 +232,9 @@ var (
 	// and stopped. Read the printer's state before starting it again. The
 	// message carries the printer's own reason where it gave one.
 	ErrPrintFailed = errors.New("deviceapi: the printer took the print and could not start it")
+	// ErrListingUnfinished reports a folder read that ran out of time. A
+	// listing changes nothing, so the module may ask again.
+	ErrListingUnfinished = errors.New("deviceapi: the printer did not finish reading the folder")
 )
 
 // Device is one device as a module reads it.
@@ -717,8 +727,8 @@ func validWindow(limit, offset int) error {
 	return nil
 }
 
-// Result is what MethodCommand answers: whether the device took the verb, and
-// what it said when it did not.
+// Result is what MethodCommand and MethodCommandUntilEnd answer: whether the
+// device took the verb, and what it said when it did not.
 //
 // A refused command is a Result with OK false and not a transport error. The
 // call reached the device and the device answered, which is a fact a module
@@ -737,6 +747,13 @@ type Result struct {
 	// it replaced and with what.
 	Ignored     []string          `json:"ignored,omitempty"`
 	Substituted map[string]string `json:"substituted,omitempty"`
+
+	// Running is true on an answer to MethodCommandUntilEnd whose wait ran out
+	// before the device reported the command's end. The device accepted the
+	// command and may still be carrying it out, so a module does not send it
+	// again: it reads the device's state instead. It is false on every answer
+	// to MethodCommand.
+	Running bool `json:"running,omitempty"`
 }
 
 // Fleet is the host's side of this contract. The host supplies it and a module
@@ -932,67 +949,6 @@ func (c *Client) call(ctx context.Context, method wirerpc.Method, params, into a
 	return nil
 }
 
-// codedRefusals pairs each code this contract numbers with its sentinel. The
-// host reads it to send a refusal and the module reads it to raise one, so
-// the two sides cannot disagree about a code.
-var codedRefusals = []struct {
-	code     int
-	sentinel error
-}{
-	{CodeNoDevice, ErrNoDevice},
-	{CodeNoFile, ErrNoFile},
-	{CodeNoRegistration, ErrNoRegistration},
-	{CodeDenied, ErrDenied},
-	{CodeInvalidQuery, ErrInvalidQuery},
-	{CodeVerbUnknown, ErrVerbUnknown},
-	{CodeArgument, ErrArgument},
-	{CodeNotReady, ErrNotReady},
-	{CodeBusy, ErrBusy},
-	{CodeNameTaken, ErrNameTaken},
-	{CodePrintRefused, ErrPrintRefused},
-	{CodePrintFailed, ErrPrintFailed},
-}
-
-// remote carries the host's own message under this contract's sentinel, so a
-// module reads both what was refused and why.
-type remote struct {
-	sentinel error
-	message  string
-}
-
-func (r *remote) Error() string { return r.message }
-func (r *remote) Unwrap() error { return r.sentinel }
-
-func sentinelFor(code int) error {
-	for _, known := range codedRefusals {
-		if known.code == code {
-			return known.sentinel
-		}
-	}
-
-	return nil
-}
-
-// HostFailed is what a module is told when a call failed for a reason of the
-// host's own. It is a fixed sentence rather than the failure's text, which
-// names this host's internals, and the host has the detail in its own log.
-const HostFailed = "deviceapi: the host could not answer"
-
-// refusal renders a host-side error as the code this contract numbers, so the
-// child maps it back to the same sentinel the host raised.
-//
-// A coded refusal crosses whole, because each one names something an author
-// acts on. Anything else is the host's own failure and does not cross at all.
-func refusal(err error) error {
-	for _, known := range codedRefusals {
-		if errors.Is(err, known.sentinel) {
-			return &wirerpc.Error{Code: known.code, Message: err.Error()}
-		}
-	}
-
-	return &wirerpc.Error{Code: wirerpc.CodeInternal, Message: HostFailed}
-}
-
 // Handlers is the host's method set for this contract, bound to one module's
 // fleet view.
 //
@@ -1004,68 +960,20 @@ func Handlers(fleet Fleet) wirerpc.Methods {
 		return wirerpc.Methods{}
 	}
 
-	return wirerpc.Methods{
+	return withTransferStop(fleet, withCommandEnd(fleet, wirerpc.Methods{
 		MethodList:    listHandler(fleet),
 		MethodGet:     getHandler(fleet),
 		MethodCommand: commandHandler(fleet),
 		MethodApprove: approveHandler(fleet),
 		MethodJobs:    jobsHandler(fleet),
 		MethodFiles:   filesHandler(fleet),
-		MethodPrint:   printHandler(fleet),
+		MethodPrint:   printHandler(fleet, MethodPrint),
 		MethodSend:    sendHandler(fleet),
 
+		MethodPrintWithStartArgs: printHandler(fleet, MethodPrintWithStartArgs),
+
 		MethodJobHistory: jobHistoryHandler(fleet),
-	}
-}
-
-func jobHistoryHandler(fleet Fleet) wirerpc.Handler {
-	return func(ctx context.Context, call wirerpc.Call) (any, error) {
-		var params JobHistoryParams
-
-		// An absent params object is the first page over the whole fleet,
-		// because that is the question a report asks first.
-		if len(call.Params) > 0 {
-			if err := json.Unmarshal(call.Params, &params); err != nil {
-				return nil, badParams(MethodJobHistory)
-			}
-		}
-
-		if err := params.Validate(); err != nil {
-			return nil, refusal(err)
-		}
-
-		page, err := fleet.JobHistory(ctx, params)
-		if err != nil {
-			return nil, refusal(err)
-		}
-
-		return page, nil
-	}
-}
-
-func printHandler(fleet Fleet) wirerpc.Handler {
-	return func(ctx context.Context, call wirerpc.Call) (any, error) {
-		var params PrintParams
-
-		if len(call.Params) == 0 {
-			return nil, badParams(MethodPrint)
-		}
-
-		if err := json.Unmarshal(call.Params, &params); err != nil {
-			return nil, badParams(MethodPrint)
-		}
-
-		if err := params.Validate(); err != nil {
-			return nil, refusal(err)
-		}
-
-		started, err := fleet.Print(ctx, params)
-		if err != nil {
-			return nil, refusal(err)
-		}
-
-		return started, nil
-	}
+	}))
 }
 
 func listHandler(fleet Fleet) wirerpc.Handler {

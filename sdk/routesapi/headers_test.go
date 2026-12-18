@@ -23,7 +23,7 @@ func TestARequestReachesAModuleWithoutCredentials(t *testing.T) {
 
 	kept := map[string]string{
 		"Accept": "application/json", "Content-Type": "application/json", "If-None-Match": `"3"`,
-		"Range": "bytes=0-9", "Accept-Language": "cs",
+		"Range": "bytes=0-9", "Accept-Language": "cs", "Accept-Encoding": "gzip, br",
 	}
 	for name, value := range kept {
 		headers.Set(name, value)
@@ -43,7 +43,9 @@ func TestARequestReachesAModuleWithoutCredentials(t *testing.T) {
 }
 
 // A module's answer reaches the person without a cookie, a security header
-// of the core's origin or a redirect, and with what describes the body.
+// of the core's origin or a redirect, and with what describes the body. A
+// Content-Length the module wrote stays behind, as the host's server counts
+// the bytes it writes.
 func TestAModuleCannotSetTheCoresHeaders(t *testing.T) {
 	t.Parallel()
 
@@ -64,6 +66,9 @@ func TestAModuleCannotSetTheCoresHeaders(t *testing.T) {
 			"ETag":                                {`"3"`},
 			"Cache-Control":                       {"private, no-cache"},
 			"X-Content-Type-Options":              {"nosniff"},
+			"Content-Encoding":                    {"gzip"},
+			"Vary":                                {"Accept-Encoding"},
+			"Content-Length":                      {"99999"},
 		},
 		Body: []byte("{}"),
 	}
@@ -74,11 +79,13 @@ func TestAModuleCannotSetTheCoresHeaders(t *testing.T) {
 	}
 
 	written := recorded.Header()
-	if len(written) != 4 {
+	if len(written) != 6 {
 		t.Fatalf("wrote %v", written)
 	}
 
-	for _, name := range []string{"Content-Type", "Etag", "Cache-Control", "X-Content-Type-Options"} {
+	for _, name := range []string{
+		"Content-Type", "Etag", "Cache-Control", "X-Content-Type-Options", "Content-Encoding", "Vary",
+	} {
 		if written.Get(name) == "" {
 			t.Errorf("%s was dropped", name)
 		}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
@@ -158,6 +159,18 @@ func TestAFragmentTheHostCannotPublishIsRefused(t *testing.T) {
       "get": {`, 1),
 			says: "share the operationId",
 		},
+		"a timeout that is not a whole number": {
+			document: strings.Replace(spools, `"get": {`, `"get": {"x-timeout-seconds": 1.5,`, 1),
+			says:     "GET /spools names x-timeout-seconds 1.5, and it is a whole number of seconds",
+		},
+		"a timeout of zero": {
+			document: strings.Replace(spools, `"get": {`, `"get": {"x-timeout-seconds": 0,`, 1),
+			says:     "it is from 1 to 50",
+		},
+		"a timeout over the longest": {
+			document: strings.Replace(spools, `"get": {`, `"get": {"x-timeout-seconds": 51,`, 1),
+			says:     "GET /spools names x-timeout-seconds 51",
+		},
 		"over the bound": {
 			document: `{"openapi":"3.1.0","paths":{},"x":"` +
 				strings.Repeat("a", routesapi.MaxFragmentBytes) + `"}`,
@@ -184,5 +197,62 @@ func TestTheZeroFragmentRebasesToNothing(t *testing.T) {
 
 	if _, err := (routesapi.Fragment{}).Rebase("/api/v1/modules/x"); !errors.Is(err, routesapi.ErrFragment) {
 		t.Errorf("the zero Fragment rebased to a document: %v", err)
+	}
+}
+
+// slow names a budget on two operations and leaves a third without one.
+const slow = `{
+  "openapi": "3.1.0",
+  "paths": {
+    "/moves": {
+      "post": {"operationId": "move", "summary": "s", "description": "d", "x-timeout-seconds": 40},
+      "get": {"operationId": "moves", "summary": "s", "description": "d"}
+    },
+    "/moves/{id}/wait": {
+      "get": {"operationId": "wait", "summary": "s", "description": "d", "x-timeout-seconds": 30}
+    },
+    "/moves/latest/wait": {
+      "get": {"operationId": "latest", "summary": "s", "description": "d", "x-timeout-seconds": 20}
+    }
+  }
+}`
+
+func TestAnOperationNamesItsOwnTimeout(t *testing.T) {
+	t.Parallel()
+
+	fragment, err := routesapi.ParseFragment([]byte(slow))
+	if err != nil {
+		t.Fatalf("parse the fragment: %v", err)
+	}
+
+	for _, tc := range []struct {
+		method, path string
+		want         time.Duration
+		named        bool
+	}{
+		{method: "POST", path: "/moves", want: 40 * time.Second, named: true},
+		{method: "GET", path: "/moves", named: false},
+		{method: "GET", path: "/moves/7/wait", want: 30 * time.Second, named: true},
+		{method: "GET", path: "/moves/latest/wait", want: 20 * time.Second, named: true},
+		{method: "GET", path: "/moves//wait", named: false},
+		{method: "GET", path: "/moves/7/wait/more", named: false},
+		{method: "DELETE", path: "/moves", named: false},
+		{method: "post", path: "/moves", want: 40 * time.Second, named: true},
+		{method: "GET", path: "/moves/7/wait/", want: 30 * time.Second, named: true},
+		{method: "GET", path: "moves/latest/wait", want: 20 * time.Second, named: true},
+	} {
+		got, named := fragment.Timeout(tc.method, tc.path)
+		if got != tc.want || named != tc.named {
+			t.Errorf("%s %s has the timeout %v (%t), want %v (%t)",
+				tc.method, tc.path, got, named, tc.want, tc.named)
+		}
+	}
+}
+
+func TestTheZeroFragmentNamesNoTimeout(t *testing.T) {
+	t.Parallel()
+
+	if got, named := (routesapi.Fragment{}).Timeout("GET", "/moves"); named {
+		t.Errorf("the zero Fragment names the timeout %v", got)
 	}
 }

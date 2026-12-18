@@ -19,7 +19,8 @@
 //	link     the connection test and the storage list, with and without a key
 //	print    a file over 1 MiB with Print-After-Upload reaches the printer
 //	keep     a file without Print-After-Upload lands in the local storage
-//	form     the form older releases send starts a print on another printer
+//	form     the form PrusaSlicer sends starts a print on another printer
+//	folder   a form over 1 MiB lands in a folder the printer holds and is refused for one it does not
 //	refused  the requests the module refuses, with their status codes
 package main
 
@@ -88,7 +89,7 @@ func main() {
 
 func run(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: e2e ready|keys|link|print|keep|form|refused [flags]")
+		fmt.Fprintln(os.Stderr, "usage: e2e ready|keys|link|print|keep|form|folder|refused [flags]")
 
 		return exitUsage
 	}
@@ -116,7 +117,7 @@ func run(args []string) int {
 
 	checks := map[string]func(context.Context) error{
 		"ready": g.ready, "keys": g.keys, "link": g.link, "print": g.print,
-		"keep": g.keep, "form": g.form, "refused": g.refused,
+		"keep": g.keep, "form": g.form, "folder": g.folder, "refused": g.refused,
 	}
 
 	check, ok := checks[name]

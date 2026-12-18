@@ -30,6 +30,11 @@ import (
 var buildsDir string
 
 func TestMain(m *testing.M) {
+	// A rehearsal case runs this binary as the candidate of an upgrade.
+	if len(os.Args) > 1 && os.Args[1] == UpgradeCommand {
+		os.Exit(fakeCandidate(os.Args[2:]))
+	}
+
 	dir, err := os.MkdirTemp("", "prusa-connect-app-builds-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "create the shared build directory:", err)

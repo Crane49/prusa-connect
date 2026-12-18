@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
+import type { StreamEvent } from '@prusa/connect';
+
+import { createLiveTelemetry } from '../../../data/live-telemetry.svelte';
+import { hubEvent, noEvents } from '../../../data/stubs';
 import { FEATURES } from '../../../domain';
 import { expectNoViolations } from '../../../test/axe';
 import { fakeDevice } from '../../../test/fakes';
@@ -121,6 +125,71 @@ describe('PrinterInfoPanel', () => {
     expect(container.textContent).not.toContain('1.0.0');
     // The telemetry rows draw the same fallback.
     expect(container.textContent).toContain('No reading yet');
+  });
+
+  it('draws the Network card with the values a person copies', async () => {
+    const networked = {
+      ...device,
+      state: {
+        '/network/lan_ipv4': '192.168.1.20',
+        '/network/lan_mac': '10:9a:dd:4f:12:01',
+      },
+    };
+    await render(PrinterInfoPanel, {
+      props: { device: networked, history: printed },
+    });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Network' }))
+      .toBeVisible();
+    await expect.element(page.getByText('192.168.1.20')).toBeVisible();
+    await expect.element(page.getByText('10:9a:dd:4f:12:01')).toBeVisible();
+  });
+
+  it('draws the Network card from the live stream over the record', async () => {
+    const networked = {
+      ...device,
+      state: {
+        '/network/lan_ipv4': '192.168.1.20',
+        '/network/lan_mac': '10:9a:dd:4f:12:01',
+      },
+    };
+    const telemetry = createLiveTelemetry({ events: noEvents }, 'printer-1');
+    const sampled = (path: string, value: unknown): StreamEvent =>
+      hubEvent(
+        'com.prusa.connect.device.telemetry.sampled',
+        { path, value },
+        'device:printer-1',
+      );
+    await render(PrinterInfoPanel, {
+      props: { device: networked, history: printed, telemetry },
+    });
+
+    await expect.element(page.getByText('192.168.1.20')).toBeVisible();
+
+    telemetry.apply(sampled('/network/lan_ipv4', '192.168.1.99'));
+
+    await expect.element(page.getByText('192.168.1.99')).toBeVisible();
+    await expect
+      .element(page.getByText('192.168.1.20'))
+      .not.toBeInTheDocument();
+
+    telemetry.apply(sampled('/network/lan_ipv4', null));
+    telemetry.apply(sampled('/network/lan_mac', null));
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Network' }))
+      .not.toBeInTheDocument();
+  });
+
+  it('draws no Network card for a printer that reported no network data', async () => {
+    await render(PrinterInfoPanel, {
+      props: { device, history: printed },
+    });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Network' }))
+      .not.toBeInTheDocument();
   });
 
   it('draws the prints skeleton before the read answers', async () => {

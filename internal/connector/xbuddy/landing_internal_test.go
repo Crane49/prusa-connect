@@ -30,7 +30,7 @@ func TestAPrinterThatCannotBeAskedForAListingFinishesWithAWarning(t *testing.T) 
 		t.Fatalf("a transfer this driver cannot confirm is reported as failed: %v", err)
 	}
 
-	pending.report(pending.total)
+	pending.report()
 
 	if reported.Warning == "" {
 		t.Error("the host was told nothing about a transfer that was never confirmed")
@@ -199,7 +199,7 @@ func TestAListingThatOnlyAnswersAsTheBudgetEndsLeavesAWarning(t *testing.T) {
 			t.Fatalf("one slow listing failed the transfer: %v", err)
 		}
 
-		pending.report(pending.total)
+		pending.report()
 
 		if reported.Warning == "" {
 			t.Error("the host was told nothing about a transfer the readback could not establish")
@@ -272,7 +272,7 @@ func TestAStopInsideTheReadbackIsTheCallersAndNotThePrintersDoing(t *testing.T) 
 		t.Errorf("the failure is %v, and the caller reads a cancellation", err)
 	}
 
-	pending.report(pending.total)
+	pending.report()
 
 	if reported.Warning != "" {
 		t.Errorf("a transfer the caller stopped blames the printer: %q", reported.Warning)
@@ -310,7 +310,7 @@ func TestAStagingEntryFinishesWithAWarning(t *testing.T) {
 			t.Fatalf("a file the printer has not moved into place yet failed the transfer: %v", err)
 		}
 
-		pending.report(pending.total)
+		pending.report()
 
 		if reported.Warning != stagedWarning {
 			t.Errorf("the last report warns %q, want %q", reported.Warning, stagedWarning)
@@ -389,7 +389,7 @@ func TestABudgetThatEndsOnAStagingEntryCarriesTheStagedWarning(t *testing.T) {
 			t.Fatalf("a staged file failed the transfer: %v", err)
 		}
 
-		pending.report(pending.total)
+		pending.report()
 
 		if reported.Warning != stagedWarning {
 			t.Errorf("the last report warns %q, want %q", reported.Warning, stagedWarning)
@@ -494,7 +494,7 @@ func TestAStagedFileFallsBackToTheFolderReadback(t *testing.T) {
 			t.Fatalf("a staged file failed the transfer: %v", err)
 		}
 
-		pending.report(pending.total)
+		pending.report()
 
 		if reported.Warning != stagedWarning {
 			t.Errorf("the last report warns %q, want %q", reported.Warning, stagedWarning)
@@ -552,7 +552,7 @@ func TestAFileAskThatRunsOutOfTimeReadsNoFolder(t *testing.T) {
 			t.Fatalf("an unanswered file ask failed the transfer: %v", err)
 		}
 
-		pending.report(pending.total)
+		pending.report()
 
 		if want := []string{"usb/a.gcode"}; !slices.Equal(asked, want) {
 			t.Errorf("the printer was asked %v, want %v", asked, want)

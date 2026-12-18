@@ -24,6 +24,17 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -90,9 +101,17 @@
         "core.command.load_filament": {
           "flag": true
         },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -488,6 +507,17 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -554,9 +584,17 @@
         "core.command.load_filament": {
           "flag": true
         },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -952,6 +990,21 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#tool": {
+          "flag": true,
+          "kind": "integer"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -1018,9 +1071,17 @@
         "core.command.load_filament": {
           "flag": true
         },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#tool": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -1342,6 +1403,10 @@
         },
         "core.command.unload_filament": {
           "flag": true
+        },
+        "core.command.unload_filament#tool": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.upgrade": {
           "flag": true
@@ -1420,6 +1485,21 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#tool": {
+          "flag": true,
+          "kind": "integer"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -1486,9 +1566,17 @@
         "core.command.load_filament": {
           "flag": true
         },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#tool": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -1811,6 +1899,10 @@
         "core.command.unload_filament": {
           "flag": true
         },
+        "core.command.unload_filament#tool": {
+          "flag": true,
+          "kind": "integer"
+        },
         "core.command.upgrade": {
           "flag": true
         },
@@ -1880,6 +1972,17 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -1945,6 +2048,10 @@
         },
         "core.command.load_filament": {
           "flag": true
+        },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
         },
         "core.command.load_filament#filament": {
           "flag": true,
@@ -2306,6 +2413,17 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -2371,6 +2489,10 @@
         },
         "core.command.load_filament": {
           "flag": true
+        },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
         },
         "core.command.load_filament#filament": {
           "flag": true,
@@ -2724,6 +2846,17 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -2790,9 +2923,17 @@
         "core.command.load_filament": {
           "flag": true
         },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -3150,6 +3291,17 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -3216,9 +3368,17 @@
         "core.command.load_filament": {
           "flag": true
         },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -3576,6 +3736,17 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -3642,9 +3813,17 @@
         "core.command.load_filament": {
           "flag": true
         },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -4002,6 +4181,17 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -4068,9 +4258,17 @@
         "core.command.load_filament": {
           "flag": true
         },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -4428,6 +4626,17 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -4494,9 +4703,17 @@
         "core.command.load_filament": {
           "flag": true
         },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -4854,6 +5071,17 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -4920,9 +5148,17 @@
         "core.command.load_filament": {
           "flag": true
         },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -5280,6 +5516,21 @@
         "core.command.cancel_printer_ready": {
           "flag": true
         },
+        "core.command.change_filament": {
+          "flag": true
+        },
+        "core.command.change_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#filament": {
+          "flag": true,
+          "kind": "string"
+        },
+        "core.command.change_filament#tool": {
+          "flag": true,
+          "kind": "integer"
+        },
         "core.command.create_folder": {
           "flag": true
         },
@@ -5346,9 +5597,17 @@
         "core.command.load_filament": {
           "flag": true
         },
+        "core.command.load_filament#color": {
+          "flag": true,
+          "kind": "string"
+        },
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#tool": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -5678,6 +5937,10 @@
         },
         "core.command.unload_filament": {
           "flag": true
+        },
+        "core.command.unload_filament#tool": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.upgrade": {
           "flag": true

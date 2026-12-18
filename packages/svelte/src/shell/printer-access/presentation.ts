@@ -33,6 +33,13 @@ export const peopleRowsOf = (
   return accounts.map((account) => {
     const orgRole = orgRoleOf(account.role);
     const name = displayNameOf(account);
+    const state = accessStateOf(
+      orgRole,
+      grants.direct(deviceId, account.subject),
+      account.subject === self,
+      callerLevel,
+    );
+    const roleIsBadge = state.kind === 'locked' && state.lock === 'orgAdmin';
 
     return {
       key: accessKey(deviceId, account.subject),
@@ -40,19 +47,14 @@ export const peopleRowsOf = (
       subject: account.subject,
       primary: account.username,
       mono: true,
-      // An administrator's role is the badge in place of the controls.
+      // A locked administrator's role is the badge in place of the controls.
       details: [
         ...(name === account.username ? [] : [name]),
-        ...(orgRole === 'admin' ? [] : [orgRoleLabel(account.role)]),
+        ...(roleIsBadge ? [] : [orgRoleLabel(account.role)]),
       ],
       name,
       orgRole,
-      state: accessStateOf(
-        orgRole,
-        grants.direct(deviceId, account.subject),
-        account.subject === self,
-        callerLevel,
-      ),
+      state,
       busy: grants.busy(deviceId, account.subject),
     };
   });

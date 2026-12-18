@@ -29,6 +29,7 @@
     bedTravelsOnZ,
     chamberMaxCelsius,
     declaresArgument,
+    movingPartOf,
     readingOf,
     resolverFor,
     textOf,
@@ -256,6 +257,7 @@
             onCommand={commands.onCommand}
             printing={PRINTING_LIKE.includes(observedState)}
             bedOnZ={bedTravelsOnZ(device.model)}
+            movingPart={movingPartOf(device.model)}
             buildVolume={device.build_volume}
             printerState={observedState}
             motion={previewEnabled ? preview : undefined}

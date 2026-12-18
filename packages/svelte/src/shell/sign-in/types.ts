@@ -1,11 +1,13 @@
 import type { SessionEnd } from '../../data';
 
 /**
- * Why a sign-in at the identity provider did not finish, as the server's
- * callback names it in `sign_in_error`.
+ * Why a sign-in did not finish. The first five are what the server's callback
+ * names in `sign_in_error` after a sign-in at the identity provider. `cookie`
+ * is the page's own finding: the server accepted the sign-in and the browser
+ * kept no session.
  */
 export type SignInFailure =
-  'provider' | 'id_token' | 'subject' | 'expired' | 'failed';
+  'provider' | 'id_token' | 'subject' | 'expired' | 'failed' | 'cookie';
 
 export interface SignInScreenProps {
   /** The server this browser is signed in to, drawn under the title. */

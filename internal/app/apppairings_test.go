@@ -421,3 +421,34 @@ func TestOneAddressAsksForAFewPairingsAndIsThenRefused(t *testing.T) {
 	require.Equal(t, http.StatusTooManyRequests, refused.status, refused.body)
 	require.Contains(t, refused.body, "APP_PAIRING_LIMITED")
 }
+
+// With an identity provider configured, the page a person is sent to approve a
+// pairing has to be on the address the provider sends people back to, since the
+// sign-in cookie is set there. The address the app happened to reach the
+// server on, which can be another one, is not used.
+func TestThePairingPageIsOnTheSignInOriginWhenAnIssuerIsConfigured(t *testing.T) {
+	t.Parallel()
+
+	issuer := providerForProbe(t)
+	dir := t.TempDir()
+	content := strings.Replace(bearerStreamConfig(dir),
+		"    local: true\n",
+		"    issuer: "+issuer.URL+"\n"+
+			"    client_id: prusa-connect\n"+
+			"    redirect_uri: https://pcl.example:8443/api/v1/auth/callback\n", 1)
+	running := start(t, dir, content)
+
+	asked := send(t, running, http.MethodPost, "/api/v1/auth/app-pairings",
+		`{"app_name":"kitchen display","scopes":["read"]}`, nil)
+	require.Equal(t, http.StatusCreated, asked.status, asked.body)
+
+	var issued struct {
+		VerificationURI         string `json:"verification_uri"`
+		VerificationURIComplete string `json:"verification_uri_complete"`
+	}
+
+	require.NoError(t, json.Unmarshal([]byte(asked.body), &issued))
+	require.True(t, strings.HasPrefix(issued.VerificationURI, "https://pcl.example:8443/"), issued.VerificationURI)
+	require.True(t, strings.HasPrefix(issued.VerificationURIComplete, "https://pcl.example:8443/"),
+		issued.VerificationURIComplete)
+}

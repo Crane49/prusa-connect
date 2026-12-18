@@ -234,15 +234,26 @@ func (f *flights) carries(instance ref.Ref, principal string) (<-chan struct{}, 
 // within reports whether a call for the principal is open on the instance,
 // and returns ctx narrowed to the scopes of every such call.
 func (f *flights) within(ctx context.Context, instance ref.Ref, principal string) (context.Context, bool) {
+	narrowed, _, ok := f.joined(ctx, instance, principal)
+
+	return narrowed, ok
+}
+
+// joined is within and carries in one step. Taking them apart would let the
+// last call end between the two, so a context narrowed to nothing could
+// outlive its person.
+func (f *flights) joined(
+	ctx context.Context, instance ref.Ref, principal string,
+) (context.Context, <-chan struct{}, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	held, ok := f.open[flight{instance: instance, principal: principal}]
 	if !ok {
-		return ctx, false
+		return ctx, nil, false
 	}
 
-	return held.narrowest(ctx), true
+	return held.narrowest(ctx), held.gone, true
 }
 
 // vouchedFleet refuses a fleet call naming a principal the host did not hand
@@ -292,6 +303,42 @@ func (v vouchedFleet) Command(
 	return v.inner.Command(ctx, params)
 }
 
+// CommandUntilEnd vouches for the principal as Command does, and refuses a
+// call whose fleet cannot wait for a command's end, with nothing sent.
+func (v vouchedFleet) CommandUntilEnd(
+	ctx context.Context, params deviceapi.CommandUntilEndParams,
+) (deviceapi.Result, error) {
+	ender, ends := v.inner.(deviceapi.CommandEnder)
+	if !ends {
+		return deviceapi.Result{}, fmt.Errorf("%w: this host's fleet does not wait for a command's end",
+			deviceapi.ErrEndNotReported)
+	}
+
+	ctx, err := v.vouch(ctx, params.Principal)
+	if err != nil {
+		return deviceapi.Result{}, err
+	}
+
+	return ender.CommandUntilEnd(ctx, params)
+}
+
+// StopTransfer vouches for the principal as Command does, and answers
+// ErrNotServed for a fleet that cannot stop a transfer by id, with nothing
+// sent.
+func (v vouchedFleet) StopTransfer(ctx context.Context, params deviceapi.StopTransferParams) error {
+	stopper, stops := v.inner.(deviceapi.TransferStopper)
+	if !stops {
+		return fmt.Errorf("%w: this host's fleet does not stop a transfer by id", deviceapi.ErrNotServed)
+	}
+
+	ctx, err := v.vouch(ctx, params.Principal)
+	if err != nil {
+		return err
+	}
+
+	return stopper.StopTransfer(ctx, params)
+}
+
 func (v vouchedFleet) Approve(
 	ctx context.Context, params deviceapi.ApproveParams,
 ) (deviceapi.Registration, error) {
@@ -313,19 +360,23 @@ func (v vouchedFleet) Jobs(ctx context.Context, params deviceapi.JobsParams) (de
 }
 
 func (v vouchedFleet) Print(ctx context.Context, params deviceapi.PrintParams) (deviceapi.Started, error) {
-	ctx, err := v.vouch(ctx, params.Principal)
+	ctx, release, err := v.vouchWaiting(ctx, params.Principal, params.AcceptWithinMS)
 	if err != nil {
 		return deviceapi.Started{}, err
 	}
+
+	defer release()
 
 	return v.inner.Print(ctx, params)
 }
 
 func (v vouchedFleet) Send(ctx context.Context, params deviceapi.SendParams) (deviceapi.Sent, error) {
-	ctx, err := v.vouch(ctx, params.Principal)
+	ctx, release, err := v.vouchWaiting(ctx, params.Principal, params.AcceptWithinMS)
 	if err != nil {
 		return deviceapi.Sent{}, err
 	}
+
+	defer release()
 
 	return v.inner.Send(ctx, params)
 }
@@ -369,6 +420,40 @@ func (v vouchedFleet) vouch(ctx context.Context, principal string) (context.Cont
 
 	return ctx, fmt.Errorf("%w: %s is not a principal this host handed %s in a request it is serving",
 		deviceapi.ErrDenied, principal, v.instance)
+}
+
+// vouchWaiting is vouch for a call that waits for the printer to accept a
+// file, which it asks for with a time above zero. Such a call is made for a
+// person's request, and the person's last open request on the instance ending
+// ends the call's context. The core then stops a transfer the printer has not
+// accepted, as it does when the module's connection drops, and one the printer
+// has accepted goes on. A call that waits for no one, because it names no
+// principal, acts as a node or asks for no wait, keeps the context it has.
+//
+// The channel and the scopes are read in one step, so the request cannot end
+// between them. release ends the watch and runs when the call returns.
+func (v vouchedFleet) vouchWaiting(
+	ctx context.Context, principal string, acceptWithinMS int64,
+) (context.Context, func(), error) {
+	if principal != "" && acceptWithinMS > 0 {
+		if narrowed, gone, ok := v.board.joined(ctx, v.instance, principal); ok {
+			waiting, cancel := context.WithCancel(narrowed)
+
+			go func() {
+				select {
+				case <-gone:
+					cancel()
+				case <-waiting.Done():
+				}
+			}()
+
+			return waiting, cancel, nil
+		}
+	}
+
+	vouched, err := v.vouch(ctx, principal)
+
+	return vouched, func() {}, err
 }
 
 // actsAsNode reports whether this instance may act as the principal node:<id>.

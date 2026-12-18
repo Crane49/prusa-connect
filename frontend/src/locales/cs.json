@@ -84,6 +84,13 @@
   "app.setupWizard.unloaded.note": "Tento server může mít novější verzi, než s jakou se tato stránka otevřela. Načti stránku znovu.",
   "app.setupWizard.unloaded.reload": "Načíst stránku znovu",
   "app.title": "Prusa Connect",
+  "app.title.addPrinter": "Přidat tiskárnu",
+  "app.title.job": "Tisková úloha",
+  "app.title.notFound": "Stránka nenalezena",
+  "app.title.pair": "Spárování aplikace",
+  "app.title.person": "Osoba",
+  "app.title.printer": "Tiskárna",
+  "app.title.printerJobs": "{printer} · Úlohy",
   "app.settings.extensions.access.readOnly": "Rozšíření může instalovat, aktualizovat nebo odebírat jen správce. Vidíš rozšíření nainstalovaná na tomto serveru.",
   "app.settings.extensions.access.readOnlyModulesOff": "Rozšíření může odebírat jen správce. Vidíš rozšíření na tomto serveru.",
   "app.settings.extensions.beta": "Beta",
@@ -500,5 +507,8 @@
   "app.host.waiting.heading": "Čeká se na aplikaci",
   "app.host.waiting.note": "Aplikace, která tuto stránku zobrazuje, vás přihlásí k tomuto serveru. Stránka se otevře, jakmile to udělá.",
   "app.host.stale.heading": "Přihlaste se znovu v aplikaci",
-  "app.host.stale.note": "Tento server už nepřijímá přihlášení, které aplikace drží. V aplikaci se z tohoto serveru odhlaste a znovu se přihlaste."
+  "app.host.stale.note": "Tento server už nepřijímá přihlášení, které aplikace drží. V aplikaci se z tohoto serveru odhlaste a znovu se přihlaste.",
+  "app.pairInBrowser.heading": "Schvalte spárování v prohlížeči",
+  "app.pairInBrowser.note": "Přihlášení k tomuto serveru se v aplikaci nedá dokončit. Otevřete odkaz, přihlaste se a schvalte spárování v prohlížeči, pak se vraťte do aplikace.",
+  "app.pairInBrowser.open": "Otevřít v prohlížeči"
 }

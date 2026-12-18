@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -172,4 +173,25 @@ func serverWithMounts(t *testing.T, mounts ...Mount) *Server {
 	require.NoError(t, err)
 
 	return server
+}
+
+// A device mount is told a HEAD is a HEAD, on both listeners. The API answers
+// HEAD as a GET whose body net/http drops, and a device route that counts the
+// bytes it writes as sent would count a body nobody received.
+func TestADeviceMountSeesTheMethodTheDeviceSent(t *testing.T) {
+	t.Parallel()
+
+	method := func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-Method", r.Method) }
+	server := serverWithMounts(t, Mount{
+		Pattern: "/p/teams/{team_id}/files/{hash}/raw", Handler: http.HandlerFunc(method),
+		Reason: "a frozen device wire", Device: true,
+	})
+
+	for name, handler := range map[string]http.Handler{"api": server.Handler(), "printer": server.DeviceHandler()} {
+		for _, sent := range []string{http.MethodHead, http.MethodGet} {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(sent, "/p/teams/0/files/abc/raw", nil))
+			require.Equal(t, sent, rec.Header().Get("X-Method"), "%s listener, %s", name, sent)
+		}
+	}
 }

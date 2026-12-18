@@ -95,9 +95,16 @@ func (c moduleCalls) Call(ctx context.Context, params routesapi.CallParams) (rou
 	leave := c.host.flights.board(target, principal, authz.ScopesFrom(ctx))
 	defer leave()
 
-	answered, err := supervisor.Call(ctx, supervised, string(routesapi.MethodServe),
+	// The call takes the budget the called route names in its module's
+	// OpenAPI fragment (routesapi.TimeoutExtension), as a request through the
+	// mount does, so a route that may run long is not cut at the policy's
+	// limit when another module calls it.
+	request := params.Request(principal)
+	budget := routeTimeoutOf(supervised, request.Method, request.Path)
+
+	answered, err := supervisor.CallWithin(ctx, supervised, string(routesapi.MethodServe), budget,
 		func(callCtx context.Context, held any) (routesapi.Response, error) {
-			return serveThroughChild(callCtx, held, params.Request(principal))
+			return serveThroughChild(callCtx, held, request)
 		})
 	if err != nil {
 		c.host.cfg.Logger.WarnContext(ctx, "a module call was not answered",

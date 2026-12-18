@@ -135,7 +135,7 @@
     "svelte2tsx": "0.7.61",
     "tailwindcss": "4.3.3",
     "typescript": "6.0.3",
-    "vite": "8.3.4",
+    "vite": "8.3.7",
     "vitest": "5.0.5",
     "vitest-browser-svelte": "3.1.0"
   },

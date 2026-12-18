@@ -73,6 +73,23 @@ func (q *commandQueue) promote(pending *call) {
 	q.signal()
 }
 
+// waitingPersons returns the commands that wait and are not background, oldest
+// first.
+func (q *commandQueue) waitingPersons() []*call {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	var persons []*call
+
+	for _, c := range q.calls {
+		if !c.background {
+			persons = append(persons, c)
+		}
+	}
+
+	return persons
+}
+
 // take removes the oldest person's command, or the oldest background one when
 // background is true and no person's command waits. person says which it was.
 func (q *commandQueue) take(background bool) (pending *call, person bool) {
@@ -181,5 +198,31 @@ func (s *Session) transferMovedNow() {
 	select {
 	case s.transferMoved <- struct{}{}:
 	default:
+	}
+}
+
+// track files a command as the one on the wire.
+func (s *Session) track(pending *call) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.inflight[pending.id] = pending
+}
+
+// forget drops a command nobody is waiting for any more, so an event that
+// arrives late finds nothing rather than a caller that has gone.
+func (s *Session) forget(id uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.inflight, id)
+}
+
+func (s *Session) closed() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
 	}
 }

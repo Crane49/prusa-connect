@@ -21,8 +21,8 @@ import { TEXT_SIZE_STORAGE_KEY } from './styles/text-size.svelte';
 
 /**
  * The `localStorage` keys the core writes for its own preferences: how this
- * browser draws and writes things, the start page, the printer `my-printer`
- * means, the rows per page and the default views.
+ * browser draws and writes things, the start page, the printer a personal
+ * home opens, the rows per page and the default views.
  */
 export const CORE_STORAGE_KEYS: ReadonlySet<string> = new Set([
   THEME_STORAGE_KEY,

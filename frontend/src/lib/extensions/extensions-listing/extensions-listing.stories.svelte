@@ -173,6 +173,41 @@
     [],
   );
 
+  // One installed and one not installed, each with a sentence that needs a
+  // few lines at phone width.
+  const SENTENCE =
+    'Lets PrusaSlicer 2.4 and later send sliced files straight to this server and shows every printer in the Physical Printers list.';
+  const describedInstalled = offerOf({
+    module: 'github.com/prusa3d/described',
+    name: 'described',
+    title: 'PrusaSlicer 2 Connector',
+    namespace: 'com.github.prusa3d.described',
+    description: SENTENCE,
+    installed: true,
+    installed_version: '0.1.4',
+    instance: 'driver:described',
+    trust: 'official',
+  });
+  const describedNotInstalled = offerOf({
+    module: 'github.com/prusa3d/described-camera',
+    name: 'described-camera',
+    title: 'Buddy3D camera',
+    namespace: 'com.github.prusa3d.described-camera',
+    description: SENTENCE,
+    trust: 'official',
+  });
+  const describedRows = extensionRowsOf(
+    [describedInstalled, describedNotInstalled],
+    [
+      instanceOf({
+        name: 'described',
+        namespace: 'com.github.prusa3d.described',
+        uid: 'd0',
+      }),
+    ],
+    [],
+  );
+
   const rows = extensionRowsOf([tracker, update, community, local], installed, [
     {
       namespace: 'com.github.prusa3d.spool-tracker',
@@ -291,6 +326,21 @@
     <ExtensionsListing
       rows={manyRows}
       view="table"
+      {catalogue}
+      {shows}
+      go={noop}
+      ask={noop}
+    />
+  </div>
+</Story>
+
+<!-- A description is a sentence a person reads before installing, so it wraps
+     in full under the row at phone width and is not cut to one line. -->
+<Story name="Long Description At Phone Width" asChild>
+  <div class="max-w-90">
+    <ExtensionsListing
+      rows={describedRows}
+      view="rows"
       {catalogue}
       {shows}
       go={noop}

@@ -522,3 +522,43 @@ func TestAPageSessionKeepsItsParentInTheTable(t *testing.T) {
 		require.ErrorIs(t, err, auth.ErrNoCredential, "revoking the parent left the page session's row")
 	})
 }
+
+// What one subject minted for people goes, directly or as the root of a chain,
+// at any generation. What it minted for a service account, and what somebody
+// else minted, stays. On both engines.
+func TestRevokingWhatASubjectMintedForPeopleKeepsServiceAccounts(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := newCredentials(t, e)
+		now := time.Now()
+
+		mint := func(spec auth.APISpec) string {
+			spec.Name = "script"
+			spec.Scopes = []string{"read"}
+
+			_, cred, err := auth.IssueAPI(t.Context(), store, spec, now)
+			require.NoError(t, err)
+
+			return cred.PublicID
+		}
+
+		direct := mint(auth.APISpec{Subject: "user:ada", MintedBy: "user:operator"})
+		chained := mint(auth.APISpec{Subject: "user:bob", MintedBy: "user:ada", RootCreator: "user:operator"})
+		service := mint(auth.APISpec{Subject: "service_account:ci", MintedBy: "user:operator"})
+		other := mint(auth.APISpec{Subject: "user:bob", MintedBy: "user:ada"})
+
+		removed, err := store.RevokeMintedForUsers(t.Context(), "user:operator")
+		require.NoError(t, err)
+		require.Equal(t, 2, removed)
+
+		for id, kept := range map[string]bool{direct: false, chained: false, service: true, other: true} {
+			_, err = store.Lookup(t.Context(), id)
+			if kept {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, auth.ErrNoCredential)
+			}
+		}
+	})
+}

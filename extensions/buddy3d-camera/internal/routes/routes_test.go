@@ -79,3 +79,53 @@ func TestAPairedCameraIsListedAndRemoved(t *testing.T) {
 		t.Fatal("the removed camera is still paired")
 	}
 }
+
+// An address only the container reaches is not told to a camera, neither in
+// the status nor in the answer to a pairing, and the status says why.
+func TestABridgeAddressIsLeftOutOfStatusAndPairing(t *testing.T) {
+	t.Parallel()
+
+	cameras, err := store.Open(t.TempDir(), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler := routes.New(func() routes.State {
+		return routes.State{
+			Ready:          true,
+			Address:        "172.19.0.2",
+			AddressGuessed: true,
+			AddressBridged: true,
+			Port:           9443,
+			Listening:      true,
+			Store:          cameras,
+		}
+	})
+
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(method, path, strings.NewReader(body)))
+
+		return recorder
+	}
+
+	var status routes.Status
+	if err = json.Unmarshal(call(http.MethodGet, "/status", "").Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+
+	if status.SrvCfg != "" || !status.AddressBridged {
+		t.Fatalf("status %+v", status)
+	}
+
+	answer := call(http.MethodPost, "/cameras", `{"name":"bed-cam","printer":"printer-1"}`)
+
+	var paired routes.Paired
+	if err = json.Unmarshal(answer.Body.Bytes(), &paired); err != nil {
+		t.Fatal(err)
+	}
+
+	if paired.SrvCfg != "" {
+		t.Fatalf("pairing told a camera the bridge address: %q", paired.SrvCfg)
+	}
+}

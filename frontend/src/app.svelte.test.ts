@@ -137,6 +137,7 @@ beforeEach(() => {
   localStorage.setItem('pcl.person.last', RECORDED_PERSON);
   screen.mounts = 0;
   screen.registry = undefined;
+  screen.ctx = undefined;
   screen.failing = false;
 });
 
@@ -161,6 +162,22 @@ describe('isolated module tabs', () => {
     expect(registry).toBe(screen.registry);
     // The browser's own reading of the document is left in place.
     expect(read).toBeUndefined();
+  });
+});
+
+// The app's own thumbnail source, as its screens reach it through the
+// context: the size a print recorded names the file with its path.
+describe('a job thumbnail', () => {
+  it('names the file by the size the screen asks with', async () => {
+    const { default: App } = await import('./app.svelte');
+
+    await render(App);
+
+    await expect.poll(() => screen.ctx).toBeDefined();
+    const url = screen.ctx?.deviceThumbnail?.('one', 'usb/BENCHY~1.BGC', 4096);
+    expect(new URL(url ?? '', location.href).searchParams.get('size')).toBe(
+      '4096',
+    );
   });
 });
 
@@ -375,6 +392,90 @@ describe('the application boundary', () => {
         ).not.toBeNull();
       },
     );
+  });
+});
+
+describe('the browser tab title', () => {
+  const rows = fixtures as Record<string, Fixture>;
+  const printer = (
+    JSON.parse(rows['GET /api/v1/devices']?.body ?? '{}') as {
+      items: { id: string; name: string }[];
+    }
+  ).items[0];
+
+  it('names the page, then the server', async () => {
+    go('/printers');
+    const { default: App } = await import('./app.svelte');
+
+    await render(App);
+    await expect.poll(() => document.title).toBe('Printers – Prusa Connect');
+  });
+
+  it('names a printer once the fleet is read, and the generic label before', async () => {
+    go(`/printers/${printer?.id ?? ''}`);
+    serve();
+    // The fleet answers once the test lets it.
+    const answering = fetch;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal('fetch', (input: Request | string, init?: RequestInit) => {
+      const href = typeof input === 'string' ? input : input.url;
+
+      return new URL(href, location.href).pathname === '/api/v1/devices'
+        ? held.then(() => answering(input, init))
+        : answering(input, init);
+    });
+    const { default: App } = await import('./app.svelte');
+
+    await render(App);
+    await expect.poll(() => document.title).toBe('Printer – Prusa Connect');
+    release();
+    await expect
+      .poll(() => document.title)
+      .toBe(`${printer?.name ?? ''} – Prusa Connect`);
+
+    go('/printers/nobody');
+    await expect.poll(() => document.title).toBe('Printer – Prusa Connect');
+  });
+
+  it('is the server name alone while the first run is on screen', async () => {
+    go('/printers');
+    const calls = serve({
+      'GET /api/v1/setup': withBody('GET /api/v1/setup', { state: 'pending' }),
+    });
+    const { default: App } = await import('./app.svelte');
+
+    await render(App);
+    await expect.poll(() => calls['GET /api/v1/principal']).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(document.title).toBe('Prusa Connect');
+  });
+
+  it('follows a change of the server name without a reload', async () => {
+    go('/jobs');
+    const { default: App } = await import('./app.svelte');
+
+    await render(App);
+    await expect.poll(() => document.title).toBe('Jobs – Prusa Connect');
+
+    serve({
+      'GET /api/v1/ui': withBody('GET /api/v1/ui', { title: 'Workshop' }),
+    });
+    await screen.ctx?.settings.read();
+
+    await expect.poll(() => document.title).toBe('Jobs – Workshop');
+  });
+
+  it('is the server name alone before anybody is signed in', async () => {
+    go('/printers');
+    serve({ 'GET /api/v1/principal': refused });
+    const { default: App } = await import('./app.svelte');
+
+    await render(App);
+    await expect.poll(() => document.title).toBe('Prusa Connect');
   });
 });
 

@@ -75,11 +75,27 @@ type liveTransfer struct {
 	cancelled bool
 	// reason is what the person who stopped it said, kept for the settled frame.
 	reason string
+	// starts says a print starts once the file has arrived.
+	starts bool
 	// startedBy is the principal whose request began the transfer. It is kept
 	// here and not on the record: who asked is audit, so it never goes into a
 	// frame or a stored row, and the fleet listing hands it only to a caller
 	// who holds view_audit on the device.
 	startedBy string
+	// expired says the bound stopped the transfer and the caller was told it was
+	// not accepted, so the record says cancelled even if a driver that ignored
+	// the stop went on to finish.
+	expired bool
+	// accepted says the printer took the transfer, or that the caller was told
+	// it did. From then on its destination is final and no stop of the bound
+	// ends it.
+	accepted bool
+	// announced says the started frame is published, so the transfer is in the
+	// listings and its destination is final.
+	announced bool
+	// frames orders the started frame before every progressed and settled
+	// frame of this transfer. It is never held while a driver is called.
+	frames sync.Mutex
 }
 
 // newTransferRegister returns an empty register, ready to use.
@@ -87,17 +103,46 @@ func newTransferRegister() *transferRegister {
 	return &transferRegister{live: map[string]*liveTransfer{}}
 }
 
-// begin files a transfer that is about to start, and refuses a second one to a
-// machine that is already fetching a file.
+// startsPrint records that a print starts on the file of one running
+// transfer once it has arrived.
+func (r *transferRegister) startsPrint(transfer string) {
+	r.mu.Lock()
+	entry, live := r.live[transfer]
+	r.mu.Unlock()
+
+	if live {
+		entry.startsPrint()
+	}
+}
+
+// begin files a transfer that is listed at once, and refuses a second one to a
+// machine that is already fetching a file. Its caller owns the started frame.
+func (r *transferRegister) begin(
+	record transferapi.Record, startedBy string, cancel context.CancelFunc,
+) (*liveTransfer, error) {
+	return r.file(record, startedBy, cancel, true)
+}
+
+// hold files a transfer that is about to start and is not announced, so no
+// listing shows it and its destination may still change. See
+// devices.announceTransfer.
+func (r *transferRegister) hold(
+	record transferapi.Record, startedBy string, cancel context.CancelFunc,
+) (*liveTransfer, error) {
+	return r.file(record, startedBy, cancel, false)
+}
+
+// file is begin and hold.
 //
 // A printer fetches one file at a time, so a second transfer would abandon the
 // first. A driver may refuse it as well, but that refusal would arrive after
 // this server has opened a record and published the started frame. This
-// refusal comes first, and it holds for a driver that keeps no such rule.
-func (r *transferRegister) begin(
-	record transferapi.Record, startedBy string, cancel context.CancelFunc,
+// refusal comes first, and it holds for a driver that keeps no such rule. A
+// transfer that is not announced yet counts: the printer is as busy with it.
+func (r *transferRegister) file(
+	record transferapi.Record, startedBy string, cancel context.CancelFunc, announced bool,
 ) (*liveTransfer, error) {
-	entry := &liveTransfer{record: record, cancel: cancel, startedBy: startedBy}
+	entry := &liveTransfer{record: record, cancel: cancel, startedBy: startedBy, announced: announced}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -140,15 +185,16 @@ func (r *transferRegister) find(device, id string) (*liveTransfer, bool) {
 	return entry, true
 }
 
-// running is every transfer of one device that has not settled, newest first.
+// running is every announced transfer of one device that has not settled,
+// newest first. A transfer whose destination may still change is not listed.
 func (r *transferRegister) running(device string) []transferapi.Record {
 	r.mu.Lock()
 
 	out := make([]transferapi.Record, 0, len(r.live))
 
 	for _, entry := range r.live {
-		record := entry.snapshot()
-		if record.Device == device {
+		record, listed := entry.listed()
+		if listed && record.Device == device {
 			out = append(out, record)
 		}
 	}
@@ -167,15 +213,19 @@ type runningTransfer struct {
 	startedBy string
 }
 
-// byDevice is every transfer that has not settled, grouped by the device it
-// goes to, each group newest first.
+// byDevice is every announced transfer that has not settled, grouped by the
+// device it goes to, each group newest first.
 func (r *transferRegister) byDevice() map[string][]runningTransfer {
 	r.mu.Lock()
 
 	out := make(map[string][]runningTransfer, len(r.live))
 
 	for _, entry := range r.live {
-		record := entry.snapshot()
+		record, listed := entry.listed()
+		if !listed {
+			continue
+		}
+
 		out[record.Device] = append(out[record.Device], runningTransfer{record: record, startedBy: entry.startedBy})
 	}
 
@@ -194,6 +244,15 @@ func (t *liveTransfer) snapshot() transferapi.Record {
 	defer t.mu.Unlock()
 
 	return t.record
+}
+
+// listed is the record and whether the transfer is announced, which is when a
+// listing may show it.
+func (t *liveTransfer) listed() (transferapi.Record, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.record, t.announced
 }
 
 // advance records what the driver reported and returns the updated record.
@@ -228,8 +287,19 @@ func (t *liveTransfer) advance(progress connectorapi.Progress) (transferapi.Reco
 
 // stop asks the transfer to end and records why, so the settled frame says a
 // person stopped it and not that the driver failed.
-func (t *liveTransfer) stop(reason string) {
+//
+// It reports false and changes nothing once the transfer has settled. The
+// outcome is written by then, and a print on its file may be starting, so a
+// stop that late must not be answered as one that worked.
+func (t *liveTransfer) stop(reason string) bool {
 	t.mu.Lock()
+
+	if t.record.EndedMS != 0 {
+		t.mu.Unlock()
+
+		return false
+	}
+
 	t.cancelled = true
 	t.reason = reason
 	cancel := t.cancel
@@ -238,19 +308,41 @@ func (t *liveTransfer) stop(reason string) {
 	if cancel != nil {
 		cancel()
 	}
+
+	return true
 }
 
 // settle writes the outcome onto the record and returns it, so the answer a
 // caller gets from Send says how the transfer ended.
+//
+// A stop that came first turns the outcome into a cancellation when the
+// transfer did not finish, when a print was to start on the file, because
+// that print is not started, or when the bound stopped it. A file that
+// arrived for a plain send that a person stopped keeps done.
+// The stop is read under the lock that settles the record, so a stop is
+// either counted here or refused by stop, and never answered 204 while the
+// print goes ahead.
 func (t *liveTransfer) settle(state, reason string, endedMS int64) transferapi.Record {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
+	if t.cancelled && (state != transferapi.StateDone || t.starts || t.expired) {
+		state, reason = transferapi.StateCancelled, t.reason
+	}
 
 	t.record.State = state
 	t.record.Reason = reason
 	t.record.EndedMS = endedMS
 
 	return t.record
+}
+
+// startsPrint records that a print starts once the file has arrived.
+func (t *liveTransfer) startsPrint() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	t.starts = true
 }
 
 // stopped reports whether somebody stopped this transfer, and what they said.
@@ -412,9 +504,21 @@ func (d *devices) StopTransfer(ctx context.Context, principal string, id string,
 		return d.stopStoredTransfer(ctx, principal, id, origin, transfer)
 	}
 
-	entry.stop("a caller stopped the transfer")
+	// A transfer that settled a moment ago is still in the register until its
+	// goroutine ends it, and it is answered as one that is no longer running.
+	if !entry.stop("a caller stopped the transfer") {
+		return noRunningTransfer(transfer)
+	}
 
 	return nil
+}
+
+// noRunningTransfer is the answer to a stop for a transfer that is not running.
+func noRunningTransfer(transfer string) error {
+	return fault.PrinterTransferNotFound.
+		New("no transfer of that id is running").
+		With(fault.StringParam("transfer_id", transfer)).
+		Wrap(ErrNoSuchTransfer)
 }
 
 // stopStoredTransfer ends a transfer this process is not running and the store
@@ -442,10 +546,7 @@ func (d *devices) stopStoredTransfer(
 		// frame has closed all reach a caller as this. The sweep at start
 		// closes what the last run left open, so the row asked for is most
 		// often one the sweep has ended.
-		return fault.PrinterTransferNotFound.
-			New("no transfer of that id is running").
-			With(fault.StringParam("transfer_id", transfer)).
-			Wrap(ErrNoSuchTransfer)
+		return noRunningTransfer(transfer)
 	}
 
 	// The printer is told only while this process holds no transfer of its own
@@ -453,7 +554,7 @@ func (d *devices) stopStoredTransfer(
 	// whatever it is fetching. Sent for a stale row while a live transfer of
 	// the same printer is in flight, it would abort the wrong one. The stale
 	// row is closed either way, and the live transfer has its own stop route.
-	if len(d.transfers.running(origin.String())) == 0 {
+	if !d.transfers.filedOn(origin.String()) {
 		d.tellPrinterToStop(ctx, principal, id, transfer)
 	}
 
@@ -563,11 +664,11 @@ func (d *devices) sweepInterruptedTransfers(ctx context.Context) {
 	}
 }
 
-// beginTransferRecord opens the record of a transfer that is about to start and
-// publishes the frame that says so.
-func (d *devices) beginTransferRecord(
-	ctx context.Context, principal, device string, upload httpapi.DeviceUpload, size int64,
-	cancel context.CancelFunc,
+// openTransferRecord takes the printer's transfer slot and files the record of
+// a transfer that is about to start. Nothing is published: announceTransfer does that,
+// once the destination is final.
+func (d *devices) openTransferRecord(
+	principal, device string, upload httpapi.DeviceUpload, size int64, cancel context.CancelFunc,
 ) (*liveTransfer, error) {
 	id, err := d.commands.Mint(time.Now().UTC())
 	if err != nil {
@@ -590,10 +691,33 @@ func (d *devices) beginTransferRecord(
 		StartedMS:   time.Now().UnixMilli(),
 	}
 
-	entry, err := d.transfers.begin(record, principal, cancel)
-	if err != nil {
-		return nil, err
+	return d.transfers.hold(record, principal, cancel)
+}
+
+// announceTransfer publishes the started frame of a transfer and logs its start, once.
+// The transfer is in the listings from then on, and its destination is final.
+func (d *devices) announceTransfer(ctx context.Context, entry *liveTransfer) {
+	entry.frames.Lock()
+	defer entry.frames.Unlock()
+
+	d.announceTransferLocked(ctx, entry)
+}
+
+// announceTransferLocked is announceTransfer for a caller that holds entry.frames.
+func (d *devices) announceTransferLocked(ctx context.Context, entry *liveTransfer) {
+	entry.mu.Lock()
+
+	if entry.announced {
+		entry.mu.Unlock()
+
+		return
 	}
+
+	entry.announced = true
+	record := entry.record
+	entry.mu.Unlock()
+
+	ctx = context.WithoutCancel(ctx)
 
 	d.publishTransfer(ctx, record.Device, event.TypeDeviceTransferStarted, event.ClassState,
 		record.TransferID, frameOf(event.TransferStarted{
@@ -605,8 +729,6 @@ func (d *devices) beginTransferRecord(
 		}))
 
 	d.logTransferStart(ctx, record)
-
-	return entry, nil
 }
 
 // deviceOrigin renders one device id as the origin its frames are published
@@ -626,12 +748,36 @@ func deviceOrigin(id string) (event.Origin, error) {
 // is published at most once per progressInterval, because a subscriber does
 // not need one per range. The driver calls it from one goroutine at a time, so
 // the last published time needs no lock.
-func (d *devices) reportProgress(ctx context.Context, entry *liveTransfer) func(connectorapi.Progress) {
-	var published time.Time
+//
+// first is called on the first report, which a device sends when it accepts
+// the transfer. A frame is published only for an announced transfer, and under
+// the lock that puts the started frame before it.
+func (d *devices) reportProgress(
+	ctx context.Context, entry *liveTransfer, first func(),
+) func(connectorapi.Progress) {
+	var (
+		published time.Time
+		reported  bool
+	)
 
 	return func(progress connectorapi.Progress) {
+		if !reported {
+			reported = true
+
+			if first != nil {
+				first()
+			}
+		}
+
+		entry.frames.Lock()
+		defer entry.frames.Unlock()
+
 		record, running := entry.advance(progress)
 		if !running {
+			return
+		}
+
+		if _, announced := entry.listed(); !announced {
 			return
 		}
 
@@ -685,13 +831,7 @@ func (d *devices) settleTransferRecord(
 	if failure != nil {
 		state, reason, code = event.TransferFailed, reasonOf(failure), codeOf(failure)
 
-		if stopped, was := entry.stopped(); was {
-			// A person pressed stop, so there is no fault and the code is
-			// empty. The failure here is the cancelled context the stop
-			// caused. It carries no registered code, and codeOf would answer
-			// "unregistered" for it.
-			state, reason, code = event.TransferCancelled, stopped, ""
-		} else if errors.Is(failure, context.Canceled) {
+		if errors.Is(failure, context.Canceled) {
 			// Nobody stopped it and the context ended anyway. Send relays on
 			// a context the caller cannot end, so this is a driver reporting
 			// a cancellation of its own. It is not a failure of the printer,
@@ -701,13 +841,35 @@ func (d *devices) settleTransferRecord(
 		}
 	}
 
+	// The frames lock keeps a progressed frame from falling between the started
+	// frame and the settled one.
+	entry.frames.Lock()
+	defer entry.frames.Unlock()
+
+	// settle turns the outcome into a cancellation when a person pressed stop
+	// first. There is no fault then and the code is empty: the failure is the
+	// cancelled context the stop caused, which carries no registered code.
 	record := entry.settle(state, reason, time.Now().UnixMilli())
+	if record.State == event.TransferCancelled {
+		code = ""
+	}
+
+	state, reason = record.State, record.Reason
 
 	d.transfers.end(record.TransferID)
+
+	if state == event.TransferDone {
+		d.starts.arrived(record.TransferID)
+	}
 
 	// The publication runs on a context the caller cannot end, so the frame
 	// that closes the row is written even for a caller that has gone.
 	detached := context.WithoutCancel(ctx)
+
+	// The started frame comes before the settled one even for a transfer that
+	// was never announced. It follows the end of the record, so a hub that
+	// fails here does not leave the printer's slot taken.
+	d.announceTransferLocked(detached, entry)
 
 	d.publishTransferSettled(detached, record, state, reason, code)
 

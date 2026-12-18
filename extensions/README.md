@@ -15,7 +15,7 @@ either is tested against it before it merges.
 | `buddy3d-camera/` | the server a Buddy3D camera talks to in place of Prusa's cloud, with a Go half and a browser half. See [its README](buddy3d-camera/README.md) |
 | `materials/` | OpenPrintTag materials and the spools kept of them: a Go half and a browser half. See [its README](materials/README.md) |
 | `prusaslicer2-connector/` | PrusaSlicer 2 prints on each printer here as on a printer with PrusaLink. See [its README](prusaslicer2-connector/README.md) |
-| `prusaslicer3-connector/` | lets PrusaSlicer 3 in offline mode use this server as Prusa Connect. See [its README](prusaslicer3-connector/README.md) |
+| `prusaslicer3-connector/` | lets PrusaSlicer 3 with Prusa Connect (local) use this server as Prusa Connect. See [its README](prusaslicer3-connector/README.md) |
 | `simple-queue/` | a print queue for each printer, with a Go half and a browser half. See [its README](simple-queue/README.md) |
 | `easyprint/` | lets EasyPrint on Printables call the server from a browser: a browser bundle alone. See [its README](easyprint/README.md) |
 
@@ -130,13 +130,22 @@ an extension. Its own gate is.
 `scripts/pack-release.sh`, the script its own gate packs with. An operator
 offers them by naming them in `core.modules_local`; see
 [bundled extensions](../docs/src/content/docs/container.md#bundled-extensions).
-A new extension adds its build to the Dockerfile.
+A new extension adds its build to the Dockerfile, and to
+`docker/server/Dockerfile.dev`, the faster copy for local builds.
+`internal/arch` fails while the two carry different releases.
 
 ## Releasing to the marketplace
 
-A person starts each release. In GitHub, open Actions, then **Release an
-extension**, then **Run workflow**. The workflow
-`.github/workflows/extension-release.yml` takes three inputs:
+Every release of Prusa Connect releases the extensions that changed. The job
+`release-extensions` in `.github/workflows/release.yml` finds each extension
+whose `module.yaml` version has no tag `extensions/<name>/v<version>`. For
+each one it starts `.github/workflows/extension-release.yml` on `main`, on the
+`stable` channel. A version that already has its tag is skipped, so an
+extension with no changes is not released again.
+
+A person can release one extension at any other time. In GitHub, open
+Actions, then **Release an extension**, then **Run workflow**. The workflow
+takes three inputs:
 
 | input | what it sets |
 |---|---|

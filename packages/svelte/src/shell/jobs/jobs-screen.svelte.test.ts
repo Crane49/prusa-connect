@@ -41,7 +41,7 @@ const outcome = (ok: boolean): PrintOutcome => ({
 });
 
 /** Five rows a page, so twelve prints make a pager worth pressing. */
-const store = remembering({ pageSize: 5 });
+const store = remembering({ picks: true, pageSize: 5 });
 
 /** The file link leading the first row of the table. */
 const firstTableHref = (): string | null =>
@@ -155,7 +155,7 @@ describe('JobsScreen', () => {
       ['rows', 5],
     ] as const) {
       const viewStore = {
-        read: () => JSON.stringify({ view, pageSize: 5 }),
+        read: () => JSON.stringify({ picks: true, view, pageSize: 5 }),
         write: () => undefined,
       };
       const { unmount } = await render(JobsScreen, {
@@ -317,11 +317,14 @@ describe('JobsScreen', () => {
       .toBeChecked();
     await dialog.getByRole('button', { name: PRINT }).click();
 
-    // The printer already holds the file, so nothing names a storage.
-    expect(sent).toEqual([
+    // The printer already holds the file, so nothing names a storage. The
+    // size names the file with its path, so the core starts no file of
+    // another size there.
+    expect(sent).toStrictEqual([
       {
         deviceId: 'prn-rack-3',
         path: '/usb/Bracket_Left_Reinforced_v4_FINAL.gcode',
+        size: 1_000_041,
       },
     ]);
     await expect.poll(() => onPrinted.mock.calls).toEqual([[['prn-rack-3']]]);

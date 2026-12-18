@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"time"
 
@@ -114,6 +115,23 @@ type DeviceFleet interface {
 	// whole transfer, and it answers with the transfer as it ended.
 	Send(ctx context.Context, principal string, id string, upload DeviceUpload) (DeviceTransfer, error)
 
+	// SendBody puts the file body carries onto a printer whose driver reads a
+	// file once, from its first byte. It takes the action Send takes on the
+	// printer and write_storage on the storage kind, the grants a new file
+	// needs on its way through a storage, although no storage is read or
+	// written. A refusal before the driver opens body reads no more of it than
+	// the head of a file under a print name. It returns when the printer
+	// reports the file arrived. body implements ReadAborter when the server
+	// can reach the connection, and the fleet may abort its reads until
+	// SendBody returns.
+	SendBody(
+		ctx context.Context,
+		principal string,
+		id string,
+		upload DeviceFileBody,
+		body io.Reader,
+	) (DeviceTransfer, error)
+
 	// Transfers is every file this server has sent this printer and is sending
 	// it, newest first. It takes the action a telemetry read takes: it reports
 	// what this server did and puts nothing on the wire.
@@ -192,7 +210,13 @@ type DeviceFleet interface {
 	// It is what the module wire calls. A module cannot hold a call open for
 	// the minutes a large file takes, and a queue that starts prints overnight
 	// would otherwise spend a call slot per printer on the transfer.
-	StartPrint(ctx context.Context, principal string, id string, request DevicePrint) (DevicePrintResult, error)
+	//
+	// A caller that passes acceptWithin above zero is answered when the
+	// printer has accepted or refused the file, or at that bound with the
+	// transfer stopped. See the host's StartPrint.
+	StartPrint(
+		ctx context.Context, principal string, id string, request DevicePrint, acceptWithin time.Duration,
+	) (DevicePrintResult, error)
 }
 
 // Device is one printer on the wire: what it said it is, what this server
@@ -547,6 +571,12 @@ func (DeviceState) Schema(huma.Registry) *huma.Schema {
 	}
 }
 
+// MaxAwaitEnd is the longest a caller may ask to wait for a command's end
+// (PrinterCommand.AwaitEndMS). It is the longest the xBuddy driver holds a
+// printer's queue for a command it accepted, so a longer wait would watch for
+// an end nothing reports. The request timeout bounds it as well.
+const MaxAwaitEnd = 60 * time.Second
+
 // PrinterCommand is one request for a printer to do something.
 type PrinterCommand struct {
 	Verb string            `json:"verb"           doc:"The capability key to invoke. It must be one the printer's capability set lists."   maxLength:"63" minLength:"1"`
@@ -556,6 +586,10 @@ type PrinterCommand struct {
 	// this tag is 460 characters, so grouping it with the fields above pads
 	// their tags out to its width to line the columns up.
 	Key string `json:"key,omitempty" doc:"The caller's idempotency key, scoped to this printer. While a command sent under this key is still running, a second request carrying it is not sent to the printer again: it is answered with the first one's command_id and duplicate true. An empty key is not deduplicated. It is not remembered across a restart of this server, and it is not a queue: a command that must survive an outage is desired state, reconciled when the printer reconnects." maxLength:"128"`
+
+	// AwaitEndMS asks to be answered when the printer reports that the
+	// command ended, and not when it accepted it. See MaxAwaitEnd.
+	AwaitEndMS int `json:"await_end_ms,omitempty" doc:"Answer when the printer reports that the command ended, waiting at most this many milliseconds once the printer accepted it. Absent or 0 answers when the printer accepts the command, as before. A printer that ends a G-code command later than it accepts it is then answered by that end: a success is ok true, a failure is a problem document with core.printer/COMMAND_FAILED. A wait that runs out, or one this server's request timeout cuts short, answers ok true and running true: the printer may still be carrying the command out, so do not send it again; read the printer's state instead. A printer whose driver cannot say when a command ends refuses with core.printer/COMMAND_END_NOT_REPORTED, and nothing is sent." maximum:"60000" minimum:"0"`
 }
 
 // PrinterResult is what the printer made of a command.
@@ -585,6 +619,11 @@ type PrinterResult struct {
 	// stream or from the stored past under this one value.
 	CommandID string `json:"command_id,omitempty" doc:"This invocation's id, minted by the server. The lifecycle events of the command carry it, so it is what a caller reads its record back under."`
 
+	// Pending says the printer took the command and is still carrying it out,
+	// as a filament load does for minutes. The answer comes before the end so
+	// that no request has to outlive its budget.
+	Pending bool `json:"pending,omitempty" doc:"True when the printer took the command and is still carrying it out, such as a filament load that waits for a person at the printer. ok is true, and how the command ended is in its record, read under command_id, once its status is set."`
+
 	// Duplicate says this response is the first invocation's id rather than a
 	// second dispatch. The command was not sent to the printer again.
 	Duplicate bool `json:"duplicate,omitempty" doc:"True when a command under this idempotency key was already running for this printer. The printer was not sent the command a second time, and command_id names the invocation that is running."`
@@ -607,6 +646,11 @@ type PrinterResult struct {
 	// its retry hint and what to do about it. A printer that refused and sent
 	// no word of its own carries the code and no machine reason at all, which
 	// is why the code and not the reason is the field to read.
+	// Running says the caller asked to wait for the command's end and the
+	// wait ran out first. The printer accepted the command and may still be
+	// carrying it out.
+	Running bool `json:"running,omitempty" doc:"True when the request asked to wait for the command's end (await_end_ms) and the wait ran out before the printer reported it. The printer accepted the command and may still be carrying it out, so do not send it again: read the printer's state to learn when it is done."`
+
 	FaultCode string `json:"fault_code,omitempty" doc:"The registered code of the refusal, absent on a command the printer accepted. It is this API's vocabulary rather than the machine's, so it is what a client branches on: read it with the error reference, which publishes each code's retry hint. core.printer/COMMAND_REFUSED is a refusal the printer gave a reason for, carried in machine_reason; core.printer/COMMAND_REFUSED_WITHOUT_REASON is one it gave no word for at all, and carries no machine reason."`
 
 	MachineReason string `json:"machine_reason,omitempty" doc:"Why the printer refused, in the printer's own words, passed through as it spelled them. It is the machine's vocabulary rather than this API's: no list of values is published, a firmware may send one this server has never seen, and it is meant to be shown to a person rather than branched on. Absent on a command the printer accepted, and absent for a printer whose dialect has no such word: a printer that refused and said nothing carries fault_code and no reason. To branch on the refusal, read fault_code beside it."`
@@ -1068,7 +1112,7 @@ func registerListDevices(api huma.API, fleet DeviceFleet) {
 		Errors: deviceErrors,
 	}, func(ctx context.Context, in *listDevicesInput) (*listDevicesOutput, error) {
 		page, err := fleet.List(ctx, principalFrom(ctx), DeviceQuery{
-			Page:       Page{Limit: in.Limit, Offset: in.Offset},
+			Limit: in.Limit, Offset: in.Offset,
 			WithIssues: in.WithIssues,
 			Tags:       in.Tag,
 			Labels:     in.Labels,

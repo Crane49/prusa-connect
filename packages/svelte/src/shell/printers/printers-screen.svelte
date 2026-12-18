@@ -7,7 +7,6 @@
   import { untrack } from 'svelte';
 
   import {
-    homeShapeFor,
     PRINTER_STATE_LABEL_KEY,
     printerStateOf,
     tagKey,
@@ -52,7 +51,7 @@
     printerCount,
     tags,
     cameras,
-    preference = 'all-printers',
+    retired: retiredPort,
     onAdd,
     actions,
     store = browserStore(),
@@ -130,8 +129,6 @@
         return row;
       }),
     total: () => listing.total,
-    shape: () =>
-      homeShapeFor({ printerCount, preference }) === 'fleet' ? 'fleet' : 'hero',
   });
 
   // Keyed by the filter's query parameter. The tags are the host's, so they
@@ -149,7 +146,8 @@
       ? inHeldOrder(listingState.page, held.order)
       : listingState.page,
   );
-  let retired = $state(false);
+  let ownRetired = $state(false);
+  const retired = $derived(retiredPort?.shown ?? ownRetired);
   let typed = $state('');
   let search = $state('');
   let typing: ReturnType<typeof setTimeout> | undefined;
@@ -231,9 +229,8 @@
       listingState.facets.some((facet) => facet.selected.length > 0),
   );
 
-  // The host holds the chosen tags, and the hero shape draws no tag facet,
-  // so the tags are let go once here and never through a facet. The held
-  // selection also covers the severity strip and facets of another shape.
+  // The host holds the chosen tags, so they are let go once here and never
+  // through a facet. The held selection also covers the severity strip.
   const clearFilters = (): void => {
     selection = {};
     clearFacets(listingState.facets.filter((facet) => facet.id !== 'tag'));
@@ -355,9 +352,9 @@
   );
 </script>
 
-{#snippet addButton()}
+{#snippet addButton(compact = false)}
   <Button
-    size="lg"
+    size={compact ? 'md' : 'lg'}
     onclick={() => {
       onAdd();
     }}
@@ -371,7 +368,8 @@
   <Toggle
     pressed={retired}
     onPressedChange={(next: boolean) => {
-      retired = next;
+      if (retiredPort === undefined) ownRetired = next;
+      else retiredPort.onChange(next);
       listingState.setPage(0);
     }}
   >
@@ -385,7 +383,7 @@
   <!-- Hidden rather than left out, so the toggle stays under the pointer
        that pressed it, and a second press cannot land on add instead. -->
   <div class={retired ? 'invisible' : undefined}>
-    {@render addButton()}
+    {@render addButton(true)}
   </div>
 {/snippet}
 
@@ -445,11 +443,8 @@
   <!-- An empty fleet offers the add act in its empty state, but the retired
        printers stay reachable. The retired list offers no add, because a
        printer added there would land in the other list, and its heading says
-       which list is on screen: the cards of both look alike. The header keeps
-       the height of the large add button, so the page does not move when the
-       fleet arrives. -->
+       which list is on screen: the cards of both look alike. -->
   <PageHeader
-    class="min-h-button-large [&_[data-slot=page-header-actions]]:ms-auto"
     title={retired ? t('printers.retired.only') : t('printers.title')}
     actions={fleetIsEmpty ? retiredToggle : headerActions}
   />
@@ -458,7 +453,7 @@
     <div
       class="flex min-w-0 flex-col gap-section-inline p-panel-padding-mobile @lg/card:p-panel-padding @lg/card:pt-section-block"
     >
-      {#if listing.loaded && listing.error === undefined && !fleetIsEmpty && listingState.shape === 'fleet'}
+      {#if listing.loaded && listing.error === undefined && !fleetIsEmpty}
         <ListingToolbar
           search={searchFilter === undefined ? undefined : searchBox}
           {beforeControls}
@@ -509,17 +504,6 @@
           </CardContent>
         </Card>
       {:else}
-        {#if listingState.shape !== 'fleet'}
-          {@render issueStrip()}
-          {#if filtersActive}
-            <ListingToolbar
-              facets={[]}
-              {filtersActive}
-              onClearFilters={clearFilters}
-            />
-          {/if}
-        {/if}
-
         {#if listing.total === 0}
           <Card>
             <CardContent>
@@ -540,8 +524,6 @@
               {/if}
             </CardContent>
           </Card>
-        {:else if listingState.shape === 'hero'}
-          {@render cards('flex flex-col gap-6')}
         {:else if listingState.view.value === 'table'}
           <PrintersListing
             rows={listingState.page}

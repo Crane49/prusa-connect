@@ -195,6 +195,33 @@ describe('TransferAnnouncer', () => {
     traceId: undefined,
   });
 
+  // The fault's own message only repeats its title, so the sentence the driver
+  // gave is what reads after the title.
+  it('says a refused start with the reason the printer gave', () => {
+    const error = vi.spyOn(toast, 'error').mockImplementation(() => '1');
+    const announcer = new TransferAnnouncer();
+
+    announcer.notSent('cube.bgcode', {
+      ...refused({ reason: "Writing to the printer's USB drive failed" }),
+      code: 'core.printer/TRANSFER_REFUSED',
+      message: 'the printer would not take the file',
+    });
+    announcer.notSent('lid.bgcode', {
+      ...refused({ reason: '' }),
+      code: 'core.printer/TRANSFER_REFUSED',
+      message: 'the printer would not take the file',
+    });
+
+    const said = error.mock.calls.map(([words]) => String(words));
+    expect(said[0]).toMatch(
+      /^cube\.bgcode did not reach the printer: .+: Writing to the printer's USB drive failed$/u,
+    );
+    expect(said[1]).toMatch(
+      /^lid\.bgcode did not reach the printer: .+: the printer would not take the file$/u,
+    );
+    error.mockRestore();
+  });
+
   it('says nothing about a send the person stopped', () => {
     const error = vi.spyOn(toast, 'error').mockImplementation(() => '1');
     const announcer = new TransferAnnouncer();

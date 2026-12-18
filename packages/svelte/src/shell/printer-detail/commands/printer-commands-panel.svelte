@@ -14,6 +14,7 @@
   import { FaultAlert, Skeleton } from '../../../primitives';
   import {
     bedTravelsOnZ,
+    movingPartOf,
     readingOf,
     resolverFor,
     textOf,
@@ -211,6 +212,7 @@
         onCommand={motionPort.onCommand}
         printing={observedState === 'PRINTING' || observedState === 'PAUSED'}
         bedOnZ={bedTravelsOnZ(device.model)}
+        movingPart={movingPartOf(device.model)}
         buildVolume={device.build_volume}
         printerState={observedState}
         motion={motionPreview ? preview : undefined}
