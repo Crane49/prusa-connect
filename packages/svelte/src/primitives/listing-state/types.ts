@@ -65,6 +65,4 @@ export interface ListingStateOptions<Row> {
    * server cut it, and the listing neither orders nor slices them.
    */
   total?: () => number;
-  /** `hero` drops the pager, the facets and the sort. */
-  shape?: () => 'hero' | 'fleet';
 }

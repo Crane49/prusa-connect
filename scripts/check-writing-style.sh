@@ -548,18 +548,13 @@ ratchet absent "$TMP/a.res" "a file over the absent-agent budget of 2.00 per tho
 # run can report another agent's open draft. That draft fails its own push on
 # the same lines, so the report is early and not wrong.
 #
+# The base is WRITING_STYLE_BASE when it is set. CI and the pre-push hook set it
+# to the start of the range they judge. Otherwise it is the upstream of the
+# branch, and for a branch with no upstream, or a detached HEAD, the merge base
+# of origin/main and HEAD when origin/main exists.
+#
 # Where no base resolves, the three count and print and refuse nothing, and the
 # line below says so in those words.
-#
-# The case that produced it in CI was not a shallow checkout, which is what this
-# comment said before. actions/checkout leaves a pull request run on a detached
-# HEAD, and a detached HEAD has no upstream whatever the depth. Reproduced both
-# ways locally: after `checkout -B <branch> origin/<branch>`, which is the push
-# event, `@{upstream}` resolves; on the detached HEAD of a pull request it
-# resolves to nothing. So checks 12 to 14 refused nothing on any pull request.
-# .github/workflows/ci.yml now sets WRITING_STYLE_BASE from the range it already
-# resolves for the changelog and commit-message gates, which is the pull
-# request's own base.
 #
 # WRITING_STYLE_BASE=none takes that branch on a machine that has an upstream,
 # which is how it is probed and how the whole-tree count is read.
@@ -568,6 +563,9 @@ if [ "$STYLE_BASE" = none ]; then
 	STYLE_BASE=
 elif [ -z "$STYLE_BASE" ]; then
 	STYLE_BASE=$(git rev-parse --verify --quiet '@{upstream}' 2>/dev/null || true)
+	if [ -z "$STYLE_BASE" ] && git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+		STYLE_BASE=$(git merge-base origin/main HEAD 2>/dev/null || true)
+	fi
 fi
 : > "$TMP/scoped"
 if [ -n "$STYLE_BASE" ]; then

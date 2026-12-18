@@ -22,6 +22,7 @@
       <li>{t('howTo.steps.open')}</li>
       <li>{t('howTo.steps.copy')}</li>
       <li>{t('howTo.steps.slicer')}</li>
+      <li>{t('howTo.steps.https')}</li>
       <li>{t('howTo.steps.more')}</li>
     </ol>
     <p class="text-body text-muted-foreground">{t('howTo.keep')}</p>

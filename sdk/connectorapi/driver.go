@@ -131,6 +131,12 @@ type Result struct {
 	Ignored []string `json:"ignored,omitempty"`
 	// Substituted names the parameters the printer replaced, and with what.
 	Substituted map[string]string `json:"substituted,omitempty"`
+	// Running is true when the caller asked to be answered at the command's end
+	// (AwaitsCommandEnd) and the wait ran out first. The device accepted the
+	// command and had not reported that it ended, so it may still be carrying
+	// it out. A caller does not send the command again: it reads the device's
+	// state instead. It is false on every answer Do gives.
+	Running bool `json:"running,omitempty"`
 	// Raw is the vendor's own reply, verbatim. The host does not store it.
 	Raw json.RawMessage `json:"raw,omitempty"`
 }

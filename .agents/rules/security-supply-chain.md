@@ -101,5 +101,5 @@ gives the same result.
 | `internal/arch/workflow_pins_test.go` | every `uses:` in `.github/workflows/` carries a full commit sha and its tag in a comment |
 
 The owed settings check has a natural home: one step in `make client-sdk-check`
-for `packages/typescript` and its consumers, one in `make frontend-check` for
+for `packages/typescript` and its consumers, one in `make frontend-rules` for
 `frontend/` and `docs/`.

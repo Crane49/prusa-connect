@@ -51,7 +51,7 @@ Every command below was run in the order it appears, and the output is what it p
 
 | requirement | why |
 | --- | --- |
-| Go as `sdk/go.mod` declares it, 1.26.11 | the sdk module pins it |
+| Go as `sdk/go.mod` declares it, 1.27.5 | the sdk module pins it |
 | a checkout of `prusa-connect` | the sdk module carries no published version, so `go.mod` carries a `replace` pointing at the `sdk` directory of a checkout |
 | a running server | [run the server](./getting-started.md) covers both ways to start one |
 
@@ -78,7 +78,7 @@ Two files. `go.mod` names the sdk and where to find it:
 ```go
 module github.com/acme/spool-tracker
 
-go 1.26.11
+go 1.27.5
 
 require github.com/prusa3d/prusa-connect/sdk v0.0.0
 
@@ -433,6 +433,31 @@ process listing.
 
 `examples/spools` is a worked module with one setting.
 
+### Giving a setting a label and its value in use
+
+The Settings tab writes a key's name as its label. A module can give a key a
+better label, and can show the value it uses while the field is empty. Call `host.describeSetting` in the setup
+function, for a key that `options:` declares.
+
+```ts
+export default defineModule((host) => {
+  host.describeSetting?.('shelf_size', {
+    title: host.t('settings.shelfSize'),
+    placeholder: async () => (await readShelfSize())?.toString(),
+  });
+});
+```
+
+`readShelfSize` is the module's own read of the number it uses. `placeholder`
+returns a promise of a string, or of `undefined` when there is nothing to show.
+The tab calls it when the module's page opens. A
+`title` goes through `host.t`, like every other text. Both fields are
+optional.
+
+Write `host.describeSetting?.(...)` with the question mark. A core that does
+not have the function leaves the labels as they are, and the module still
+loads.
+
 ### What a module may do as itself
 
 A module calls the host's fleet and event stream in two ways. A call it makes
@@ -463,6 +488,54 @@ stream is decided by the graph alone. Manager is the only role that carries
 `view_audit`, and the server refuses manager for a module, so a module cannot be
 granted `view_audit`. Without it the `com.prusa.connect.device.command.authorized`
 frames do not reach the module.
+
+### Letting a person allow the module to operate a printer
+
+A module that acts on a printer with nobody behind the call, such as a queue
+that starts the next file at night, needs `operate` on that printer. The
+install does not give it. A person with `administer` on the printer gives it
+from the module's own page, with a switch. The grant is one record: the
+relation `operator` on that device, to the module's own instance. `host.self`
+names that instance, for example `sink:simple-queue`.
+
+The manifest must also list `operate` under `permissions:`, as the ceiling on
+what the module may do as itself (see [what a module may do as
+itself](#what-a-module-may-do-as-itself)). The ceiling gives nothing by itself.
+The grant gives `operate` on one printer at a time.
+
+```ts
+await host.client.writeGrant({
+  path: { object_type: 'device', object_id: deviceId },
+  body: { relation: 'operator', subject: host.self },
+});
+
+await host.client.withdrawGrant({
+  path: { object_type: 'device', object_id: deviceId },
+  query: { relation: 'operator', subject: host.self },
+});
+```
+
+Draw the switch only when the person may use it. The device's `actions` list
+says so:
+
+```ts
+const device = await host.client.getDevice({ path: { device_id: deviceId } });
+const mayGrant = device.actions?.includes('administer') ?? false;
+```
+
+- a person writes and withdraws the grant, through `host.client`, so the core
+  checks that person. The core refuses anyone without `administer`. The list
+  above only decides what to draw, so show the refusal when a write fails
+- the module never writes a grant, for itself or for anybody. Its process only
+  asks whether it holds it
+- the module asks the core whether it may operate the printer before each
+  action it takes by itself, and does not act without it. See [asking whether
+  somebody may still do something](#asking-whether-somebody-may-still-do-something).
+  A person who presses a button acts with their own rights, with the grant or
+  without
+- withdrawing the grant stops what the module does by itself from the next
+  check. It does not stop a print that is already running
+- keep no second setting that says the same. The grant is the answer
 
 ### Saying what the module needs
 
@@ -681,7 +754,7 @@ anything refuses, because half a module and half a skeleton compiles.
 
 Before it asks anything else, it checks the tools the module's halves are
 built with. A UI needs Node 22.12.0 or newer and pnpm, and a process needs Go
-1.26.11 or newer. pnpm only has to be installed, at any version. It switches
+1.27.5 or newer. pnpm only has to be installed, at any version. It switches
 itself to the version the generated `ui/package.json` pins. A missing or too-old tool
 stops it before anything is written, with one line per tool saying how to
 get it.
@@ -983,7 +1056,7 @@ Sign in, and the app draws what the manifest declared:
 | `camera-view` | `camera_view` | The live view of a camera of a type the module offers, drawn over its picture while a person plays it. |
 | `camera-overlay` | `camera_overlay` | The controls of a camera of a type the module offers, drawn over its picture wherever the picture is drawn. |
 | `device-file-action` | `device_file_action` | An item in the action menu of each file on a printer's Files tab. A folder has none. |
-| `device-upload-action` | `device_upload_action` | A choice in the question a file dropped on a printer's page asks. The action runs once the copy is on its way. |
+| `device-upload-action` | `device_upload_action` | A choice for a file dropped on a printer's page. It runs once a copy is on its way, or once a file sent straight lands. |
 | `device-header` | `device_header` | A place under a printer's header and telemetry, above its tabs, with no frame or heading of the host's. |
 | `device-row` | `device_row` | A small control at the end of each printer in every view of the listing, with no frame of the host's. |
 | `job-column` | `job_column` | A column of the module's own in the Jobs listing, after the core's. The title is its heading. |
@@ -1623,6 +1696,62 @@ err := busapi.Subscribe(ctx, conn, busapi.SubscribeParams{
 })
 ```
 
+## Waiting for a command to end
+
+`deviceapi.Client.Command` answers when the printer takes the command. A printer takes a G-code command at once and goes on running it, so the answer to a move comes before the move has ended. A failure the printer reports after it took the command reaches no caller.
+
+`CommandUntilEnd` sends the same command and answers when the printer reports that it ended. `WaitMS` bounds the wait, from 1 to 60000 milliseconds (`deviceapi.MaxWaitMS`), and counts from the moment the printer takes the command:
+
+```go
+result, err := fleet.CommandUntilEnd(ctx, deviceapi.CommandUntilEndParams{
+	CommandParams: deviceapi.CommandParams{
+		ID: printer, Verb: "core.command.send_gcode", Args: map[string]string{"gcode": "G28"},
+	},
+	WaitMS: 30_000,
+})
+
+switch {
+case errors.Is(err, deviceapi.ErrNotServed), errors.Is(err, deviceapi.ErrEndNotReported):
+	// Nothing was sent. Send it with Command and read the printer's state.
+case errors.Is(err, deviceapi.ErrCommandFailed):
+	// The printer took it and failed. Read its state before you try again.
+case err != nil:
+	// Refused before it reached the printer, as Command is.
+case result.Running:
+	// The wait ran out. The printer may still be running it: do not send it again.
+case !result.OK:
+	// The printer refused it, and nothing ran.
+}
+```
+
+A wait that runs out answers `Running`. The printer took the command and may still be running it, so the module reads the printer's state and does not send it again. A printer that drops its connection while it runs the command answers the same. The context bounds the whole call, so give it the wait and the time the command may wait behind others for the printer. A call made inside a route is also bounded by the route's time limit: see [a route that takes longer](#a-route-that-takes-longer).
+
+A host older than the method does not serve it, and the call answers `ErrNotServed` with nothing sent. That is how a module finds out whether its host waits for a command's end. A module that cannot work without it names the method in `require`, and the install refuses an older core:
+
+```yaml
+require:
+  core-device.command_until_end: "*"
+```
+
+A printer whose driver cannot say when a command ends answers `ErrEndNotReported`, and nothing is sent. The xBuddy driver says it for every verb. See [ADR-20261123-t4r](../../../decisions/20261123-t4r-a-caller-may-wait-for-a-command-to-end.md).
+
+## Stopping a transfer
+
+`Print` and `Send` answer a `TransferID` when the server sends the file to the printer. `StopTransfer` ends that transfer by its id. It takes `operate` on the printer, as the HTTP route `POST /api/v1/devices/{device_id}/transfers/{transfer_id}/stop` does:
+
+```go
+err := fleet.StopTransfer(ctx, deviceapi.StopTransferParams{ID: printer, TransferID: started.TransferID})
+
+switch {
+case errors.Is(err, deviceapi.ErrNoTransfer):
+	// The transfer ended before the stop, or no record names it.
+case errors.Is(err, deviceapi.ErrNotServed):
+	// The host is older than the method, and nothing was sent.
+}
+```
+
+The id keeps the stop safe. The printer's own `core.command.stop_transfer` names no transfer, so it ends whatever the printer is fetching, another caller's upload included. The server stops only the transfer the id names, also one an earlier run of the server left open. Keep the id where a restart of the module finds it. The settled transfer follows on `device.transfer.settled`.
+
 ## Reading what a fleet printed
 
 `device.jobs` answers the print on the bed and the one before it. `device.job_history` answers the rest: a page of the prints that have ended, newest first, on one device or on every device the caller may see.
@@ -1647,7 +1776,9 @@ The same range is on the HTTP route, `GET /api/v1/devices/{device_id}/jobs/histo
 
 It takes the two permissions the HTTP print route takes: `operate` on the printer, and `read_storage` on the storage kind when a storage is named. A module's own print is held to its `permissions:` list on both. So an instance installed with `operate` alone prints what a machine already holds, and reads no file out of a storage.
 
-The call answers when the transfer has started, not when the print has begun. A file of a few hundred megabytes takes minutes to reach a printer. The server goes on relaying it after the call has answered, and sends the start command itself when the last byte has arrived. The answer carries `transfer_id`, and a module follows the rest with `device.transfer.settled` and `device.command.settled` on the event stream. A print of a file the printer already holds moves nothing, so that one answers with `command_id` instead.
+The call answers when the transfer has started, not when the print has begun. A file of a few hundred megabytes takes minutes to reach a printer. The server goes on relaying it after the call has answered, and sends the start command itself when the last byte has arrived. The answer carries `transfer_id` and `command_id`, the id the start command will be sent under, and a module follows the rest with `device.transfer.settled` and `device.command.settled` on the event stream. A print of a file the printer already holds moves nothing, so that one answers with `command_id` alone.
+
+The start command is settled exactly once however the print ends. A file that never arrived settles it with `status` `failed` and the transfer's `fault_code`. A server shut down before the start was sent settles it `failed` with `core.printer/SESSION_ENDED`. In both cases nothing was started, so the module may ask again once the printer is clear. A server that stopped without a shutdown settles it as `server_restarted` with `outcome_unknown` true when it starts again. The server never starts the print late, so the module reads the printer's jobs before it asks again.
 
 A module whose data directory was granted can print a file it keeps itself. It writes the file under `print/` in that directory and names the storage `deviceapi.ModuleDataStorage`, which is `module:data`, with `source` relative to `print/`. The server reads that folder for this module's prints and for nothing else, and takes the same two permissions. A module without a data directory is refused with `deviceapi.ErrDenied`.
 
@@ -1661,13 +1792,31 @@ started, err := fleet.Print(ctx, deviceapi.PrintParams{
 })
 ```
 
+A print may carry `start_args`, further arguments of the printer's start command beside the path, such as `tool_mapping` on a multi-tool Prusa printer. The printer's capabilities say which it takes: an argument named `x` is listed as `core.command.start_print#x`. One the printer does not list is refused with `deviceapi.ErrArgument` before anything is sent. So is a value the printer's driver refuses, such as a `tool_mapping` out of shape. A print with start arguments is sent as its own method, `device.print_with_start_args`, and `Print` picks it. A server older than start arguments would drop them from `device.print` and start the file without them. It does not serve the new method, so the call is `deviceapi.ErrNotServed` and nothing is sent. A module that cannot print without them names `core-device.print_with_start_args: "*"` under `require`.
+
 A storage this server does not declare and a file it does not hold are one refusal, `deviceapi.ErrNoFile`. A module cannot read the list of storages out of the refusals it collects. A source that climbs out of its storage is `deviceapi.ErrInvalidQuery`, and it reaches neither the storage nor the printer. A path where the printer already holds a file or a folder is `deviceapi.ErrNameTaken`, and nothing is sent. The exception is a copy this server sent there itself from the same, unchanged file, which the printer starts with no transfer. A module may print the file again under another name.
+
+### Waiting until the printer takes the file
+
+A call that answers when the transfer has started says nothing about the printer. A printer may refuse the file a moment later, and the module has already told its own caller that all went well. A module that has a caller to tell passes `accept_within_ms`, a time from 1 to 120000 and at most `deviceapi.MaxAcceptWithin`, and it needs a storage. The call then answers when the printer has taken the file, with `transfer_id` and the `path` that was taken. With `keep_both`, that is the numbered name when the printer refused the first one, so `path` is the file that prints.
+
+A call that waits has three answers:
+
+- The printer took the file. The call answers with the transfer and the path.
+- The printer refused the file, for example for want of room. The call fails with `deviceapi.ErrPrintRefused`. A held name that `keep_both` did not ask to keep is `deviceapi.ErrNameTaken`.
+- The printer did not answer in the time given, or the connection to it ended first. The server stops the transfer, nothing prints, and the call fails with `deviceapi.ErrBusy`. The module may ask again. A `delete_source` file is deleted, as after any stop.
+
+An acceptance that arrives first wins over the bound, so a module is never told both. The time is counted from the call and covers the steps before the transfer opens, such as the question about the name. A module passes what is left of its own caller's patience after its own work. A person who stops the transfer before the printer took it ends the call with the fault a stopped transfer has, and not with `ErrBusy`.
+
+A call made for a person's request also ends when that person's last open request to the module ends, as far as the host notices. The host then stops a transfer the printer has not accepted, as it does when the module's connection drops. A transfer the printer accepted goes on. A call made with no person, as a node or without the field is not ended this way, and another open request of the same person keeps the wait alive.
+
+A file the printer already holds from this server opens no transfer, so there is nothing to accept. The call then waits for the start command, which cannot be taken back, and it may outlast the time given. A module without the field is answered when the transfer has started, and its file is never renamed. A server that does not know the field ignores it and answers at once, as before, so passing it prints nothing twice.
 
 A print that answers with `command_id` has already had the printer's answer to the start command. When the printer refused it, the call fails with `deviceapi.ErrPrintRefused`. Nothing happened, so the module may start it again. When the printer took the command and then failed, the call fails with `deviceapi.ErrPrintFailed`. The printer may have begun, so the module reads its state before it starts the print again. Both messages carry the printer's own reason where it gave one. A print that answers with `transfer_id` sends the start command later, so a refused or failed start reaches the module as `device.command.settled` with `ok` false.
 
 ## Landing a file without printing it
 
-`device.send` takes what `device.print` takes, and `storage` is required. It lands the file on the printer and sends no start command. It takes the same permissions, answers when the transfer has started, and keeps `keep_both` and `delete_source` as `device.print` does. The answer carries `transfer_id` and `path`. A printer that already holds the same file answers with `path` alone. A module names `core-device.send: "*"` under `require`, so a server without it refuses the install rather than printing.
+`device.send` takes what `device.print` takes, and `storage` is required. It lands the file on the printer and sends no start command. It takes the same permissions, answers when the transfer has started, and keeps `keep_both`, `delete_source` and `accept_within_ms` as `device.print` does. The answer carries `transfer_id` and `path`. A printer that already holds the same file answers with `path` alone. A module names `core-device.send: "*"` under `require`, so a server without it refuses the install rather than printing.
 
 ## Reading a file in a storage
 
@@ -1773,6 +1922,15 @@ camera_types:
 A camera of the type is declared as `<namespace>/buddy3d`. The core runs it on its own generic camera, so no code of the module runs in the core. The module can hand it pictures with `camera.accept` at once, with no grant, for as long as the camera has the module's type. The module knows its cameras by their type, which the camera listing names.
 
 To draw a camera's live view, such as a direct WebRTC connection to the camera, declare a `camera-view`. It is drawn over the camera's picture while a person plays it, and only for a camera of a type the module offers (ADR-20261106-km2).
+
+The core turns a camera's picture, and the module's live view with it, by the camera's `rotation` setting: 0, 90, 180 or 270 degrees clockwise. The camera listing answers it as `rotation`. A module that offers its own control for it calls `rotate` on the library's `CameraSettings` store, from `@prusa/connect-ui/data`. The store keeps the camera's other settings, and the write takes the same right as every other change to a camera:
+
+```ts
+const settings = new CameraSettings(host.client);
+await settings.rotate('bed-cam', 90);
+```
+
+A module never turns the frames itself. A control that moves the camera, such as a pan pad, turns its directions back by the rotation, so up on the screen stays up.
 
 ## Checking that a file fits a printer
 
@@ -2061,7 +2219,7 @@ storage and deletes it from `print/` (ADR-20261123-vvb).
 ### A request header the module reads
 
 The host passes a module only the request headers every module gets:
-`Accept`, `Accept-Language`, `Content-Language`, `Content-Type`, the
+`Accept`, `Accept-Encoding`, `Accept-Language`, `Content-Language`, `Content-Type`, the
 `If-*` headers of a conditional request, `Range` and `User-Agent`. A module
 that speaks a protocol with headers of its own lists each one under
 `routes.headers` in its manifest, with a reason the operator reads. It may
@@ -2170,14 +2328,34 @@ The digest proves the file is the one that was installed. It says nothing about 
 | one event routing key | 128 bytes |
 | emissions in flight for one instance | 8, and the excess is refused |
 | start budget | 30 seconds |
+| one route call | 10 seconds, or what the route names under `x-timeout-seconds`, at most 50 |
 
 A store refusal arrives as a typed error the sdk names, which is what `statusFor` above maps onto statuses.
 
+### A route that takes longer
+
+A route call that runs past its time limit answers 504 with `RESOURCE_TIMEOUT`. The limit is 10 seconds. A route that waits on something slow, such as a printer that finishes a move, names a longer limit on its operation in the OpenAPI fragment, in whole seconds:
+
+```json
+"/moves": {
+  "post": {
+    "operationId": "move",
+    "summary": "Move the bed and wait until it stops",
+    "description": "Answers when the printer reports that the move ended.",
+    "x-timeout-seconds": 40
+  }
+}
+```
+
+The value is from 1 to 50 (`routesapi.MaxRouteTimeout`). The HTTP server stops writing an answer 60 seconds after it read the request, and the rest is for writing the answer. `routesapi.Describe` refuses any other value, and so does the host. The limit holds for that method on that path, for a request through the mount and for a call from another module alike. A `{parameter}` segment matches any one segment, and a path with more fixed segments wins over one with fewer. Every other route keeps 10 seconds. A long call holds one of the instance's 8 concurrent call slots until it answers, so name a limit only on a route that waits. A host older than this rule ignores the member and keeps 10 seconds. See [ADR-20261123-3cy](../../../decisions/20261123-3cy-a-module-route-may-name-a-longer-time-limit.md).
+
 ### The headers a route sees
 
-The host passes a route only the headers it needs to answer: `Accept`, `Accept-Language`, `Content-Language`, `Content-Type`, the `If-*` conditions, `Range` and `User-Agent`. It also passes the headers the operator granted the module ([A request header the module reads](#a-request-header-the-module-reads)). The person's `Cookie` and `Authorization` never reach the module, so a module cannot call the server as that person. `routesapi.PrincipalOf` says who is calling. A call from another module passes only the headers every module gets, never the ones the operator granted.
+The host passes a route only the headers it needs to answer: `Accept`, `Accept-Encoding`, `Accept-Language`, `Content-Language`, `Content-Type`, the `If-*` conditions, `Range` and `User-Agent`. It also passes the headers the operator granted the module ([A request header the module reads](#a-request-header-the-module-reads)). The person's `Cookie` and `Authorization` never reach the module, so a module cannot call the server as that person. `routesapi.PrincipalOf` says who is calling. A call from another module passes only the headers every module gets, never the ones the operator granted.
 
-An answer reaches the person with these headers only: `Accept-Ranges`, `Cache-Control`, `Content-Disposition`, `Content-Language`, `Content-Range`, `Content-Type`, `ETag`, `Expires`, `Last-Modified`, `Retry-After`, `Vary` and `X-Content-Type-Options`. The host drops every other header. A cookie, a redirect and the security headers of the server's origin are the server's to set. These include the content security policy, HSTS, CORS and framing.
+An answer reaches the person with these headers only: `Accept-Ranges`, `Cache-Control`, `Content-Disposition`, `Content-Encoding`, `Content-Language`, `Content-Range`, `Content-Type`, `ETag`, `Expires`, `Last-Modified`, `Retry-After`, `Vary` and `X-Content-Type-Options`. The host drops every other header. A cookie, a redirect and the security headers of the server's origin are the server's to set. These include the content security policy, HSTS, CORS and framing.
+
+A route may compress a large answer. Read `Accept-Encoding`, and when it names `gzip`, write the body through `compress/gzip` and set `Content-Encoding: gzip`. Set `Vary: Accept-Encoding` on every answer of that route, compressed or not, and give each form its own `ETag`. The host sends the bytes on as the module wrote them. It never compresses an answer itself, and it counts `Content-Length` from the bytes it sends. A route that does not compress needs no change. See [ADR-20261109-qvy](../../../decisions/20261109-qvy-a-module-route-may-compress-its-answer.md).
 
 ### More room for records
 
@@ -2494,7 +2672,7 @@ go run ./cmd/generate-client-sdk -module -check -document spool-tracker.json \
   -namespace com.github.aux.acme.spool-tracker -name @acme/prusa-connect-spool-tracker -out client
 ```
 
-The package holds `src/generated/operations.ts`, the rebased `openapi.json` that `openapi-typescript` renders `module-api.ts` from, and a `package.json` with a `peerDependencies` entry on `@prusa/connect` at the core's version and no `dependencies`. `src/index.ts`, `tsconfig.json` and `README.md` are written on the first run and are the author's after it. A caller writes `const spools = bind(local)` over a `PrusaConnect` and gets one method per operation, sent with the client's credential. A fragment carries no error registry and no event types, so the package ships none. A refusal is the core's `ApiError` with the module's own code as a string. `examples/service-plugin/client` is the package generated from the example's fragment, and a test in `cmd/generate-client-sdk` regenerates it and compares.
+The package holds `src/generated/operations.ts`, the rebased `openapi.json` that `openapi-typescript` renders `module-api.ts` from, and a `package.json` with a `peerDependencies` entry on `@prusa/connect` at the core's version and no `dependencies`. `src/index.ts`, `tsconfig.json` and `README.md` are written on the first run and are the author's after it. A caller writes `const spools = bind(local)` over a `PrusaConnect` and gets one method per operation, sent with the client's credential. The paths are generated under the namespace you pass to `-namespace`. The namespace a module runs under is set by its install path, and a fork or a local build can differ. A page therefore writes `bind(host.client, host.namespace)`, and each request is sent to the mount the module is installed at. `bind(client)` with no second argument uses the generated namespace. A value that is not a module namespace throws when it is bound. A module namespace is two or more lowercase DNS labels joined by dots, at most 96 bytes in all, which is what a host gives a module. A fragment carries no error registry and no event types, so the package ships none. A refusal is the core's `ApiError` with the module's own code as a string. `examples/service-plugin/client` is the package generated from the example's fragment, and a test in `cmd/generate-client-sdk` regenerates it and compares.
 
 ## Giving a module a page
 
@@ -2586,6 +2764,108 @@ reads it and cannot ask for a read. The app reads the printers when your page
 opens, and when the module's page under Settings, Extensions opens. So a page or
 a settings tab opened straight from its address sees the printers too. Check
 `fleet.loaded` and `fleet.error` before you say that no printer has something.
+
+### Keeping a page live
+
+A page that reads its data once shows old numbers after something changes. Do
+not poll with a timer. The server sends an event when something changes, and
+`host.client.events()` gives the page those events as a loop. [Using the API
+from a page](./using-the-api-from-a-page.md#subscribe-to-the-event-stream)
+explains the stream itself.
+
+This example follows an event of the module's own. Its type is the module's
+namespace, then the name the operator wrote under `service.events` (see [where
+the two halves come from](#where-the-two-halves-come-from)). The client knows
+the core's event types only, so the module's own type needs a cast.
+
+```ts
+import { ApiError } from '@prusa/connect';
+import type { ModuleHost } from '@prusa/connect-ui/slots';
+
+interface SpoolChange {
+  spool_id: number;
+  remaining_weight_g: number;
+}
+
+export const follow = (
+  host: ModuleHost,
+  on: (change: SpoolChange | undefined) => void,
+): void => {
+  const own = `${host.namespace}.spool.changed`;
+  const types = [own] as never[];
+
+  void (async () => {
+    try {
+      for await (const event of host.client.events({
+        types,
+        signal: host.signal,
+      })) {
+        on(event.type === own ? (event.payload as SpoolChange) : undefined);
+      }
+    } catch (err) {
+      // The server ended the stream. The page keeps what it has. Anything
+      // else, such as an error thrown by `on`, is a bug and surfaces.
+      if (!(err instanceof ApiError)) throw err;
+    }
+  })();
+};
+```
+
+- pass `signal: host.signal`. The loop then ends when the person signs out, and
+  no stream stays open for the next person
+- handle `com.prusa.connect.stream.continuity.lost`. The server sends it
+  whatever `types` says, when it could not keep every event. The example
+  passes `undefined` to `on` for any event that is not the module's own, and
+  the page then reads its data from the API once
+- catch only the `ApiError` the loop throws. It ends when the server stops the
+  stream, for example when the credential is no longer accepted. Rethrow
+  anything else, or an error in your callback stops the page from updating
+  without a trace
+
+A module's frame is small (see [what a reader
+receives](#what-a-reader-receives)), so put an id in it and read the rest from
+the module's own route.
+
+### Asking before a step that cannot be undone
+
+A button that deletes, revokes or stops something asks first. Use
+`ConfirmDialog` from `@prusa/connect-ui/primitives`, so the question looks like
+every other one in the app. Four props are required: `title`, `description`,
+`confirmLabel` and `onConfirm`.
+
+```svelte
+<script lang="ts">
+  import { Button, ConfirmDialog } from '@prusa/connect-ui/primitives';
+
+  import { heldHost } from './host';
+
+  let { onRemove }: { onRemove: () => void } = $props();
+
+  const t = heldHost().t;
+</script>
+
+{#snippet removeTrigger({ props }: { props: Record<string, unknown> })}
+  <Button {...props} variant="destructive">{t('spools.remove.action')}</Button>
+{/snippet}
+
+<ConfirmDialog
+  trigger={removeTrigger}
+  title={t('spools.remove.title')}
+  description={t('spools.remove.note')}
+  confirmLabel={t('spools.remove.confirm')}
+  onConfirm={onRemove}
+/>
+```
+
+The `trigger` snippet is the button that opens the dialog. A screen that opens
+the dialog from somewhere else, such as a menu item, passes `open` and
+`onOpenChange` instead and leaves `trigger` out.
+
+- `confirmLabel` is the verb, such as "Remove". Never "OK"
+- `description` says what will happen and that it cannot be undone
+- the dialog is red by default. Pass `variant="confirm"` for an act that loses
+  nothing, such as an install
+- pass `confirmDisabled` while what the dialog acts on is still being read
 
 ### Hiding a page while a feature is off
 
@@ -2998,6 +3278,69 @@ The core keeps its own reader. When the module is not serving, fails, answers ov
 
 The stat route of the file carries `analysis`, with the module that answered, the title, the facts and the objects. A `file_view` reads it from there.
 
+## Adding to a job
+
+A module often knows something about a print that the core does not, such as
+the grams each print took from each spool. Two slots show it, one in the Jobs
+listing and one on a print's page:
+
+```yaml
+require:
+  core: ">=0.1.0-beta.3"
+ui:
+  entry: ui/index.js
+  library: ">=0.1.0 <1.0.0"
+  contributes:
+    job_column:
+      - id: grams
+        title: Filament
+    job_section:
+      - id: grams
+        title: Filament used
+```
+
+`require.core` names the first release that has these slots. A core before it refuses
+the manifest, because it does not know the keys `job_column` and `job_section`.
+
+| key | what it does |
+| --- | --- |
+| `contributes.job_column` | a column of the module's own in the Jobs listing, after the core's. The `title` is its heading |
+| `contributes.job_section` | a card on a print's page, under the core's details. The `title` is its heading |
+
+Both hand the component the print's id as `jobId`. It is the id that the
+`/api/v1/jobs` routes and the `com.prusa.connect.device.job.started` and
+`com.prusa.connect.device.job.settled` events carry, so the module can file its
+own data under it. The bundle registers one component for each entry:
+
+```ts
+host.register.jobColumn('grams', GramsCell);
+host.register.jobSection('grams', GramsSection);
+```
+
+```svelte
+<script lang="ts">
+  import { heldHost } from './host';
+
+  let { jobId }: { jobId: string } = $props();
+
+  const t = heldHost().t;
+</script>
+
+<span class="tabular-nums" data-job={jobId}>{t('grams.cell')}</span>
+```
+
+Replace the text with the value the module keeps for that print.
+
+- draw nothing for a print the module knows nothing about. A section whose
+  component draws nothing is hidden with its title, so no empty card shows
+- keep a cell to one short value. The host draws no frame around it, and the
+  column folds away in a narrow table
+- read the values for many prints in one request. The listing draws one cell
+  for each print on the page, so a request in each cell is a request for each
+  row
+- the heading comes from the manifest and not from the bundle. The listing
+  shows the column before the bundle loads
+
 ## Sharing a component with other modules
 
 A module's bundle can hand a component to other modules' bundles. A 3MF module could hand its project view to a planning module, which draws it inside its own page. The provider names the component under `ui.exports` and registers it:
@@ -3354,9 +3697,7 @@ store stops too, and sends nothing more. Your own work is yours to stop:
 let held: ModuleHost | undefined;
 
 export default defineModule((host) => {
-  const timer = setInterval(refresh, 5000);
   host.signal.addEventListener('abort', () => {
-    clearInterval(timer);
     held = undefined;
   });
   if (!host.signal.aborted) held = host;
@@ -3364,7 +3705,39 @@ export default defineModule((host) => {
 });
 ```
 
+A stream opened with `signal: host.signal` ends by itself when the signal
+fires. [Keeping a page live](#keeping-a-page-live) shows one.
+
 `host.store` keeps its records on the server for each person.
+
+The store reads its records from the server once, when your module starts.
+Until that read answers, `host.store.loaded` is `false` and `get` shows only
+what the browser cached. `await host.store.ready()` waits for the answer. It
+also returns when the read failed, and then `host.store.error` says why. A
+refused write sets `error` too, and puts the old value back unless a newer
+write to the same key is still on its way. A successful write clears an error
+that was raised before that write was sent. No write clears the error of a
+failed read, because the module is then drawing the browser cache. A write
+error hides it until that error is cleared. A write made before the first
+read answers keeps its value and its error. `loaded` and `error` are reactive,
+so read them in the component that shows them.
+
+```svelte
+<script lang="ts">
+  const store = heldHost().store;
+</script>
+
+{#if store.loaded}
+  <input
+    value={store.get('unit') ?? 'grams'}
+    onchange={(e) => store.set('unit', e.currentTarget.value)}
+  />
+  {#if store.error}<p role="alert">{store.error.message}</p>{/if}
+{/if}
+```
+
+A store you wrote yourself for a test needs these three members too:
+`loaded`, `error` and `ready`.
 
 What your module holds is for one person. When that person signs out, the
 session expires, or another person signs in, the app loads a new page. Your

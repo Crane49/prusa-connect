@@ -82,6 +82,11 @@ const (
 
 	deleteSubjectCredentialsSQL = `DELETE FROM auth_credential WHERE subject = ?`
 
+	// Every credential held by a person that one subject minted, or whose
+	// chain it is the root of, whatever the generations.
+	deleteMintedForUsersSQL = `DELETE FROM auth_credential WHERE (minted_by = ? OR root_creator = ?)
+		AND subject LIKE 'user:%'`
+
 	// The two ends of a password change. Each deletes only rows below the
 	// current generation, so a session opened with the new password stays.
 	deleteOlderSubjectCredentialsSQL = `DELETE FROM auth_credential WHERE subject = ? AND generation <
@@ -329,6 +334,29 @@ func (c *Credentials) RevokeSubject(ctx context.Context, subject string) (int, e
 
 	// The deleted public ids are not read back, so the whole cache goes. It
 	// holds only last-seen values, and losing one costs a single extra write.
+	c.mu.Lock()
+	clear(c.touched)
+	c.mu.Unlock()
+
+	return int(removed), nil
+}
+
+// RevokeMintedForUsers deletes every credential one subject minted for a
+// person, or that a chain it is the root of minted for one, and reports how
+// many it removed. A credential held by a service account stays. The
+// generations are not read, so this ends rows of the current one too.
+func (c *Credentials) RevokeMintedForUsers(ctx context.Context, minter string) (int, error) {
+	result, err := c.db.ExecContext(ctx, c.engine.Q(deleteMintedForUsersSQL), minter, minter)
+	if err != nil {
+		return 0, fmt.Errorf("revoke the credentials %q minted for people: %w", minter, err)
+	}
+
+	removed, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("count the credentials revoked: %w", err)
+	}
+
+	// As in RevokeSubject, the deleted public ids are not read back.
 	c.mu.Lock()
 	clear(c.touched)
 	c.mu.Unlock()

@@ -430,6 +430,60 @@ var gateTargetsCIExempt = map[string]string{
 		"developer. CI runs each of the four as its own target, client-ui-lint, " +
 		"client-ui-svelte-check, client-ui-test and client-ui-storybook, in three jobs side by " +
 		"side, because one after the other they took seven minutes of a two-core runner.",
+	"frontend-check": "It runs the web app gates one after the other for a developer. CI runs " +
+		"each of them as its own target, in three jobs side by side. " +
+		"gateTargetsCIRunsAs names them, and TestTheStepsOfASplitGateRunInCI checks each one.",
+}
+
+// gateTargetsCIRunsAs names, for a gate target CI does not call, the targets CI
+// must reach in its place. An exception above that says "CI runs its parts" is
+// only true while each part is in a job, and this table is what checks it.
+//
+//nolint:gochecknoglobals // a table the test below reads.
+var gateTargetsCIRunsAs = map[string][]string{
+	"client-ui-check": {
+		"client-ui-lint", "client-ui-svelte-check", "client-ui-test", "client-ui-storybook",
+	},
+	"frontend-check": {
+		"frontend-lint", "frontend-svelte-check", "frontend-rules", "frontend-test",
+		"frontend-ux", "frontend-craft",
+	},
+}
+
+// TestTheStepsOfASplitGateRunInCI fails when a workflow stops running a step of
+// a gate target that CI runs as separate targets.
+func TestTheStepsOfASplitGateRunInCI(t *testing.T) {
+	t.Parallel()
+
+	root := repoRoot(t)
+	targets := makeTargets(t, root)
+	reached := targetsCIReaches(t, root)
+
+	for gate, steps := range gateTargetsCIRunsAs {
+		if _, declared := gateTargetsCIExempt[gate]; !declared {
+			t.Errorf("gateTargetsCIRunsAs names `%s`, which gateTargetsCIExempt does not excuse.\n"+
+				"Delete the entry, or add the exception.", gate)
+		}
+
+		for _, step := range steps {
+			if _, declared := targets[step]; !declared {
+				t.Errorf("gateTargetsCIRunsAs names `%s` as a step of `%s`, and the Makefile does not declare it.",
+					step, gate)
+
+				continue
+			}
+
+			if !reached[step] {
+				t.Errorf(
+					"`make %s` is a step of `make %s`, which CI runs only through its steps, and no CI job runs it.\n"+
+						"Wire it back into a job under %s.",
+					step,
+					gate,
+					workflowsDir,
+				)
+			}
+		}
+	}
 }
 
 // TestEveryGateTargetRunsInACIJob is the gate.

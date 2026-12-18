@@ -24,15 +24,15 @@ func DeviceResident() *fault.Fault {
 // CodeDeviceResident names the code for a retirement of a resident printer.
 func CodeDeviceResident() fault.Code { return deviceResident.Code() }
 
-// A read of a printer folder that the printer did not answer: the connection
-// went or the read outlived its bound. Nothing about the folder is known, and
-// asking again is safe because a listing changes nothing. Only the host bounds
-// a read, so no driver returns it.
+// A read of a printer folder that ran out of time: the driver's command
+// deadline ran out or the read outlived its bound. Nothing about the folder is
+// known, and asking again is safe because a listing changes nothing. The app
+// answers a read that ran out of time with it.
 var listingUnfinished = fault.Register(
 	fault.DomainPrinter(), "LISTING_UNFINISHED", http.StatusConflict, fault.Document(
 		"The printer did not finish reading the folder",
 		"Ask for the folder again once the printer is connected. An MK4S takes 12 to 15 s to list a "+
-			"USB root of about 300 files, and a read still running after two minutes is stopped.",
+			"USB root of about 300 files, and a read still running after ten minutes is stopped.",
 		fault.RetryAllowed,
 		fault.ShowDetail,
 		"path",

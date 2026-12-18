@@ -1,0 +1,5 @@
+### Fixed
+- A filament load, unload or change that waited more than ten minutes for a person at the printer ended as timed out, though the printer finished it. The command now waits for as long as the printer works on it, up to twelve hours, or until the printer goes on to print.
+- A dropped connection still ends the wait for a filament load, unload or change, so one the printer finishes after it reconnects is recorded as outcome unknown.
+- [sdk] A command sent to a printer that was loading, unloading or changing filament waited until the request ended with `core.validation/REQUEST_TIMED_OUT`, and it was never sent. The server now refuses it at once with `core.printer/COMMAND_REFUSED_WITHOUT_REASON`, and a file listing, upload or file change with the reason that the printer is busy.
+- The web app sent no other command to a printer while it loaded, unloaded or changed filament. Other commands can now be sent, and the app reads the result of the filament command for as long as the server waits for it.

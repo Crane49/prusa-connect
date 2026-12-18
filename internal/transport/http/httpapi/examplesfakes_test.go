@@ -43,6 +43,7 @@ func exampleDataServer(t *testing.T) *Server {
 		described: hiddenWorkshopServer(),
 	}
 	cfg.TimeServer = &fakeTimeServer{enabled: true}
+	cfg.PrinterAddress = &fakePrinterAddress{address: "http://192.168.1.10:8080"}
 	cfg.Origins = &fakeOrigins{
 		stored: []string{"https://dashboard.workshop.example"},
 		fixed:  workshopOrigins()[1:],
@@ -231,7 +232,8 @@ func exampleFleetOf(t *testing.T) exampleFleet {
 			fleetJobs: exampleJobPage(),
 			result:    sampled[PrinterResult](t, "send-device-command", ""),
 		},
-		sent: sampled[DeviceTransfer](t, "send-device-file", "transfer"),
+		sent:     sampled[DeviceTransfer](t, "send-device-file", "transfer"),
+		uploaded: sampled[DeviceTransfer](t, "upload-device-file", "transfer"),
 	}
 }
 
@@ -240,7 +242,8 @@ func exampleFleetOf(t *testing.T) exampleFleet {
 type exampleFleet struct {
 	*fakeFleet
 
-	sent DeviceTransfer
+	sent     DeviceTransfer
+	uploaded DeviceTransfer
 }
 
 func (f exampleFleet) Send(_ context.Context, _ string, id string, upload DeviceUpload) (DeviceTransfer, error) {
@@ -253,6 +256,22 @@ func (f exampleFleet) Send(_ context.Context, _ string, id string, upload Device
 	return f.sent, nil
 }
 
+// SendBody answers with the transfer the upload-device-file sample carries,
+// once the whole body arrived.
+func (f exampleFleet) SendBody(
+	_ context.Context, _ string, id string, _ DeviceFileBody, body io.Reader,
+) (DeviceTransfer, error) {
+	if id != f.printer.ID {
+		return DeviceTransfer{}, noSuchPrinter(id)
+	}
+
+	if _, err := io.Copy(io.Discard, body); err != nil {
+		return DeviceTransfer{}, err
+	}
+
+	return f.uploaded, nil
+}
+
 // Print composes this fake's own Send and Command, so the published sample
 // carries the transfer the send-device-file sample carries.
 func (f exampleFleet) Print(
@@ -262,7 +281,7 @@ func (f exampleFleet) Print(
 }
 
 func (f exampleFleet) StartPrint(
-	ctx context.Context, principal string, id string, request DevicePrint,
+	ctx context.Context, principal string, id string, request DevicePrint, _ time.Duration,
 ) (DevicePrintResult, error) {
 	return f.Print(ctx, principal, id, request)
 }
@@ -583,11 +602,9 @@ type exampleCredentials struct {
 
 func (c exampleCredentials) Issue(context.Context, NewCredential) (IssuedCredential, error) {
 	return IssuedCredential{
-		APICredential: APICredential{
-			ID: c.minted.ID, Name: c.minted.Name, Subject: c.minted.Subject,
-			Scopes: c.minted.Scopes, Origin: c.minted.Origin,
-			CreatedAt: c.minted.CreatedAt, ExpiresAt: c.minted.ExpiresAt,
-		},
+		ID: c.minted.ID, Name: c.minted.Name, Subject: c.minted.Subject,
+		Scopes: c.minted.Scopes, Origin: c.minted.Origin,
+		CreatedAt: c.minted.CreatedAt, ExpiresAt: c.minted.ExpiresAt,
 		Token: c.minted.Token,
 	}, nil
 }
@@ -711,7 +728,7 @@ func (s exampleStores) FileExtent(
 }
 
 func (s exampleStores) Save(
-	_ context.Context, _ string, _ string, path string, body io.Reader,
+	_ context.Context, _ string, _ string, path string, body io.Reader, _ bool,
 ) (SaveResult, error) {
 	sent, err := io.ReadAll(body)
 	if err != nil {
@@ -726,7 +743,7 @@ func (s exampleStores) Save(
 func (s exampleStores) SaveTemporary(
 	ctx context.Context, principal string, storage string, name string, body io.Reader,
 ) (SaveResult, error) {
-	saved, err := s.Save(ctx, principal, storage, ".pcl-incoming/1761300000-example/"+name, body)
+	saved, err := s.Save(ctx, principal, storage, ".pcl-incoming/1761300000-example/"+name, body, false)
 	saved.Temporary = err == nil
 
 	return saved, err
@@ -742,7 +759,9 @@ func (s exampleStores) DownloadURL(context.Context, string, string, string) (str
 
 func (s exampleStores) CreateFolder(context.Context, string, string, string) error { return nil }
 
-func (s exampleStores) Move(context.Context, string, string, string, string) error { return nil }
+func (s exampleStores) Move(context.Context, string, string, string, string, bool) error {
+	return nil
+}
 
 // exampleHistory is the stored past the history samples read, and the
 // command record beside it.
@@ -887,7 +906,7 @@ type exampleAppPairings struct {
 
 func (p exampleAppPairings) Request(context.Context, AppPairingRequest) (IssuedAppPairing, error) {
 	return IssuedAppPairing{
-		AppPairing: AppPairing{UserCode: p.issued.UserCode},
+		UserCode:   p.issued.UserCode,
 		DeviceCode: p.issued.DeviceCode,
 		Interval:   time.Duration(p.issued.Interval) * time.Second,
 		Lifetime:   time.Duration(p.issued.ExpiresIn) * time.Second,
@@ -902,11 +921,9 @@ func (exampleAppPairings) Decide(context.Context, AppPairingDecision) error { re
 
 func (p exampleAppPairings) Collect(context.Context, string) (IssuedCredential, error) {
 	return IssuedCredential{
-		APICredential: APICredential{
-			ID: p.collected.ID, Name: p.collected.Name, Subject: p.collected.Subject,
-			CreatedAt: p.collected.CreatedAt, ExpiresAt: p.collected.ExpiresAt,
-			Scopes: p.collected.Scopes, Origin: p.collected.Origin,
-		},
+		ID: p.collected.ID, Name: p.collected.Name, Subject: p.collected.Subject,
+		CreatedAt: p.collected.CreatedAt, ExpiresAt: p.collected.ExpiresAt,
+		Scopes: p.collected.Scopes, Origin: p.collected.Origin,
 		Token:       p.collected.Token,
 		AccessToken: p.collected.AccessToken,
 	}, nil

@@ -155,7 +155,10 @@ core:
 `core.auth.local` and `core.auth.issuer` cannot both be set. One deployment
 serves one identity provider, and a configuration naming two is refused at
 startup rather than resolved at runtime. A workshop that later buys a
-company login migrates its people across rather than running both.
+company login migrates its people across rather than running both. The first
+start with the issuer ends the sessions and API tokens of the local accounts
+and keeps the accounts. See [Moving from local accounts to a
+provider](./human-auth.md#moving-from-local-accounts-to-a-provider).
 
 The accounts are rows in this server's database, beside the grants, so one
 backup holds both. Each row holds an argon2id password hash and never the
@@ -271,6 +274,15 @@ Each row has an access switch and a role.
 - **The role** is "As in organization", Viewer, Operator or Administrator. A
   printer role can only add to the organization role. A grant at or below the
   organization role has no effect, and the row says so.
+
+A printer that joins without anyone approving it has no owner. Flashing or
+updating the firmware, sending raw G-code, changing the hostname and setting
+the Connect token need the owner or a grant of that action on that printer. No
+organization role gives them.
+On such a printer the Access card says it has no owner and offers an
+organization administrator "Make me the owner". The page then enables those
+actions without a reload. Nobody else is offered it, and neither is anyone on a
+printer that already has an owner.
 
 The same grants through the API:
 

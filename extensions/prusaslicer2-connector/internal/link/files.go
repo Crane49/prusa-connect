@@ -178,7 +178,8 @@ func (s *Service) readPart(part *multipart.Part, out *form) error {
 			return fmt.Errorf("%w: %w", errNotAForm, err)
 		}
 
-		out.folder = strings.Trim(string(value), "/")
+		// PrusaSlicer on Windows may write the folder with backslashes.
+		out.folder = strings.Trim(strings.ReplaceAll(string(value), "\\", "/"), "/")
 	case "print":
 		value, err := io.ReadAll(io.LimitReader(part, maxField))
 		if err != nil {

@@ -269,7 +269,7 @@ change is also a log line with the instance name and an event on the stream.
 | the budgets of the enabled modules pass the memory pool | nothing is refused. The client shows a warning, and start logs it | `GET /api/v1/modules/memory` |
 | a module process uses 80 % of its budget or more | nothing | `status.memory.near_budget` |
 | a service module fails as often as its switch-off allows, by default three times within one hour | state `failed`, result `switched-off-by-host`. It stays off until the operator acts | `status.memory.switched_off`, a warning in the log |
-| a call is slower than ten seconds | the caller gets status 504 | `RESOURCE_TIMEOUT` |
+| a call is slower than ten seconds, or than the `x-timeout-seconds` a module route's operation names | the caller gets status 504 | `RESOURCE_TIMEOUT` |
 | half of the recent calls failed | the breaker opens and refuses calls for 30 seconds. State `degraded` | `RESOURCE_BREAKER_OPEN`, status 503 |
 | the breaker is not closed for over two minutes, and a call in the last minute ran into its deadline | the same stop and restart as a missed ping | result `not-responding` |
 | the module requires a capability this build does not serve, or a server version this build is not | state `failed`, no retry. What a build serves is settled when it is compiled | `RESOURCE_DEPENDENCY_UNSERVED`, condition `DependenciesSatisfied` |

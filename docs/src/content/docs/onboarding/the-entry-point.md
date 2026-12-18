@@ -75,7 +75,7 @@ action of the service starts it again
 | `--json` | nothing. It makes `--version` write machine-readable output | off |
 | `--workdir` | nothing. The folder the server runs in, from which relative paths resolve | the current folder |
 
-`Options.applyTo` (`internal/app/options.go:119`) lays them over the loaded
+`Options.applyTo` (`internal/app/options.go:124`) lays them over the loaded
 configuration, and validation runs afterwards, so a flag can no more start a
 broken process than a file key can.
 
@@ -129,7 +129,7 @@ arbitrary; each step depends on the one above it.
     |     directory as part of it
     |
    10. buildIdentity                         internal/app/app.go:347
-    |                                        internal/app/auth.go:59
+    |                                        internal/app/auth.go:76
     |     reaches the issuer. An unreachable configured issuer refuses the start
     |
    11. httpapi.New                           internal/app/app.go:422
@@ -245,7 +245,7 @@ once (`internal/connector/xbuddy/listener.go:414`).
 
 The third listener is the Prometheus exposition, and it is there for a
 different reason. `MetricsHandler`
-(`internal/transport/http/httpapi/server.go:613`) serves `/metrics` and no other
+(`internal/transport/http/httpapi/server.go:628`) serves `/metrics` and no other
 path, to a caller holding no credential. A collector running beside this server
 holds no account on it, so it can carry no grant. The address a deployment
 publishes is the boundary instead, which is how etcd, CoreDNS and ingress-nginx
@@ -258,7 +258,7 @@ two paths differ by and the drain is one code path either way. A failure on a
 later bind closes the ones already taken (`closeAll`,
 `internal/app/listen.go:360`), so a refused start leaves nothing listening.
 
-`DeviceServer` (`internal/transport/http/httpapi/server.go:652`) sets all three
+`DeviceServer` (`internal/transport/http/httpapi/server.go:661`) sets all three
 of `ReadHeaderTimeout`, `ReadTimeout` and `WriteTimeout` to the configured
 handshake budget, because Go takes the TLS handshake budget from the smallest
 positive value among them.
@@ -326,7 +326,8 @@ worth checking against what was configured.
 | `the fleet was read back from the record store` | `internal/app/devicerecords.go:326` | how many printers survived the last stop |
 | `connector mounted` | `internal/app/connectors.go:412` | the connector, its routes, its capability count |
 | `resources reconciled` | `internal/app/app.go:334` | how many instances the merged document declares |
-| `identity provider ready` | `internal/app/auth.go:96` | issuer, client id, redirect uri, ID token algorithms |
+| `identity provider ready` | `internal/app/auth.go:114` | issuer, client id, redirect uri, ID token algorithms |
+| `credentials of local accounts ended, because an identity provider answers the login` | `internal/app/auth.go:227` | on the first start with an issuer after local accounts, what it ended |
 | `event hub ready` | `internal/app/app.go:496` | the site token and the hub epoch |
 | `the web app` | `internal/app/app.go:501` | whether the app is served, and its title, language and theme |
 | `the documentation site` | `internal/app/app.go:505` | whether the site was built beside the binary |
@@ -337,7 +338,7 @@ worth checking against what was configured.
 
 Two lines are warnings worth acting on.
 `no identity provider is configured; every request is served as one subject`
-(`internal/app/auth.go:137`) means what it says. `the configured principal
+(`internal/app/auth.go:411`) means what it says. `the configured principal
 holds no grant on any resource kind` (`internal/app/app.go:754`) means
 `core.principal` was changed after the first run. The graph still names the
 old one.

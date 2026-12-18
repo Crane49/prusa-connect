@@ -92,6 +92,12 @@ curl -s -X POST http://prusa-connect.local:8080/api/v1/auth/app-pairings \
 Keep `device_code` to yourself. Show `user_code` and `verification_uri` to the
 person, or open `verification_uri_complete` for them, or draw it as a QR code.
 
+When the server signs in through an OpenID Connect issuer, the verification
+address is on the origin of `core.auth.redirect_uri`, because the sign-in can
+finish only there. Open `verification_uri_complete` in the system browser, as
+RFC 8628 advises, and not in the app's own web view. On iOS use
+`ASWebAuthenticationSession`.
+
 ### 2. The person approves
 
 The person opens the page and signs in. The page shows the app's name, what
@@ -207,8 +213,10 @@ The page sends the app these messages:
 | `REQUEST_OPEN_IN_BROWSER` | the person followed a link that opens a new window. `url` is its address | opens the address in the system browser |
 | `LOGOUT` | the person signed out on the page, and the page ended its page session | opens no new page session until the person signs in again in the app. PrusaSlicer does not get this message |
 
-While nobody is signed in, the page shows no sign-in form. It waits for the
-app to set the cookie and call `init`.
+While no one is signed in, the page shows no sign-in form. It waits for the
+app to set the cookie and call `init`. The pairing page is the exception. It
+shows the code and a link that opens the pairing in the system browser, where
+the person signs in and approves it.
 
 ### The limits {#limits}
 

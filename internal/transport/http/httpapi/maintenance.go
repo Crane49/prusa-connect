@@ -320,13 +320,20 @@ func registerMaintenance(api huma.API, cfg Config) {
 		Path:        upgradePath,
 		Summary:     "Preflight and rehearse the staged release",
 		Tags:        []string{"system"},
-		Description: "Checks platform, capacity, activity, configuration and migrations. Resolve any reported conflict before retrying or applying the prepared transaction." + upgradesOffNote,
+		Description: "Checks platform, capacity, activity, configuration and migrations. Resolve any reported conflict before retrying or applying the prepared transaction. The migration rehearsal can take minutes, and it goes on when the request ends. The transaction then stays `preflighted` until the rehearsal ends, and a second prepare waits for the same rehearsal." + upgradesOffNote,
+		Metadata:    streams(),
 		Errors: []int{
 			http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
 			http.StatusConflict, http.StatusUnprocessableEntity,
 		},
 	}, func(ctx context.Context, _ *struct{}) (*maintenanceOutput[upgrade.Journal], error) {
 		if err := requireUpgrades(ctx, cfg); err != nil {
+			return nil, err
+		}
+
+		// The answer is written only once the rehearsal has ended, which can
+		// outlast the server's write timeout.
+		if err := liftWriteDeadline(ctx); err != nil {
 			return nil, err
 		}
 
@@ -424,14 +431,21 @@ func registerBackupOperations(api huma.API, cfg Config) {
 		Path:          backupsPath,
 		Summary:       "Create a protected core backup",
 		Tags:          []string{"system"},
-		Description:   "Creates and verifies a consistent server snapshot. External PostgreSQL protection requires explicit operator confirmation." + upgradesOffNote,
+		Description:   "Creates and verifies a consistent server snapshot. External PostgreSQL protection requires explicit operator confirmation. A large print history takes minutes to copy, and the backup goes on when the request ends. `GET /api/v1/server/backups` lists it when it is done. A second create while one runs waits for the same backup, and one that names another `to_version` returns a conflict." + upgradesOffNote,
 		DefaultStatus: http.StatusCreated,
+		Metadata:      streams(),
 		Errors: []int{
 			http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
 			http.StatusConflict, http.StatusUnprocessableEntity,
 		},
 	}, func(ctx context.Context, input *backupInput) (*maintenanceOutput[upgrade.BackupManifest], error) {
 		if err := requireUpgrades(ctx, cfg); err != nil {
+			return nil, err
+		}
+
+		// The answer is written only once the backup is done, which can
+		// outlast the server's write timeout.
+		if err := liftWriteDeadline(ctx); err != nil {
 			return nil, err
 		}
 
@@ -577,6 +591,7 @@ func maintenanceFailure(action string, err error) error {
 		return httpfault.ResourceNotFound(httpfault.Reference("server-maintenance", action))
 	case errors.Is(err, upgrade.ErrJournal),
 		errors.Is(err, upgrade.ErrUpgradeBusy),
+		errors.Is(err, upgrade.ErrRehearsalStopped),
 		errors.Is(err, upgrade.ErrPreflight),
 		errors.Is(err, upgrade.ErrPostgresUnconfirmed),
 		errors.Is(err, upgrade.ErrBackupIntegrity):

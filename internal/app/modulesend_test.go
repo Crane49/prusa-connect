@@ -128,7 +128,7 @@ func TestASendNamingNoStorageNeverStartsAFile(t *testing.T) {
 		tuple(t, authz.TypeDevice, rig.id, authz.RelOperator, printingModule)))
 
 	_, err := rig.plane.startDetached(t.Context(), printingModule, rig.id,
-		httpapi.DevicePrint{Path: "usb/copy.gcode"}, false)
+		httpapi.DevicePrint{Path: "usb/copy.gcode"}, false, 0)
 	require.ErrorIs(t, err, deviceapi.ErrInvalidQuery)
 	require.False(t, slices.ContainsFunc(rig.session.given(), func(c connectorapi.Command) bool {
 		return string(c.Verb) == httpapi.StartPrintVerb

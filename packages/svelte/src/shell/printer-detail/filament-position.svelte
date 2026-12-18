@@ -13,7 +13,6 @@
     CONTROL_RING,
     CONTROL_TRIGGER,
     Popover,
-    PopoverContent,
     PopoverTrigger,
     SpoolIcon,
   } from '../../primitives';
@@ -33,6 +32,7 @@
   import editIcon from '../settings-account/assets/profile-edit.svg';
   import deleteIcon from './assets/favorite-delete.svg';
   import FilamentColorWheel from './filament-color-wheel.svelte';
+  import FilamentPopover from './filament-popover.svelte';
 
   let {
     deviceId,
@@ -106,10 +106,10 @@
   let favoriteName = $state('');
   const uid = $props.id();
   const FIELD =
-    'h-9 w-full min-w-0 rounded-sm bg-secondary px-2 text-sm text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring';
+    'h-9 w-full min-w-0 rounded-sm bg-secondary px-2 text-sm text-foreground outline-none pointer-coarse:text-field focus-visible:ring-1 focus-visible:ring-ring';
 
   const PICKER_FIELD =
-    'h-picker-field w-full min-w-0 rounded-sm bg-secondary ps-3 pe-9 text-sm text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring';
+    'h-picker-field w-full min-w-0 rounded-sm bg-secondary ps-3 pe-9 text-sm text-foreground outline-none pointer-coarse:text-field focus-visible:ring-1 focus-visible:ring-ring';
 
   const swatch = (
     id: FilamentColor[0] | undefined,
@@ -299,13 +299,13 @@
       {#if note}<span class="sr-only">{note}</span>{/if}
     {/if}
   </PopoverTrigger>
-  <PopoverContent
+  <FilamentPopover
     data-part="filament-position-picker"
     align="start"
     sideOffset={6}
     sticky="always"
     collisionPadding={8}
-    class="filament-picker flex max-h-filament-picker flex-col overflow-hidden bg-card"
+    class="flex flex-col bg-card"
   >
     <div class="flex shrink-0 items-stretch bg-secondary pe-1">
       {#if panel}
@@ -644,7 +644,7 @@
         >
       </div>
     {/if}
-  </PopoverContent>
+  </FilamentPopover>
 </Popover>
 
 {#snippet searchBox()}
@@ -657,7 +657,7 @@
       />
       <!-- eslint-disable-next-line svelte/no-restricted-html-elements -- no primitive draws the borderless 44px picker search -->
       <input
-        class="h-picker-search w-full min-w-0 rounded-sm border-0 bg-transparent ps-picker-control pe-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
+        class="h-picker-search w-full min-w-0 rounded-sm border-0 bg-transparent ps-picker-control pe-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:text-field"
         type="search"
         aria-label={t('printerDetailInfo.filament.search')}
         placeholder={t('printerDetailInfo.filament.search')}
@@ -668,62 +668,9 @@
 {/snippet}
 
 <style>
-  :global(.filament-picker) {
-    inline-size: min(340px, calc(100vw - 1rem));
-  }
-
   /* Two classes outrank the content's own `p-4` without `!important`. */
   :global(.filament-picker[data-part='filament-position-picker']) {
     padding: 0;
-  }
-
-  :global(.filament-picker:has([data-material-picker])) {
-    inline-size: min(420px, calc(100vw - 1rem));
-  }
-
-  @media (min-width: 44rem) {
-    :global(.filament-picker:has([data-picker-expanded])) {
-      inline-size: min(680px, calc(100vw - 1rem));
-      max-block-size: min(
-        calc(100dvh - 1rem),
-        var(--bits-popover-content-available-height, 80dvh)
-      );
-    }
-
-    :global(
-      .filament-picker:has([data-material-picker][data-picker-expanded])
-    ) {
-      inline-size: min(740px, calc(100vw - 1rem));
-    }
-  }
-
-  @media (width < 44rem) {
-    /* The bottom bar of a narrow screen lies over the page, and the room
-       bits-ui reports does not count it. */
-    :global(.filament-picker[data-part='filament-position-picker']) {
-      max-block-size: min(
-        43rem,
-        calc(100dvh - 4.5rem),
-        calc(var(--bits-popover-content-available-height, 80dvh) - 3.75rem)
-      );
-    }
-
-    /* The stacked panel can use the viewport above the bottom bar when neither
-       side of its trigger fits. bits-ui writes the wrapper's position as an inline style,
-       which only `!important` outranks. */
-    :global(
-      [data-bits-floating-content-wrapper]:has(
-        > .filament-picker [data-picker-expanded]
-      )
-    ) {
-      position: fixed !important;
-      inset: calc(50% - 1.75rem) auto auto 50% !important;
-      transform: translate(-50%, -50%) !important;
-    }
-
-    :global(.filament-picker:has([data-picker-expanded])) {
-      max-block-size: calc(100dvh - 4.5rem);
-    }
   }
 
   .color-filter {

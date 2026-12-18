@@ -47,7 +47,7 @@ import (
 // changelog_test.go holds the three together.
 const (
 	name    = "buddy3d-camera"
-	release = extension.Version("0.10.4")
+	release = extension.Version("0.11.4")
 )
 
 // The name module.yaml gives the camera's port.
@@ -192,7 +192,7 @@ func (m *module) configure(ctx context.Context, sent Settings, grants wirerpc.Gr
 	// Every step is read before the first failing one stops the start, so the
 	// page can list each one.
 	if state.Address == "" {
-		state.Address = firstAddress()
+		state.Address, state.AddressBridged = findAddress(m.log)
 		state.AddressGuessed = state.Address != ""
 	}
 
@@ -350,6 +350,10 @@ func (m *module) stop() {
 		_ = server.Shutdown(ctx)
 	}
 }
+
+// findAddress is the address the module offers a camera when the operator set
+// none, and whether it is one no camera reaches. A test replaces it.
+var findAddress = hostAddress
 
 // firstAddress is the first IPv4 address of this machine that is not a
 // loopback one, which is where a camera on the same network finds it.

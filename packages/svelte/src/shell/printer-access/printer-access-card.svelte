@@ -7,11 +7,24 @@
   into view, since the server tells no one that a grant changed.
 -->
 <script lang="ts">
+  import UserCheckIcon from '@lucide/svelte/icons/user-check';
   import { onMount } from 'svelte';
 
-  import type { AccessChoice } from '../../domain';
+  import {
+    type AccessChoice,
+    hasOwner,
+    offersClaim,
+    orgRoleOf,
+  } from '../../domain';
   import { t } from '../../i18n';
-  import { ListingState, viewModes } from '../../primitives';
+  import {
+    Alert,
+    AlertDescription,
+    AlertTitle,
+    Button,
+    ListingState,
+    viewModes,
+  } from '../../primitives';
   import { browserStore, matches } from '../settings-people/presentation';
   import AccessList from './access-list.svelte';
   import { peopleRowsOf } from './presentation';
@@ -24,6 +37,7 @@
     grants,
     self,
     store = browserStore(),
+    onOwned,
   }: PrinterAccessCardProps = $props();
 
   let search = $state('');
@@ -54,6 +68,23 @@
 
   const shown = $derived(people.loaded && people.error === undefined);
 
+  const callerOrgRole = $derived(
+    orgRoleOf(people.items.find((account) => account.subject === self)?.role),
+  );
+  // The owner is read from the grants, so no claim is offered before they
+  // were read: an unread list would look like a printer with no owner.
+  const claimOffered = $derived(
+    self !== undefined &&
+      grants.loaded &&
+      offersClaim(callerOrgRole, hasOwner(grants.grants, deviceId)),
+  );
+  const claiming = $derived(self !== undefined && grants.busy(deviceId, self));
+
+  const claim = async (): Promise<void> => {
+    if (self === undefined) return;
+    if (await grants.claimOwnership(deviceId, self)) onOwned?.();
+  };
+
   const reload = (): void => {
     void people.load();
     void grants.load();
@@ -72,11 +103,25 @@
   });
 </script>
 
+{#snippet noOwner()}
+  <Alert variant="warning" role="status">
+    <UserCheckIcon aria-hidden="true" />
+    <AlertTitle>{t('printerAccess.noOwner.heading')}</AlertTitle>
+    <AlertDescription class="flex flex-col items-start gap-3">
+      {t('printerAccess.noOwner.note')}
+      <Button variant="secondary" pending={claiming} onclick={claim}>
+        {t('printerAccess.noOwner.claim')}
+      </Button>
+    </AlertDescription>
+  </Alert>
+{/snippet}
+
 {#if shown}
   <AccessList
     title={t('printerAccess.title')}
     description={t('printerAccess.description')}
     rows={listing.page}
+    notice={claimOffered ? noOwner : undefined}
     waiting={!grants.loaded && grants.error === undefined}
     fault={grants.error}
     {search}

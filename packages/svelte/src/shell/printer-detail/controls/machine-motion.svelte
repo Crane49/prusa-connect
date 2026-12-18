@@ -46,6 +46,7 @@
     onCommand,
     printing,
     bedOnZ,
+    movingPart,
     motion,
     buildVolume,
     printerState,
@@ -54,6 +55,7 @@
   }: SectionProps & {
     printing: boolean;
     bedOnZ: boolean;
+    movingPart?: 'bed' | 'nozzle' | undefined;
     motion?: Snippet<[Snippet<[Snippet]>]> | undefined;
     buildVolume?: Device['build_volume'];
     printerState: PrinterState;
@@ -326,6 +328,7 @@
       homeDisabled={coordinateHomeDisabled}
       busy={motionBusy || sendingMove || expected !== undefined}
       {bedOnZ}
+      {movingPart}
       reason={coordinateReason}
       feedback={coordinateFeedback ? t(coordinateFeedback) : undefined}
       commandPanel={coordinatesOnly ? noAxisActions : commandPanel}

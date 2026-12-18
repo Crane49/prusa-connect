@@ -3,9 +3,12 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,6 +30,11 @@ import (
 // stored part.gcode too.
 const heldLength = 999
 
+// heldGCode is heldLength bytes of G-code.
+func heldGCode() []byte {
+	return []byte(strings.Repeat("G1 X1\n", heldLength/6+1))[:heldLength]
+}
+
 // stickSession is a printer whose stick holds usb/part.gcode, put there by
 // hand, and a folder named usb/dir.gcode. It answers a question about one path
 // the way the firmware does: the node itself, or a refusal for a name it does
@@ -43,13 +51,82 @@ type stickSession struct {
 	commands []connectorapi.Command
 	// hold, when set, keeps a send open until it is closed.
 	hold chan struct{}
+	// deaf makes a held send wait for hold alone, as a driver that does not
+	// watch its context until it opens the content.
+	deaf bool
+	// left, when set, makes a send open the content, leave a reader on it and
+	// return leftWith once the read waits. The reader closes left when its
+	// read ends.
+	left     chan struct{}
+	leftWith error
+	// dropFetch makes a send open the content under a context of its own and
+	// end that context while a read waits, as a device that drops its fetch.
+	dropFetch bool
+	// reading is closed once a read of the content waits for the client. A
+	// send with left or dropFetch goes on only then.
+	reading <-chan struct{}
+	// detached makes a send open the content under a context a stop does not
+	// end, as a driver whose device fetches the file on a request of its own.
+	detached bool
 	// mute makes every question about a path go unanswered.
 	mute bool
+	// slowList delays every answer to a question about a path, which ends
+	// early with the question's context.
+	slowList time.Duration
+	// slowDo delays every command, as a printer slow to start a print.
+	slowDo time.Duration
+	// hidden names held files the listing answers "nothing there" for, as a
+	// printer that refuses a name its own listing does not show.
+	hidden map[string]bool
+	// refuseFirst makes a send to a held name refuse before it opens the
+	// content, as a driver that declares a sequential upload must.
+	refuseFirst bool
+	// reports makes a send report one Progress with nothing sent before it
+	// waits on hold, as a printer that accepted the transfer.
+	reports bool
+	// reportAfter delays that report, and a send that ends meanwhile ends
+	// without reporting.
+	reportAfter time.Duration
+	// lost makes a send fail as one whose connection to the printer went away
+	// before the printer answered.
+	lost bool
 	// refuse, when set, is the machine reason every command is refused with.
 	refuse string
 	// fail, when set, is the machine reason every command is taken and then
 	// fails with.
 	fail string
+	// room, when set, is the most a send may carry. A larger file is refused
+	// before its content is opened.
+	room int64
+	// reopen makes a send open its content a second time once it has read it.
+	reopen bool
+	// landed, when set, keeps a send open after its last byte until it is
+	// closed.
+	landed chan struct{}
+	// read is what the sends read, in order.
+	read []string
+	// readOnly, when set, makes a send read that many bytes and return as if
+	// the file landed.
+	readOnly int
+	// panics makes a send panic once it has opened the content.
+	panics bool
+	// kept is the reader of the last send, kept after the send returned.
+	kept io.Reader
+	// asked counts the questions about a path.
+	asked int
+	// offered counts the sends the driver was given.
+	offered int
+	// checks, when set, is what CheckArguments answers, as a driver that reads
+	// an opaque argument does.
+	checks error
+}
+
+// CheckArguments answers checks, as a driver that checks its arguments does.
+func (s *stickSession) CheckArguments(connectorapi.Command) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.checks
 }
 
 func newStickSession(serial string) *stickSession {
@@ -72,13 +149,29 @@ func newStickSession(serial string) *stickSession {
 	}
 }
 
-func (s *stickSession) List(_ context.Context, path string) (connectorapi.Listing, error) {
+func (s *stickSession) List(ctx context.Context, path string) (connectorapi.Listing, error) {
+	s.mu.Lock()
+	slow := s.slowList
+	s.mu.Unlock()
+	if slow > 0 {
+		select {
+		case <-time.After(slow):
+		case <-ctx.Done():
+			return connectorapi.Listing{}, ctx.Err()
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.asked++
+
 	file, found := s.files[path]
-	if !found || s.mute {
+	if s.mute {
 		return connectorapi.Listing{}, errors.New("FILE_NOT_FOUND")
+	}
+
+	if !found || s.hidden[path] {
+		return connectorapi.Listing{}, errors.Join(connectorapi.ErrListingRefused, connectorapi.ErrNothingAtPath)
 	}
 
 	return connectorapi.Listing{Directory: file}, nil
@@ -100,10 +193,34 @@ func (*stickSession) DeleteFolder(context.Context, string) error { return nil }
 
 func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 	s.mu.Lock()
-	hold := s.hold
+	s.offered++
+	hold, reports, after, lost := s.hold, s.reports, s.reportAfter, s.lost
 	s.mu.Unlock()
 
-	if hold != nil {
+	if reports && up.Progress != nil {
+		if after > 0 {
+			select {
+			case <-time.After(after):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+
+		up.Progress(connectorapi.Progress{Total: up.Content.Size()})
+	}
+
+	if lost {
+		return connectorapi.CommandUnanswered.New("the printer gave no answer")
+	}
+
+	s.mu.Lock()
+	deaf := s.deaf
+	s.mu.Unlock()
+
+	switch {
+	case hold != nil && deaf:
+		<-hold
+	case hold != nil:
 		select {
 		case <-hold:
 		case <-ctx.Done():
@@ -111,18 +228,97 @@ func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 		}
 	}
 
-	reader, err := up.Content.Open(ctx, 0)
+	s.mu.Lock()
+	_, taken := s.files[up.Path]
+	refuseFirst := s.refuseFirst
+	s.mu.Unlock()
+
+	if refuseFirst && taken {
+		return connectorapi.TransferRefused.New("the printer would not take the file").
+			With(fault.StringParam("machine_reason", machineFileExists)).
+			Wrap(connectorapi.ErrTransferRefused)
+	}
+
+	s.mu.Lock()
+	room, reopen, landed, readOnly, panics := s.room, s.reopen, s.landed, s.readOnly, s.panics
+	left, leftWith, dropFetch, detached, reading := s.left, s.leftWith, s.dropFetch, s.detached, s.reading
+	s.mu.Unlock()
+
+	if dropFetch {
+		return dropTheFetch(ctx, up.Content, reading)
+	}
+
+	if room > 0 && up.Content.Size() > room {
+		return connectorapi.TransferRefused.New("the printer would not take the file").
+			With(fault.StringParam("machine_reason", "NO_SPACE")).
+			Wrap(connectorapi.ErrTransferRefused)
+	}
+
+	opening := ctx
+	if detached {
+		opening = context.WithoutCancel(ctx)
+	}
+
+	reader, err := up.Content.Open(opening, 0)
 	if err != nil {
 		return err
 	}
 
-	_, _ = io.Copy(io.Discard, reader)
+	if panics {
+		panic("the driver broke")
+	}
+
+	if left != nil {
+		go func() {
+			defer close(left)
+
+			_, _ = io.Copy(io.Discard, reader)
+		}()
+
+		<-reading
+
+		return leftWith
+	}
+
+	source := io.Reader(reader)
+	if readOnly > 0 {
+		source = io.LimitReader(reader, int64(readOnly))
+	}
+
+	got, err := io.ReadAll(source)
 	_ = reader.Close()
+
+	s.mu.Lock()
+	s.kept = reader
+	s.mu.Unlock()
+
+	if err != nil {
+		return fmt.Errorf("read the file: %w", err)
+	}
+
+	if reopen {
+		again, openErr := up.Content.Open(ctx, 0)
+		if openErr != nil {
+			return openErr
+		}
+
+		_ = again.Close()
+	}
+
+	if landed != nil {
+		select {
+		case <-landed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, taken := s.files[up.Path]; taken {
+	s.read = append(s.read, string(got))
+
+	if _, held := s.files[up.Path]; held {
 		return connectorapi.TransferRefused.New("the printer would not take the file").
 			With(fault.StringParam("machine_reason", machineFileExists)).
 			Wrap(connectorapi.ErrTransferRefused)
@@ -139,6 +335,10 @@ func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 }
 
 func (s *stickSession) Do(_ context.Context, command connectorapi.Command) (connectorapi.Result, error) {
+	s.mu.Lock()
+	slow := s.slowDo
+	s.mu.Unlock()
+	time.Sleep(slow)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -196,11 +396,57 @@ func (s *stickSession) deletes() []string {
 	return append([]string(nil), s.deleted...)
 }
 
+// offers is how many sends the driver was given.
+func (s *stickSession) offers() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.offered
+}
+
 func (s *stickSession) sends() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	return append([]string(nil), s.sent...)
+}
+
+// dropTheFetch opens content under a context of its own, starts reading it,
+// and ends that context once the read waits. It returns what the read
+// returned.
+func dropTheFetch(ctx context.Context, content connectorapi.Content, reading <-chan struct{}) error {
+	fetch, drop := context.WithCancel(ctx)
+
+	reader, err := content.Open(fetch, 0)
+	if err != nil {
+		drop()
+
+		return err
+	}
+
+	read := make(chan error, 1)
+
+	go func() {
+		_, readErr := io.ReadAll(reader)
+		read <- readErr
+	}()
+
+	<-reading
+	drop()
+
+	err = <-read
+	_ = reader.Close()
+
+	return fmt.Errorf("the device dropped its fetch: %w", err)
+}
+
+// keptReader is the reader of the last send once it read the file, nil
+// before.
+func (s *stickSession) keptReader() io.Reader {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.kept
 }
 
 func (s *stickSession) given() []connectorapi.Command {
@@ -223,9 +469,17 @@ type stickRig struct {
 func newStickRig(t *testing.T) stickRig {
 	t.Helper()
 
+	return newStickRigWith(t, nil)
+}
+
+// newStickRigWith is newStickRig with a printer that declares extra beside the
+// baseline.
+func newStickRigWith(t *testing.T, extra connectorapi.Set) stickRig {
+	t.Helper()
+
 	root := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(root, "part.gcode"), make([]byte, heldLength), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "other.gcode"), make([]byte, heldLength), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "part.gcode"), heldGCode(), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "other.gcode"), heldGCode(), 0o600))
 
 	graph := newGraph(t)
 	plane := planeReading(t, graph, stageOne(t, root))
@@ -238,6 +492,7 @@ func newStickRig(t *testing.T) stickRig {
 		connectorapi.Capability(httpapi.StartPrintVerb):           {Flag: true},
 		connectorapi.Capability(httpapi.StartPrintVerb + "#path"): {Flag: true, Kind: connectorapi.KindString},
 	}
+	maps.Copy(baseline, extra)
 
 	host := plane.Arrivals("test", baseline, capability.NewResolver(profile.Registry{}, discard()), "")
 
@@ -353,6 +608,42 @@ func TestKeepBothPrintStartsTheFileItSent(t *testing.T) {
 	require.Equal(t, "usb/part[1].gcode", commands[len(commands)-1].Args[httpapi.StartPrintPathArgument])
 }
 
+// A start reserved under the path asked for and sent under keep_both's free
+// name says so on its settled frame. Its requested frame was published before
+// the name was chosen, so without it the record names the printer's other
+// file, the one keep_both kept.
+func TestAKeepBothStartRecordsThePathItWasSentWith(t *testing.T) {
+	t.Parallel()
+
+	rig := newStickRig(t)
+	stored := storeCommands(t, rig.plane)
+
+	request := partPrint()
+	request.KeepBoth = true
+
+	result, err := rig.plane.Print(t.Context(), rig.owner, rig.id, request)
+	require.NoError(t, err)
+	require.Equal(t, "usb/part[1].gcode", result.Path)
+
+	requested := <-stored.requested
+	require.Equal(t, "usb/part.gcode", requested.Args[httpapi.StartPrintPathArgument])
+
+	settled := stored.awaitSettled(t)
+	require.Equal(t, requested.CommandID, settled.CommandID)
+	require.Equal(t, map[string]string{httpapi.StartPrintPathArgument: "usb/part[1].gcode"}, settled.Substituted)
+	require.Empty(t, stored.requested, "the start command was requested a second time")
+
+	// A start sent under the path it was asked for substitutes nothing.
+	fresh := partPrint()
+	fresh.Path = "usb/fresh.gcode"
+
+	_, err = rig.plane.Print(t.Context(), rig.owner, rig.id, fresh)
+	require.NoError(t, err)
+
+	<-stored.requested
+	require.Empty(t, stored.awaitSettled(t).Substituted)
+}
+
 // Both answers to a held name at once is refused before anything is asked.
 func TestKeepBothAndReplaceTogetherAreRefused(t *testing.T) {
 	t.Parallel()
@@ -372,6 +663,22 @@ func TestKeepBothAndReplaceTogetherAreRefused(t *testing.T) {
 
 	require.Empty(t, rig.session.sends())
 	require.Empty(t, rig.session.deletes())
+}
+
+// A size checks a file the printer holds, so a print from a storage that
+// names one is refused before anything is sent.
+func TestASizeWithAStorageIsRefused(t *testing.T) {
+	t.Parallel()
+
+	rig := newStickRig(t)
+
+	sized := partPrint()
+	sized.Size = 222
+
+	_, err := rig.plane.Print(t.Context(), rig.owner, rig.id, sized)
+	require.Truef(t, fault.HasCode(err, httpfault.CodeRequestInvalid()), "the print answered %v", err)
+
+	require.Empty(t, rig.session.sends())
 }
 
 // A printer that holds every numbered name refuses the send as a taken name
@@ -418,7 +725,7 @@ func TestANameTakenByAReadOnlyFileSaysSo(t *testing.T) {
 	upload := httpapi.DeviceUpload{Storage: "bench", Source: "part.gcode", Path: "usb/part.gcode"}
 
 	_, err := rig.plane.Send(t.Context(), rig.owner, rig.id, upload)
-	require.Falsef(t, readOnlyParam(t, err), "a writable file was said to be read-only: %v", err)
+	require.Falsef(t, boolParam(t, err, "read_only"), "a writable file was said to be read-only: %v", err)
 
 	rig.session.mu.Lock()
 	held := rig.session.files["usb/part.gcode"]
@@ -427,12 +734,11 @@ func TestANameTakenByAReadOnlyFileSaysSo(t *testing.T) {
 	rig.session.mu.Unlock()
 
 	_, err = rig.plane.Send(t.Context(), rig.owner, rig.id, upload)
-	require.Truef(t, readOnlyParam(t, err), "a read-only file was not said to be: %v", err)
+	require.Truef(t, boolParam(t, err, "read_only"), "a read-only file was not said to be: %v", err)
 }
 
-// readOnlyParam is the read_only param of a FILE_NAME_TAKEN, false when it
-// carries none.
-func readOnlyParam(t *testing.T, err error) bool {
+// boolParam is a bool param of a FILE_NAME_TAKEN, false when it carries none.
+func boolParam(t *testing.T, err error, key string) bool {
 	t.Helper()
 
 	require.Truef(t, isNameTaken(err), "answered %v, want FILE_NAME_TAKEN", err)
@@ -441,7 +747,7 @@ func readOnlyParam(t *testing.T, err error) bool {
 	require.True(t, ok)
 
 	for _, param := range carried.Params() {
-		if param.Key == "read_only" {
+		if param.Key == key {
 			return param.Value.String() == "true"
 		}
 	}
@@ -529,6 +835,30 @@ func TestAFolderIsNeverReplaced(t *testing.T) {
 	_, err := rig.plane.Send(t.Context(), rig.owner, rig.id,
 		httpapi.DeviceUpload{Storage: "bench", Source: "part.gcode", Path: "usb/dir.gcode", Replace: true})
 	require.Truef(t, isNameTaken(err), "a replace of a folder answered %v, want FILE_NAME_TAKEN", err)
+	require.Truef(t, boolParam(t, err, "folder"), "a folder was not said to be one: %v", err)
+	require.False(t, boolParam(t, err, "read_only"))
+	require.Empty(t, rig.session.deletes())
+
+	_, err = rig.plane.Send(t.Context(), rig.owner, rig.id,
+		httpapi.DeviceUpload{Storage: "bench", Source: "part.gcode", Path: "usb/dir.gcode"})
+	require.Truef(t, boolParam(t, err, "folder"), "a send without replace did not say a folder holds the name: %v", err)
+
+	_, err = rig.plane.Send(t.Context(), rig.owner, rig.id,
+		httpapi.DeviceUpload{Storage: "bench", Source: "part.gcode", Path: "usb/part.gcode"})
+	require.Falsef(t, boolParam(t, err, "folder"), "a file was said to be a folder: %v", err)
+}
+
+// Keep both is the way out of a folder that holds the name: the file lands at
+// the numbered name and the folder stays.
+func TestKeepBothOntoAFolderLandsAtTheNumberedName(t *testing.T) {
+	t.Parallel()
+
+	rig := newStickRig(t)
+
+	sent, err := rig.plane.Send(t.Context(), rig.owner, rig.id,
+		httpapi.DeviceUpload{Storage: "bench", Source: "part.gcode", Path: "usb/dir.gcode", KeepBoth: true})
+	require.NoError(t, err)
+	require.Equal(t, "usb/dir[1].gcode", sent.Path)
 	require.Empty(t, rig.session.deletes())
 }
 
@@ -548,7 +878,7 @@ func TestPrintingAFileThisServerSentThereStartsItWithoutSending(t *testing.T) {
 	require.Len(t, rig.session.sends(), 1)
 	require.Len(t, rig.session.deletes(), 1)
 
-	started, err := rig.plane.StartPrint(t.Context(), rig.owner, rig.id, partPrint())
+	started, err := rig.plane.StartPrint(t.Context(), rig.owner, rig.id, partPrint(), 0)
 	require.NoError(t, err)
 	require.Nil(t, started.Transfer, "a module's print of the held file opened a transfer")
 
@@ -571,8 +901,8 @@ func TestPrintingOverACopyThatIsNotThisFileAsks(t *testing.T) {
 			rig.sendOwnCopy(t)
 
 			stored := filepath.Join(rig.root, "part.gcode")
-			sliced := make([]byte, heldLength)
-			sliced[0] = 'G'
+			sliced := heldGCode()
+			sliced[1] = '0'
 			require.NoError(t, os.WriteFile(stored, sliced, 0o600))
 			later := time.Now().Add(time.Hour)
 			require.NoError(t, os.Chtimes(stored, later, later))
@@ -618,7 +948,7 @@ func TestACopyIsFoundByEitherSpellingOfItsName(t *testing.T) {
 	held := rig.session.files["usb/part.gcode"]
 	rig.session.mu.Unlock()
 
-	require.True(t, rig.plane.copies.holds(rig.id, httpapi.DeviceUpload(upper), identityOfStored(t, rig), held))
+	require.True(t, rig.plane.copies.holds(rig.id, upper.Upload(), identityOfStored(t, rig), held))
 }
 
 func identityOfStored(t *testing.T, rig stickRig) string {
@@ -857,4 +1187,42 @@ func TestAFailedCommandOfAnotherVerbIsNoFailedStart(t *testing.T) {
 		With(fault.StringParam("verb", connectorapi.VerbFileUpload.String()))
 
 	require.NoError(t, failedStart(failed, "usb/part.gcode"))
+}
+
+// A stored file sent to a printer under a print extension its stored name
+// does not have, and whose head is not G-code, is refused before the printer
+// is asked anything, by a send and by a print alike.
+func TestAStoredFileRenamedToAPrintOnTheWayIsNeverSent(t *testing.T) {
+	t.Parallel()
+
+	rig := newStickRig(t)
+	require.NoError(t, os.WriteFile(filepath.Join(rig.root, "junk.exe"), []byte("MZ\x90\x00\x03\x00"), 0o600))
+
+	_, err := rig.plane.Send(t.Context(), rig.owner, rig.id,
+		httpapi.DeviceUpload{Storage: "bench", Source: "junk.exe", Path: "usb/junk.gcode"})
+	require.Truef(t, fault.HasCode(err, fault.StorageNotAPrintFile.Code()),
+		"a send of a file that is not a print answered %v, want NOT_A_PRINT_FILE", err)
+
+	_, err = rig.plane.Print(t.Context(), rig.owner, rig.id,
+		httpapi.DevicePrint{Storage: "bench", Source: "junk.exe", Path: "usb/junk.gcode"})
+	require.Truef(t, fault.HasCode(err, fault.StorageNotAPrintFile.Code()),
+		"a print of a file that is not a print answered %v, want NOT_A_PRINT_FILE", err)
+
+	require.Empty(t, rig.session.sends(), "the printer was sent a file that is not a print")
+	require.Empty(t, rig.session.given(), "the printer was told to start a file that is not a print")
+}
+
+// A file stored under a print name is sent whatever its head: it was checked
+// on upload, or stored before uploads were checked, and such a file must keep
+// reaching the printer.
+func TestAStoredPrintFileIsSentWhateverItsHead(t *testing.T) {
+	t.Parallel()
+
+	rig := newStickRig(t)
+	require.NoError(t, os.WriteFile(filepath.Join(rig.root, "old.gcode"), []byte("no command on any line\n"), 0o600))
+
+	_, err := rig.plane.Send(t.Context(), rig.owner, rig.id,
+		httpapi.DeviceUpload{Storage: "bench", Source: "old.gcode", Path: "usb/old.gcode"})
+	require.NoError(t, err)
+	require.NotEmpty(t, rig.session.sends(), "a stored print file was not sent")
 }

@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -709,4 +710,174 @@ func TestAFrameInAPersonsNameNeedsTheirOpenRequest(t *testing.T) {
 
 	require.Equal(t, []string{"user:alice", ""}, inner.saw)
 	require.Nil(t, h.vouchCameras(instance, nil), "a host with no cameras served a door")
+}
+
+// waitingFleet is a fleet whose Print and Send wait for the printer to accept a
+// file. They answer when accept is closed, and fail with the call's own
+// context when it ends first, as the core does for a transfer it stops.
+type waitingFleet struct {
+	recordingFleet
+
+	accept chan struct{}
+	asked  chan struct{}
+}
+
+func (w *waitingFleet) wait(ctx context.Context) error {
+	w.asked <- struct{}{}
+
+	select {
+	case <-w.accept:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (w *waitingFleet) Print(ctx context.Context, _ deviceapi.PrintParams) (deviceapi.Started, error) {
+	return deviceapi.Started{}, w.wait(ctx)
+}
+
+func (w *waitingFleet) Send(ctx context.Context, _ deviceapi.SendParams) (deviceapi.Sent, error) {
+	return deviceapi.Sent{}, w.wait(ctx)
+}
+
+func newWaitingFleet() *waitingFleet {
+	return &waitingFleet{accept: make(chan struct{}), asked: make(chan struct{}, 4)}
+}
+
+// A call that waits for the printer ends when the person's last open request
+// on the instance ends, so the core stops a file the printer has not accepted.
+// Another open request of the same person keeps the wait alive.
+func TestAWaitingCallEndsWithThePersonsLastRequest(t *testing.T) {
+	t.Parallel()
+
+	for name, call := range map[string]func(context.Context, deviceapi.Fleet) error{
+		"print": func(ctx context.Context, f deviceapi.Fleet) error {
+			_, err := f.Print(ctx, deviceapi.PrintParams{Principal: "user:alice", AcceptWithinMS: 55000})
+
+			return err
+		},
+		"send": func(ctx context.Context, f deviceapi.Fleet) error {
+			_, err := f.Send(ctx, deviceapi.SendParams{Principal: "user:alice", AcceptWithinMS: 55000})
+
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			instance := sinkRef(t, "planner")
+			h := &Host{}
+			inner := newWaitingFleet()
+			fleet := h.vouchFleet(instance, inner)
+
+			first := h.flights.board(instance, "user:alice", nil)
+			second := h.flights.board(instance, "user:alice", nil)
+
+			ended := make(chan error, 1)
+
+			go func() { ended <- call(t.Context(), fleet) }()
+
+			<-inner.asked
+
+			first()
+
+			select {
+			case err := <-ended:
+				t.Fatalf("the wait ended with %v while another request of the person was open", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+
+			second()
+
+			select {
+			case err := <-ended:
+				require.ErrorIs(t, err, context.Canceled)
+			case <-time.After(5 * time.Second):
+				t.Fatal("the wait outlived the person's last request")
+			}
+		})
+	}
+}
+
+// A call that is answered before its request ends is not touched by the end:
+// the accepted transfer runs on its own context in the core.
+func TestAnAcceptedCallIsAnsweredWhateverHappensToTheRequestAfterwards(t *testing.T) {
+	t.Parallel()
+
+	instance := sinkRef(t, "planner")
+	h := &Host{}
+	inner := newWaitingFleet()
+	fleet := h.vouchFleet(instance, inner)
+
+	leave := h.flights.board(instance, "user:alice", nil)
+
+	ended := make(chan error, 1)
+
+	go func() {
+		_, err := fleet.Print(t.Context(), deviceapi.PrintParams{Principal: "user:alice", AcceptWithinMS: 55000})
+		ended <- err
+	}()
+
+	<-inner.asked
+	close(inner.accept)
+
+	require.NoError(t, <-ended)
+
+	leave()
+}
+
+// A call that asks for no wait, names no principal or acts as a node keeps the
+// context it was given: the end of a request changes nothing for it.
+func TestACallThatWaitsForNobodyIsNotEndedWithARequest(t *testing.T) {
+	t.Parallel()
+
+	for name, params := range map[string]deviceapi.PrintParams{
+		"no wait":      {Principal: "user:alice"},
+		"no principal": {AcceptWithinMS: 55000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			instance := sinkRef(t, "planner")
+			h := &Host{}
+			inner := newWaitingFleet()
+			fleet := h.vouchFleet(instance, inner)
+
+			leave := h.flights.board(instance, "user:alice", nil)
+
+			ended := make(chan error, 1)
+
+			go func() {
+				_, err := fleet.Print(t.Context(), params)
+				ended <- err
+			}()
+
+			<-inner.asked
+
+			leave()
+
+			select {
+			case err := <-ended:
+				t.Fatalf("the call ended with %v when a request ended", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+
+			close(inner.accept)
+			require.NoError(t, <-ended)
+		})
+	}
+}
+
+// A person who has no open request on the instance is refused, for a call
+// that waits as for any other.
+func TestAWaitingCallForAPersonWithNoRequestIsRefused(t *testing.T) {
+	t.Parallel()
+
+	instance := sinkRef(t, "planner")
+	h := &Host{}
+	fleet := h.vouchFleet(instance, newWaitingFleet())
+
+	_, err := fleet.Print(t.Context(), deviceapi.PrintParams{Principal: "user:alice", AcceptWithinMS: 55000})
+	require.ErrorIs(t, err, deviceapi.ErrDenied)
 }

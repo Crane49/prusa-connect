@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -27,6 +28,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
 	"github.com/prusa3d/prusa-connect/sdk/event"
+	"github.com/prusa3d/prusa-connect/sdk/fault"
 )
 
 // TestASimulatedPrinterReportsItsStoragesAndItsFiles is the file half of the
@@ -831,6 +833,55 @@ func TestAnUnfinishedReadMayBeAskedAgain(t *testing.T) {
 	require.Contains(t, mustJSON(t, payload.Params), "usb")
 }
 
+// A read a driver reports as unanswered because its command deadline ran out,
+// or that the host stopped at its bound, is one the printer did not finish, so
+// a caller may ask for it again.
+func TestAReadThatRanOutOfTimeMayBeAskedAgain(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]error{
+		"the command deadline": connectorapi.CommandUnanswered.New("the printer had not answered").
+			Wrap(fmt.Errorf("the command deadline: %w", context.DeadlineExceeded)),
+		"the host bound": fmt.Errorf("the read outlived its bound: %w", context.DeadlineExceeded),
+	}
+
+	for name, err := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			payload := listingFault("usb", err)
+			require.Equal(t, httpfault.CodeListingUnfinished(), payload.Code)
+			require.True(t, payload.Retryable)
+			require.Contains(t, mustJSON(t, payload.Params), "usb")
+		})
+	}
+}
+
+// A listing the printer refused, a connection that went and an answer that
+// could not be read are not a read that ran out of time, so each keeps its own
+// code and the caller is not told to ask again.
+func TestAListingFailureThatIsNotATimeoutKeepsItsCode(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]*fault.Fault{
+		"refused": connectorapi.ListingRefused.New("FILE_NOT_FOUND"),
+		"a connection that went": connectorapi.CommandUnanswered.New("the connection went before the printer answered").
+			Wrap(errors.New("the printer disconnected")),
+		"an answer that could not be read": connectorapi.CommandUnanswered.New("the answer could not be read").
+			Wrap(errors.New("invalid character in the answer")),
+	}
+
+	for name, err := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			payload := listingFault("usb", err)
+			require.Equal(t, err.Code(), payload.Code)
+			require.NotEqual(t, httpfault.CodeListingUnfinished(), payload.Code)
+		})
+	}
+}
+
 // A module that asks for what this server holds of a path is answered at
 // once. Nothing held is answered with no rows while the read it starts runs,
 // and the rows that read brought are answered after it without the printer.
@@ -932,6 +983,32 @@ func TestAModuleListingWaitsForThePrinter(t *testing.T) {
 
 	close(session.release)
 	require.NotEmpty(t, (<-answered).Items)
+}
+
+// A module that reads a folder which ran out of time is told the printer did
+// not finish it, the answer a page gets, and may ask again. Any other failure
+// keeps its own code.
+func TestAModuleListingThatRanOutOfTimeMayBeAskedAgain(t *testing.T) {
+	t.Parallel()
+
+	session := newListingSession("SIM-FILES-MODULE-TIMEOUT")
+	session.refuse = connectorapi.CommandUnanswered.New("the printer had not answered").
+		Wrap(fmt.Errorf("the command deadline: %w", context.DeadlineExceeded))
+	plane, id, owner := arriveListing(t, session, session.patches)
+
+	_, err := plane.FilesNow(t.Context(), owner, id, "usb")
+	require.Error(t, err)
+
+	raised, ok := errors.AsType[*fault.Fault](err)
+	require.True(t, ok)
+	require.Equal(t, httpfault.CodeListingUnfinished(), raised.Code())
+	require.ErrorIs(t, moduleRefusal(err), deviceapi.ErrListingUnfinished)
+
+	session.refuse = connectorapi.ListingRefused.New("FILE_NOT_FOUND")
+
+	_, err = plane.FilesNow(t.Context(), owner, id, "other")
+	require.Error(t, err)
+	require.NotErrorIs(t, moduleRefusal(err), deviceapi.ErrListingUnfinished)
 }
 
 // A stick pulled out after the printer connected reaches a reader who asks

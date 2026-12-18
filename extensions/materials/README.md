@@ -217,13 +217,134 @@ connected, offers Unassign instead. The module applies these rules:
   tool that does not report its material accepts the change.
 - A printer in a state the rules do not trust, such as ATTENTION, refuses it.
 - A tool that reports a loaded material accepts only a material that matches.
+  A name that is no known type, such as a custom filament name, accepts any
+  material, and the material stays when the printer reports the name again.
+  Another custom name puts the printer's material on the tool, because the
+  filament changed while the module did not see the tool empty.
 - A tool that reports itself empty refuses an assignment.
-- A tool whose spool the printer read off an NFC tag refuses an assignment.
-  A person may still unassign it.
-- An offline printer accepts a change, because its report may be old.
+- A tool that read an NFC tag that no spool in stock carries accepts a
+  material or a spool by the rule above, as cloud Connect does. It stays on
+  the tool while the printer reports the same tag with the same values.
+- A tool that read the NFC tag of a spool in stock refuses any other spool
+  or material with `nfc`, because the tag names that spool. A person may
+  still unassign it.
+- An offline printer accepts a change, because its report may be old. A
+  tool whose last report named the tag of a spool in stock still refuses
+  with `nfc`, and the next report would put that spool back anyway.
 
 `GET /printers/{device}/tools` says why a change would be refused, and the
 tab shows that reason behind an info mark beside the disabled buttons.
+
+Materials follows each load from its start on hosts that send
+`device.state.changed` events. If the tool reports its material, the
+operator can pick a material or spool while the printer is busy. The picker
+sends it to `PUT /printers/{device}/tools/{tool}` with `after_load`, the
+`load_id` of the tool. Materials keeps the choice in memory and answers 202.
+When the printer returns to standby, STOPPED included, Materials assigns the
+choice by the rules above, as the person who picked it. Their right to operate
+the printer was checked when they picked it, and is not checked again then.
+
+- The tool must have reported itself empty at some point of the load. A
+  load into an empty tool starts empty, and a filament change empties the
+  tool after the unload. A change cancelled before the unload ends with the
+  old filament in, so it discards the choice with `not-loaded`. An MMU slot
+  is exempt, since a load to the nozzle does not change the slot's filament.
+  `not-loaded` means Materials did not see the tool empty. That can also
+  happen when Materials misses a short empty report, because it reads only
+  the newest telemetry of each event window.
+- A choice the rules refuse then is discarded with their reason, such as
+  `reported-loaded` for a tool that reports another material.
+- A spool that went on another tool, was archived, or a material or spool
+  that was deleted meanwhile, discards the choice with
+  `spool-on-another-tool`, `spool-archived` or `not-found`.
+- A tool whose spool the printer read off an NFC tag keeps that spool. The
+  choice counts as assigned when it names that spool or its material.
+- A load that ends any other way than in standby discards the choice with
+  `load-interrupted`. The printer disconnected, started to print, started
+  another load, or stopped reporting the tool.
+- A write that fails for another reason is tried again in the next few
+  event windows, then discarded with no reason, and the failure is logged.
+- An assign a person makes on the tool after the load, before Materials
+  writes the choice, replaces the choice.
+- A `PUT` with `after_load` for a load that already finished is checked at
+  once, by the same rules, `not-loaded` included. The picker and the
+  material page send a pick made after the load finished as a normal
+  assign, without `after_load`.
+
+A person can also pick before the load starts, on a printer in standby. The
+page sends the pick to `PUT /printers/{device}/tools/{tool}` with
+`next_load: true`, and then sends the printer the load itself. Materials
+keeps the choice with an empty `load_id` and answers 202. The load the
+printer starts next takes the choice, and from there the rules above apply.
+
+- The printer must be connected and in standby, and the tool must report its
+  material. Else the `PUT` is refused with `printing`, `busy` or
+  `load-interrupted`.
+- The choice waits two minutes for a load to start. After that it is
+  discarded with `not-started`, so a load somebody starts later with another
+  filament does not take it.
+- A print that starts, or a printer that disconnects, ends the wait at once.
+  The choice is discarded with `not-started` then too, because no load
+  started.
+
+The Filament menu of the printer's page is where a person does that.
+Materials exports the component `filament-picker`. A Prusa Connect after
+0.1.0-beta.4 draws it in the menu, in place of the list of filament types.
+The person picks a material or a spool and presses Load. Over a head that
+holds filament the menu changes the filament, and the button says Change.
+Materials keeps the choice, and hands the menu the material's type and a
+colour as `#rrggbb`. The menu sends Load filament or Change filament with
+both, so the printer learns the colour with the load. An MMU slot gets the
+same picker.
+
+- The colour is the picked spool's own, which a spool made from an NFC tag
+  keeps apart from its material's. A material picked with no spool sends the
+  material's colour, and a pick with no colour sends none.
+- A type longer than seven characters is not handed over, because the load
+  is refused for such a name. Neither is one that holds anything but letters,
+  digits, a dash and an underscore. The material's abbreviation is handed
+  over in its place when it fits.
+- When neither fits, the type is handed over empty. The printer then reads
+  the NFC tag of the spool on its holder, or asks for the type on its screen.
+  The picker says so once such a material is picked.
+- Where Materials can keep no choice, the picker draws the menu's own list of
+  types, and a load from it sends a type and no colour. That is a tool that
+  reports no material, a printer that is not in standby and a paused print.
+  It is also a person who may not operate the printer or change the stock.
+- The menu answers the picker what became of the load. When the printer
+  refused it, or the menu did not send it, the picker cancels the choice
+  with `DELETE /printers/{device}/tools/{tool}/pending` and says that no
+  load started. A choice the rules have already assigned or discarded stays.
+  A cancel that fails is said in a message, because the load that ends
+  next on the tool may then take the choice.
+- The menu marks a refusal `unknown` when nobody saw how the load ended.
+  The person left the printer's page, or no answer arrived. Or the server
+  started the command and the record it keeps could not be read. The printer may
+  still run that load, so the picker cancels nothing and says nothing. The
+  choice waits for the load, and two minutes discard it when none starts.
+- The menu sends no load for a pick that comes back after the person moved
+  to another printer or another head, or shut the menu. The picker cancels
+  that choice too.
+- A page that went away before it could cancel leaves the choice waiting.
+  The tool's tile shows it, its picker cancels it, and two minutes discard
+  it.
+- A Prusa Connect up to 0.1.0-beta.4 never asks for the component, and its
+  menu keeps the list of types. So `require.core` did not rise with it.
+
+`GET /printers/{device}/tools` shows the choice as `pending`, with its
+`state`: `waiting`, `assigned` or `discarded`, and the `reason` of a
+discarded one. An assigned choice stays until the next load. So the picker
+can close and the page can reload while the printer loads, and the tool's
+tile shows the choice too. `DELETE /printers/{device}/tools/{tool}/pending`
+cancels a choice that waits, and clears one that was discarded. A cancel
+sent in the moment the load ends can come too late for the write. It still
+answers 204, and the tool then shows the spool as assigned.
+
+Materials keeps the choices in memory, so a restart of the module forgets
+every choice. After a gap in the event stream Materials reads the printers
+again, and a load may have started or ended in the gap unseen. A choice that
+waits is then discarded with `load-interrupted`, also one whose load had not
+started, and one already assigned or discarded stays to be read.
 
 A spool the printer read off an NFC tag shows an NFC mark. Its tile has Add to
 Materials, which creates a spool with the tag's UUID and the source `printer`.
@@ -275,6 +396,7 @@ per tool is not counted.
 | `PUT /printers/{device}/tools/{tool}` | assign a material or a spool to a tool |
 | `DELETE /printers/{device}/tools/{tool}` | unassign a tool |
 | `POST /printers/{device}/tools/{tool}/spool` | add the spool the printer read off its NFC tag |
+| `DELETE /printers/{device}/tools/{tool}/pending` | cancel a material or spool picked during a load |
 | `POST /spools/{id}/merge` | merge a manual spool into the spool a printer read |
 
 ## For other extensions
@@ -394,7 +516,7 @@ prusa-connect-generate-client-sdk -module \
 ```
 
 The bundle imports `bind` from that package and calls
-`bind(host.client).listMaterials()`. There is no `fetch` and no token in a
+`bind(host.client, host.namespace).listMaterials()`. There is no `fetch` and no token in a
 module's browser half: the credential is the session the person already has.
 
 ## Troubleshooting

@@ -491,6 +491,27 @@
   />
 </Story>
 
+<!-- An idle printer names the print it ran last, and the file is gone from it.
+     At phone width the message moves under the name rather than over it. -->
+<Story name="Last print, file gone at phone width" asChild>
+  <div class="max-w-90">
+    <PrinterStatusPanel
+      device={printing('IDLE', {
+        ...JOB,
+        display_name: 'Benchy_Raindrop_Drop_1.gcode',
+        path: '/usb/Benchy_Raindrop_Drop_1.gcode',
+        progress: 0,
+        running: false,
+        state: 'IDLE',
+      })}
+      {telemetry}
+      {commands}
+      now={NOW}
+      files={{ checkHeld: () => Promise.resolve(), holds: () => false }}
+    />
+  </div>
+</Story>
+
 <!-- A printer this server cannot hear from keeps its last reading. -->
 <Story name="Offline" asChild>
   <PrinterStatusPanel

@@ -60,16 +60,20 @@ var (
 	// is asked first and the request carries replace when they agree.
 	// read_only is true for a file the printer refuses to delete now, such as
 	// one open on its screen or still arriving, which is not offered to replace.
+	// folder is true when a folder has the name. A folder is never deleted to
+	// make room, so replace cannot help.
 	PrinterFileNameTaken = Register(DomainPrinter(), "FILE_NAME_TAKEN", statusConflict, Document(
 		"A file of that name is already on the printer",
 		"Ask the person whether to replace the file on the printer. If they agree, send the same "+
 			"request again with replace set to true, which deletes the printer's file first. Otherwise "+
-			"send the file under another name.",
+			"send the file under another name. When folder is true, a folder has that name and replace "+
+			"does not remove it: send the file under another name, or delete the folder first.",
 		RetryNever,
 		ShowDetail,
 		"device_id",
 		"path",
 		"read_only",
+		"folder",
 	))
 
 	// PrinterJobNotFound refuses a print id the caller cannot read.

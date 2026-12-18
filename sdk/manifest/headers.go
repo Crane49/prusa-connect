@@ -38,7 +38,7 @@ type RequestHeader struct {
 //
 //nolint:gochecknoglobals // a closed table read on every request, never written.
 var DefaultRequestHeaders = []string{
-	"accept", "accept-language",
+	"accept", "accept-encoding", "accept-language",
 	"content-language", "content-type",
 	"if-match", "if-modified-since", "if-none-match", "if-range", "if-unmodified-since",
 	"range", "user-agent",

@@ -91,7 +91,7 @@ This operation has no sample: 303 to the issuer. The body is empty and the answe
 
 `POST /api/v1/setup/oidc`. Try the sign-in provider the first run would configure.
 
-Tries an OpenID Connect provider before the wizard is confirmed, without signing anybody in. It reads the discovery document, sends the token endpoint an authorization code nobody issued to learn whether the client id and secret are taken, and opens the authorization endpoint without following its redirect to learn whether the redirect address is. Every step answers 200 with its verdict; a refusal is a failed step, not an error. It takes the one-time setup code in `X-Setup-Code` and answers 409 once the first run is done.
+Tries an OpenID Connect provider before the wizard is confirmed, without signing anybody in. It reads the discovery document, sends the token endpoint an authorization code nobody issued to learn whether the client id and secret are taken, and opens the authorization endpoint without following its redirect to learn whether the redirect address is. Microsoft Entra ID is asked once more for each: a client credentials token for a resource that does not exist, and a silent sign-in. Every step answers 200 with its verdict; a refusal is a failed step, not an error. It takes the one-time setup code in `X-Setup-Code` and answers 409 once the first run is done.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|
@@ -790,9 +790,9 @@ The server answers `200`:
 
 ### `list-accounts` {#list-accounts}
 
-`GET /api/v1/auth/accounts`. List the local accounts.
+`GET /api/v1/auth/accounts`. List the people on this server.
 
-Returns every account this server holds a password for, without the hashes. Each row carries the org role that account holds and every org relation behind it, so a user management page says what each person may do without a request per person. An account with no role can log in and do nothing. Change a role with set-account-role. It takes configure_resource on the auth resource kind, which is what administering this server's identity means in the graph. Any credential that carries the grant will do, an api credential included.
+Returns every local account, without the password hashes. With an OpenID Connect issuer it returns everyone who has signed in there, named by what the issuer last sent. Each row carries the org role that account holds and every org relation behind it, so a user management page says what each person may do without a request per person. An account with no role can log in and do nothing. Change a role with set-account-role. It takes configure_resource on the auth resource kind, which is what administering this server's identity means in the graph. Any credential that carries the grant will do, an api credential included.
 
 - credential: bearer token. The client method is `listAccounts`
 - request body: none

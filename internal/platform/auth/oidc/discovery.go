@@ -26,6 +26,10 @@ var (
 	// ErrNoS256 reports an issuer that does not offer S256, which OAuth 2.1
 	// requires and this client will not downgrade from.
 	ErrNoS256 = errors.New("oidc: issuer does not support S256 code challenges")
+	// ErrUnlistedPKCE reports a document that does not list its PKCE methods,
+	// for a public client. Microsoft Entra ID publishes such a document and
+	// supports S256.
+	ErrUnlistedPKCE = errors.New("oidc: discovery document does not list its PKCE methods")
 )
 
 // discoveryPath is fixed by OpenID Connect Discovery 1.0 section 4.
@@ -35,6 +39,9 @@ const discoveryPath = "/.well-known/openid-configuration"
 const maxMetadataBytes = 1 << 20
 
 // Metadata is the part of an issuer's discovery document this client uses.
+// CodeChallengeMethodsSupported is nil when the document has no such key or
+// sets it to null, and empty when it lists none. check treats the two
+// differently.
 type Metadata struct {
 	Issuer                        string   `json:"issuer"`
 	AuthorizationEndpoint         string   `json:"authorization_endpoint"`
@@ -54,7 +61,9 @@ func (m Metadata) AcceptedAlgorithms(haveSecret bool) []string {
 
 // Discover fetches and checks an issuer's metadata. The issuer it returns is
 // the document's own, and an ID token's `iss` is compared against that.
-func Discover(ctx context.Context, client *http.Client, issuer string) (Metadata, error) {
+// haveSecret says whether the client has a client secret, which decides
+// whether a document that does not list its PKCE methods is accepted.
+func Discover(ctx context.Context, client *http.Client, issuer string, haveSecret bool) (Metadata, error) {
 	endpoint, err := url.JoinPath(strings.TrimSuffix(issuer, "/"), discoveryPath)
 	if err != nil {
 		return Metadata{}, fmt.Errorf("build discovery url for %q: %w", issuer, err)
@@ -80,7 +89,7 @@ func Discover(ctx context.Context, client *http.Client, issuer string) (Metadata
 		return Metadata{}, fmt.Errorf("decode %s: %w", endpoint, decodeErr)
 	}
 
-	if checkErr := meta.check(issuer); checkErr != nil {
+	if checkErr := meta.check(issuer, haveSecret); checkErr != nil {
 		return Metadata{}, checkErr
 	}
 
@@ -88,13 +97,30 @@ func Discover(ctx context.Context, client *http.Client, issuer string) (Metadata
 }
 
 // check refuses a document missing anything this client needs.
-func (m Metadata) check(asked string) error {
+//
+// A document with no code_challenge_methods_supported key does not say
+// whether S256 is supported. A confidential client accepts it: the login
+// still sends an S256 challenge, and the client secret authenticates the code
+// exchange whatever the issuer does with the challenge. A public client has
+// only PKCE to protect the code, so it refuses. A list without S256 is a
+// refusal for both.
+func (m Metadata) check(asked string, haveSecret bool) error {
 	if !sameIssuer(m.Issuer, asked) {
 		return fmt.Errorf("%w: asked %q, document says %q", ErrIssuerMismatch, asked, m.Issuer)
 	}
 
 	if m.AuthorizationEndpoint == "" || m.TokenEndpoint == "" || m.JWKSURI == "" {
 		return fmt.Errorf("%w: %q", ErrIncompleteMetadata, m.Issuer)
+	}
+
+	if m.CodeChallengeMethodsSupported == nil {
+		if haveSecret {
+			return nil
+		}
+
+		return fmt.Errorf("%w: %q does not say whether it supports S256 code challenges, "+
+			"which a client with no client secret needs. Set the client secret to use this provider",
+			ErrUnlistedPKCE, m.Issuer)
 	}
 
 	if !slices.Contains(m.CodeChallengeMethodsSupported, ChallengeMethodS256) {

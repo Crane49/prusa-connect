@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf';
 
+  import { NozzleIcon } from '../telemetry-icon';
   import Slider from './slider.svelte';
 
   const { Story } = defineMeta({
@@ -15,6 +16,10 @@
   });
 </script>
 
+{#snippet nozzleThumb()}
+  <NozzleIcon aria-hidden="true" class="size-3" />
+{/snippet}
+
 <Story name="Default" />
 
 <Story
@@ -26,6 +31,12 @@
 
 <!-- `primary` is for a value that sets the machine, such as a print speed. -->
 <Story name="Primary Tone" args={{ tone: 'primary', 'aria-label': 'Speed' }} />
+
+<!-- A thumb can carry a picture of what it moves, as the Z slider of a printer does. -->
+<Story
+  name="Icon In The Thumb"
+  args={{ tone: 'primary', thumb: nozzleThumb }}
+/>
 
 <Story
   name="Arrow Keys Move The Thumb And Aria Valuenow Follows"

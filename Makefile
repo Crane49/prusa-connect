@@ -1,6 +1,6 @@
 # Run `make` to see the list of available commands.
 
-.PHONY: help run demo-modules demo install-deps install-hooks generate-printer-config certificate-server certificate-prusa certificate-all server-up server-down server-restart status logs build sync-version build-config _build-full-binary build-full build-ci build-minimal _printer-build-inputs build-printer build-cross _build-cross-full _build-cross-minimal print-build-tags compose-build compose-check _ensure-pnpm clean clean-js clean-frontend clean-docs test test-unit test-race test-race-linux test-engines test-engines-down module-database-e2e upgrade-process-e2e test-adapters fixtures-up fixtures-down postgres-dev-up postgres-dev-down postgres-dev-reset test-matrix test-matrix-full test-e2e test-firmware mini404-smoke firmware-up test-printer test-minimal test-config test-full coverage coverage-integration journey-check oidc-providers-check preflight test-shard go-cache-warm ci-local ci-local-fast ci-local-list pre-commit lint lint-fix style-check arch-check workflows-check secrets-check makefile-check changelog-check changelog-new changelog-preview commit-style-check adr-new migration-new hooks-check go-version-check vuln-check binary-check deadcode-check sdk-check side-modules-check api-check api-accept vocab-check vocab-accept generate-error-codes error-codes-check generate-extensions extensions-check generate-capabilities capabilities-check generate-resource-kinds resource-kinds-check generate-authz-vocabulary authz-vocabulary-check generate-event-types event-types-check generate-slots slots-check generate-device-issues device-issues-check generate-device-models device-models-check generate-printer-error-codes generate-wire-protocol wire-check generate-openapi openapi-check docs install-docs-deps docs-site-check docs-links-check docs-tables-check docs-check generate-config-reference config-reference-check generate-sdk-reference sdk-reference-check docs-up docs-down _client-sdk-deps client-sdk-build generate-client-sdk client-sdk-check client-sdk-install-check fractal-client-build _client-ui-deps client-ui-build client-ui-lint client-ui-svelte-check client-ui-test client-ui-storybook client-ui-check _app-deps frontend-build frontend-storybook-deps frontend-storybook design-check fleet-stats-ui-build frontend-check embed-app embedded-app-check clean-app registry-up registry-down registry-reset registry-publish registry-status registry-use scaffold-driver new-module example-spools-check docker-check docker-clean mockup-up mockup-status mockup-seed mockup-check mockup-down release-alpha release-beta release-stable
+.PHONY: help run demo-modules demo watch install-deps install-hooks generate-printer-config certificate-server certificate-prusa certificate-all server-up server-down server-restart status logs build sync-version build-config _build-full-binary build-full build-ci build-minimal _printer-build-inputs build-printer build-cross _build-cross-full _build-cross-minimal print-build-tags compose-build compose-check _ensure-pnpm clean clean-js clean-frontend clean-docs test test-unit test-race test-race-linux test-engines test-engines-down module-database-e2e upgrade-process-e2e test-adapters fixtures-up fixtures-down postgres-dev-up postgres-dev-down postgres-dev-reset test-matrix test-matrix-full test-e2e test-firmware mini404-smoke firmware-up test-printer test-minimal test-config test-full coverage coverage-integration journey-check fractal-check fractal-up fractal-down oidc-providers-check preflight test-shard go-cache-warm ci-local ci-local-fast ci-local-list pre-commit lint lint-fix style-check arch-check workflows-check secrets-check makefile-check changelog-check changelog-new changelog-preview commit-style-check adr-new migration-new hooks-check go-version-check vuln-check binary-check deadcode-check sdk-check side-modules-check api-check api-accept vocab-check vocab-accept generate-error-codes error-codes-check generate-extensions extensions-check generate-capabilities capabilities-check generate-resource-kinds resource-kinds-check generate-authz-vocabulary authz-vocabulary-check generate-event-types event-types-check generate-slots slots-check generate-device-issues device-issues-check generate-device-models device-models-check generate-printer-error-codes generate-wire-protocol wire-check generate-openapi openapi-check docs install-docs-deps docs-site-check docs-links-check docs-tables-check docs-check generate-config-reference config-reference-check generate-sdk-reference sdk-reference-check docs-up docs-down _client-sdk-deps client-sdk-build generate-client-sdk client-sdk-check client-sdk-install-check fractal-client-build _client-ui-deps client-ui-build client-ui-lint client-ui-svelte-check client-ui-test client-ui-storybook client-ui-check _app-deps frontend-build frontend-storybook-deps frontend-storybook design-check fleet-stats-ui-build frontend-lint frontend-svelte-check frontend-test frontend-ux frontend-craft frontend-rules frontend-check embed-app embedded-app-check clean-app registry-up registry-down registry-reset registry-publish registry-status registry-use scaffold-driver new-module example-spools-check docker-check docker-clean mockup-up mockup-status mockup-seed mockup-check mockup-down release-alpha release-beta release-stable
 
 CONFIG_FILE ?= config/config.yaml
 EXTRA_BUILD_TAGS ?=
@@ -43,11 +43,14 @@ help: ## print this list of targets
 	@echo "  grep -E '^[a-zA-Z0-9_-]+:' Makefile"
 
 # This needs only Go installed. `make build` also builds the web app and the
-# documentation site when the configuration asks for them.
+# documentation site when the configuration asks for them. A checkout that has
+# not built the app serves no page, so the recipe warns about it.
 run: sync-version ## (go) build the core and run it in the foreground on the address in config.yaml
 	@TAGS="$$(go run ./cmd/detect-build-tags --config "$(CONFIG_FILE)" --variant full --extra "$(EXTRA_BUILD_TAGS)")"; \
 	echo "Building with tags: full $$TAGS"; \
 	go build -tags "full $$TAGS" -ldflags="$(VERSION_LDFLAGS)" -o bin/server ./cmd/prusa-connect
+	@[ -f $(APP_EMBED_DIR)/index.html ] || [ -f $(APP_EMBED_DIR)/index.html.gz ] || \
+		echo "WARN  the web app is not built, so the core serves no page. Run 'make embed-app' or 'make build' first."
 	@echo "Starting the core. Ctrl+C stops it."
 	@./bin/server core --config "$(CONFIG_FILE)"
 
@@ -83,6 +86,16 @@ demo: demo-modules embed-app ## (go, pnpm) run the core with simulated printers 
 	@go build -tags "full diagnostics" -o bin/demo$(GOEXE) ./cmd/demo
 	@echo "Starting the demo. Ctrl+C stops the printers and the server."
 	@./bin/demo$(GOEXE) -examples "$(DEMO_MODULES_DIR)" $(DEMO_ARGS)
+
+# `make demo` with a loop around it: it builds what the demo needs once, then
+# rebuilds and restarts the demo when a file of the root module changes. A build that fails leaves the running demo as it was. A change to the
+# web app is not watched: run `pnpm -C frontend dev` for that, as
+# frontend/README.md says. Ctrl+C stops everything.
+WATCH_BUILD = go build -tags "full diagnostics" -o "$$WATCH_OUT" ./cmd/demo
+
+watch: demo-modules embed-app ## (go, pnpm) run the demo like make demo, and rebuild and restart it when a source file changes
+	@WATCH_BUILD='$(WATCH_BUILD)' \
+		sh scripts/watch-demo.sh ./bin/demo$(GOEXE) -examples "$(DEMO_MODULES_DIR)" $(DEMO_ARGS)
 
 install-deps: _app-deps install-docs-deps ## (pnpm) install the Node dependencies of the web app and the documentation site
 	@echo "OK    dependencies installed"
@@ -420,13 +433,18 @@ test: test-unit ## (go) the unit suite of both modules
 #
 # The timeout is twenty minutes, because internal/app is large and a slow CI
 # runner needs more than the default ten.
+#
+# The root module's results come from Go's test cache, so a run with no change
+# is fast. The loop over packages/ passes -count=1, because a module test reads
+# a file outside its module, which Go's test cache does not track. CI runs its
+# own `go test -count=1` lines and never reads the cache.
 test-unit: ## (go) the unit suite of every module, tag-gated packages included
 	@echo "Running the unit tests..."
 	go test -short -timeout 20m ./...
 	@echo "Running the tests that need a build tag..."
-	AUTHZ_REQUIRED_ENGINES=sqlite go test -short -count=1 ./internal/authz/... ./adapters/db/...
-	go test -short -count=1 -timeout 20m -tags observability ./internal/app/ ./internal/platform/observability/prom/
-	go test -short -count=1 -timeout 20m -tags diagnostics ./internal/app/ ./internal/app/resource/ ./internal/transport/http/httpapi/
+	AUTHZ_REQUIRED_ENGINES=sqlite go test -short ./internal/authz/... ./adapters/db/...
+	go test -short -timeout 20m -tags observability ./internal/app/ ./internal/platform/observability/prom/
+	go test -short -timeout 20m -tags diagnostics ./internal/app/ ./internal/app/resource/ ./internal/transport/http/httpapi/
 	"$(MAKE)" test-printer
 	@echo "Running the sdk unit tests..."
 	cd sdk && go test -short ./...
@@ -722,6 +740,44 @@ coverage-integration: ## (go) coverage over the one integration case, with the s
 journey-check: ## (go, pnpm, node, curl, a Playwright Chromium) a person uploads a file, prints it and watches the job, against a running core
 	bash scripts/check-journey.sh
 
+# This runs the suites under frontend/test/fractal/suites, each over a tree of
+# Connect servers joined by Fractal, each server in a container with simulated
+# printers, and drives a real browser over their pages. SUITE=<suite> runs one
+# suite, SUITE=<suite>,<suite> several, and without it every suite runs. It
+# takes minutes, and nothing runs it on its own: .github/workflows/fractal.yml
+# is started by a person.
+fractal-check: ## (docker, pnpm, node) trees of servers joined by Fractal grow, driven in a real browser; SUITE=<suite> runs one
+	SUITE="$(SUITE)" bash scripts/check-fractal.sh
+
+# The basic tree, docker-compose.fractal.yml, for a person to click through. It
+# runs under a compose project of its own, so fractal-check neither prepares nor
+# removes it, and nothing in it is set up: every server waits for its first-run
+# wizard, every printer for its approval and every server below for its
+# admission. The suites pick free host ports, so the two run beside each other.
+FRACTAL_MANUAL = docker compose -p prusa-connect-fractal-manual -f docker-compose.fractal.yml
+
+fractal-up: ## (docker) start the Fractal test tree to click through by hand, with nothing set up
+	@$(REQUIRE_DOCKER)
+	@echo "Building the server image and the printer simulator..."
+	@docker compose -f docker-compose.yml build prusa-connect
+	@$(FRACTAL_MANUAL) --profile later build
+	@$(FRACTAL_MANUAL) up --detach --wait --no-build
+	@echo "OK    the tree is up. The first-run code of every server is fractal-fixture-2026."
+	@echo "      hq          http://hq.localhost:$${FRACTAL_HQ_PORT:-18300}"
+	@echo "      brno        http://brno.localhost:$${FRACTAL_BRNO_PORT:-18301}"
+	@echo "      praha       http://praha.localhost:$${FRACTAL_PRAHA_PORT:-18302}"
+	@echo "      zabovresky  http://zabovresky.localhost:$${FRACTAL_ZABOVRESKY_PORT:-18303}"
+	@echo "      The rest of the tree starts by name, vinohrady on $${FRACTAL_VINOHRADY_PORT:-18304}:"
+	@echo "      $(FRACTAL_MANUAL) up -d fractal-vinohrady fractal-vinohrady-printer-1"
+	@echo "      and fractal-{brno,praha,zabovresky}-printer-2."
+	@echo "      scripts/conctl.sh does by hand what the pages do not offer yet: conctl.sh help"
+	@echo "      Each server is in a site of its own behind fractal-router-<site>, which lets"
+	@echo "      only a server below open the Fractal ports of the one above. What it dropped:"
+	@echo "      $(FRACTAL_MANUAL) exec fractal-router-hq fence denied"
+
+fractal-down: ## (docker) stop the tree fractal-up started and remove everything it held
+	@$(FRACTAL_MANUAL) --profile '*' down --volumes --remove-orphans --timeout 1
+
 # This walks the first-run wizard to the sign-in at a real OpenID Connect
 # provider, through the restart, and signs people in and out at Keycloak,
 # authentik and Authelia, each in a container. The browser test is under
@@ -928,12 +984,12 @@ LINT_RUN = REQUIRED_VERSION="$(GOLANGCI_VERSION)"; \
     GOLANGCI_LINT=$$(go env GOPATH)/bin/golangci-lint; \
   fi; \
   RC=0; \
-  $$GOLANGCI_LINT run $(LINT_FLAGS) ./... || RC=1; \
+  $$GOLANGCI_LINT run --allow-serial-runners $(LINT_FLAGS) ./... || RC=1; \
   echo "Running the linters again under the tags of the printer build..."; \
-  $$GOLANGCI_LINT run $(LINT_FLAGS) --build-tags "$$(echo full printer $(PRINTER_TAGS) | tr ' ' ',')" ./... || RC=1; \
-  ( cd sdk && $$GOLANGCI_LINT run $(LINT_FLAGS) ./... ) || RC=1; \
-  ( cd packages/graphql && $$GOLANGCI_LINT run $(LINT_FLAGS) ./... ) || RC=1; \
-  ( cd packages/fractal && $$GOLANGCI_LINT run $(LINT_FLAGS) ./... ) || RC=1; \
+  $$GOLANGCI_LINT run --allow-serial-runners $(LINT_FLAGS) --build-tags "$$(echo full printer $(PRINTER_TAGS) | tr ' ' ',')" ./... || RC=1; \
+  ( cd sdk && $$GOLANGCI_LINT run --allow-serial-runners $(LINT_FLAGS) ./... ) || RC=1; \
+  ( cd packages/graphql && $$GOLANGCI_LINT run --allow-serial-runners $(LINT_FLAGS) ./... ) || RC=1; \
+  ( cd packages/fractal && $$GOLANGCI_LINT run --allow-serial-runners $(LINT_FLAGS) ./... ) || RC=1; \
   exit $$RC
 
 lint: ## (go) golangci-lint over every Go module
@@ -1397,7 +1453,7 @@ docs-links-check: ## (node) every internal documentation link resolves, for the 
 	@echo "Documentation link gates"
 	@bash scripts/check-docs-links.sh $(DOCS_LINKS_FLAGS)
 
-docs-tables-check: ## (node) every table in the built site sits in a labelled, focusable scroll region
+docs-tables-check: ## (node) every table in the built site sits in a labelled, focusable scroll region, and a table of keys carries the key-table class
 	@echo "Documentation table gates"
 	@node docs/scripts/check-table-regions.mjs
 
@@ -1458,6 +1514,16 @@ docs-down: ## (docker) stop and remove the documentation site container
 
 ##@ The client packages and the web app
 
+# The five builds below (the client SDK, the component library, the Fractal
+# client, the web app and its embedded copy) run only when something they read
+# is newer than the stamp their last good build left in bin/.stamps. A second
+# `make demo` then skips all five. FORCE=1 builds them anyway:
+# `make demo FORCE=1`. scripts/build-if-stale.sh says what an input and an
+# output are, and its inputs name every file a build reads, outputs excluded.
+# A build that gains an input outside its own directory has to name it here.
+STAMP_DIR := bin/.stamps
+BUILD_IF_STALE := sh scripts/build-if-stale.sh
+
 # The TypeScript client under packages/typescript is generated from the
 # OpenAPI document and the vocabularies: openapi-typescript writes the types
 # and cmd/generate-client-sdk writes the operations. Every output is committed.
@@ -1474,9 +1540,9 @@ _client-sdk-deps: _ensure-pnpm
 # built first. Type-checking reads src/ directly, so it works on a fresh
 # checkout.
 client-sdk-build: _client-sdk-deps ## (pnpm) build the client SDK into packages/typescript/dist
-	@echo "Building the client SDK..."
-	@cd $(CLIENT_SDK_DIR) && pnpm run build >/dev/null
-	@echo "OK    the client SDK built"
+	@$(BUILD_IF_STALE) -x '$(CLIENT_SDK_DIR)/dist/*' -e $(CLIENT_SDK_DIR)/dist/index.js \
+		"the client SDK" $(STAMP_DIR)/client-sdk $(CLIENT_SDK_DIR) \
+		-- sh -c 'cd $(CLIENT_SDK_DIR) && pnpm run build >/dev/null'
 
 # The example module under examples/service-plugin has its own generated
 # client. It is regenerated here too, so it stays in step with the example's
@@ -1507,7 +1573,9 @@ generate-client-sdk: _client-sdk-deps ## (go, pnpm) rewrite the client SDK from 
 	@cd $(FRACTAL_CLIENT_DIR) && pnpm install --frozen-lockfile >/dev/null && pnpm run generate:types >/dev/null
 
 fractal-client-build: client-sdk-build ## (pnpm) build the Fractal module's client into packages/fractal/client/dist
-	@cd $(FRACTAL_CLIENT_DIR) && pnpm install --frozen-lockfile >/dev/null && pnpm run build >/dev/null
+	@$(BUILD_IF_STALE) -x '$(FRACTAL_CLIENT_DIR)/dist/*' -e $(FRACTAL_CLIENT_DIR)/dist/index.js \
+		"the Fractal client" $(STAMP_DIR)/fractal-client $(FRACTAL_CLIENT_DIR) $(CLIENT_SDK_DIR)/dist \
+		-- sh -c 'cd $(FRACTAL_CLIENT_DIR) && pnpm install --frozen-lockfile >/dev/null && pnpm run build >/dev/null'
 
 client-sdk-check: _client-sdk-deps ## (go, pnpm) the client SDK is what the committed contracts generate, every entry is described, and its tests pass
 	@echo "Client SDK gates"
@@ -1532,6 +1600,9 @@ client-sdk-check: _client-sdk-deps ## (go, pnpm) the client SDK is what the comm
 	@cd $(FRACTAL_CLIENT_DIR) && pnpm install --frozen-lockfile >/dev/null && pnpm run generate:types >/dev/null
 	@git diff --exit-code $(FRACTAL_CLIENT_DIR)/src/generated/ \
 		|| { echo "FAIL  the Fractal client's types moved. Run make generate-client-sdk and commit them"; exit 1; }
+	@echo "6. the example module's client binds to the namespace it is installed under..."
+	@cd $(EXAMPLE_MODULE_DIR)/client && pnpm install --frozen-lockfile >/dev/null && \
+		{ OUT="$$(pnpm test 2>&1)" || { printf '%s\n' "$$OUT"; exit 1; }; }
 	@echo "OK    client SDK gates passed"
 
 # This publishes both client packages to a local registry and installs them
@@ -1558,10 +1629,22 @@ _client-ui-deps: _ensure-pnpm
 	@echo "Installing the component library dependencies..."
 	@cd $(CLIENT_UI_DIR) && pnpm install --frozen-lockfile
 
+# The library's build reads its own directory, the shared lint and compiler
+# preset in packages/standards, the SDK's sources (the compiler path
+# @prusa/connect maps to), and the error registry the catalogues are made
+# from. `pnpm run catalogues` writes the three files below on every install and
+# test run, so they are outputs and never inputs.
+CLIENT_UI_GENERATED := \
+	-x '$(CLIENT_UI_DIR)/src/i18n/catalogues.ts' \
+	-x '$(CLIENT_UI_DIR)/src/shell/setup-wizard/catalogues.ts' \
+	-x '$(CLIENT_UI_DIR)/locales/en.errors.json'
+
 client-ui-build: _client-ui-deps ## (pnpm) build the component library into packages/svelte/dist, declarations included
-	@echo "Building the component library..."
-	@cd $(CLIENT_UI_DIR) && pnpm run build >/dev/null
-	@echo "OK    the component library built"
+	@$(BUILD_IF_STALE) $(CLIENT_UI_GENERATED) -x '$(CLIENT_UI_DIR)/dist/*' -x '$(CLIENT_UI_DIR)/storybook-static/*' \
+		-e $(CLIENT_UI_DIR)/dist/esm/index.js -e $(CLIENT_UI_DIR)/dist/index.js -e $(CLIENT_UI_DIR)/dist/build/module.js \
+		"the component library" $(STAMP_DIR)/client-ui $(CLIENT_UI_DIR) packages/standards \
+		$(CLIENT_SDK_DIR)/src $(CLIENT_SDK_DIR)/package.json docs/errors/error-codes.json \
+		-- sh -c 'cd $(CLIENT_UI_DIR) && pnpm run build >/dev/null'
 
 # The library's gates, one target each. CI runs them as three jobs side by
 # side (the lint, the tests and the rest), because one after the other they
@@ -1604,10 +1687,16 @@ _app-deps: _ensure-pnpm
 	@cd $(APP_DIR) && pnpm install --frozen-lockfile
 	@cd tools/design && pnpm install --frozen-lockfile
 
+# The app's build reads its own directory, the three built packages it links,
+# and the library's sources twice: Tailwind scans them for classes
+# (src/styles/global.css) and the import map reads build/specifiers.ts. Nothing
+# in .storybook is read by `vite build`, and Storybook writes there.
 frontend-build: _app-deps client-sdk-build client-ui-build fractal-client-build ## (pnpm) build the web app into frontend/dist
-	@echo "Building the web app..."
-	@cd $(APP_DIR) && pnpm run build >/dev/null
-	@echo "OK    the web app built"
+	@$(BUILD_IF_STALE) $(CLIENT_UI_GENERATED) -x '$(APP_DIR)/dist/*' -x '$(APP_DIR)/storybook-static/*' -x '$(APP_DIR)/.storybook/*' \
+		-e $(APP_DIR)/dist/index.html \
+		"the web app" $(STAMP_DIR)/web-app $(APP_DIR) $(CLIENT_UI_DIR)/dist $(CLIENT_UI_DIR)/src $(CLIENT_UI_DIR)/build \
+		$(CLIENT_SDK_DIR)/dist $(FRACTAL_CLIENT_DIR)/dist \
+		-- sh -c 'cd $(APP_DIR) && pnpm run build >/dev/null'
 
 # The stories of these extensions are drawn in the product Storybook and
 # import their own dependencies from their own node_modules.
@@ -1634,33 +1723,76 @@ design-check: _app-deps ## (node, pnpm) the design CLI's tests pass and it type-
 fleet-stats-ui-build: client-sdk-build client-ui-build ## (pnpm) build the fleet-stats extension's bundle into extensions/fleet-stats/ui/dist
 	@cd extensions/fleet-stats/ui && pnpm install --frozen-lockfile && pnpm run build >/dev/null
 
-# Step 4 measures every route in a real browser: layout shift, text contrast
-# and click response. Step 5 counts the visual elements of every route
-# (radii, text sizes, colours, and so on) against frontend/test/craft/baseline.json,
-# so a new one fails until someone records it with `pnpm run test:craft:record`.
-# Step 6 refuses a raw search box in any listing (scripts/check-listing-search.sh).
-# Step 7 runs the shared lint preset's own tests, which prove each consumer
-# config refuses a raw control and an exception that excuses nothing.
+# The gates of the web app, one target each. CI runs them as parallel jobs
+# (lint and type-check, tests, UX measures and craft counts), so the slowest
+# one sets the time. frontend-check runs all of them one after the other.
 #
+# Every one reads the built SDK, library and Fractal client, as the web app
+# does, so each builds what it needs first. The build skips when nothing
+# changed.
+APP_BUILT := _app-deps client-sdk-build client-ui-build fractal-client-build
+
+# The commands are variables so that a target and frontend-check run the same
+# text.
+APP_LINT = cd $(APP_DIR) && pnpm run lint && pnpm run format:check
+APP_SVELTE_CHECK = cd $(APP_DIR) && pnpm run check:svelte
+APP_TEST = cd $(APP_DIR) && pnpm run test
+APP_UX = cd $(APP_DIR) && pnpm run test:ux
+APP_CRAFT = cd $(APP_DIR) && pnpm run test:craft
+APP_STANDARDS = cd packages/standards && pnpm install --frozen-lockfile >/dev/null && pnpm run test
+
+frontend-lint: $(APP_BUILT) ## (pnpm) the web app lints, type-aware, and is formatted
+	@$(APP_LINT)
+
+frontend-svelte-check: $(APP_BUILT) ## (pnpm) the web app type-checks with svelte-check
+	@$(APP_SVELTE_CHECK)
+
+frontend-test: $(APP_BUILT) ## (pnpm, a Playwright Chromium) the web app's tests pass under Node and in a real browser
+	@$(APP_TEST)
+
+# The UX measures check every route in a real browser: layout shift, text
+# contrast and click response.
+frontend-ux: $(APP_BUILT) ## (pnpm, a Playwright Chromium) the web app's routes pass the UX measures in Chromium over a served app
+	@$(APP_UX)
+
+# The craft counts the visual elements of every route (radii, text sizes,
+# colours, and so on) against frontend/test/craft/baseline.json, so a new one
+# fails until someone records it with `pnpm run test:craft:record`.
+frontend-craft: $(APP_BUILT) ## (pnpm, a Playwright Chromium) the web app's routes keep the craft counts in Chromium over a served app
+	@$(APP_CRAFT)
+
+# The first refuses a raw search box in any listing
+# (scripts/check-listing-search.sh). The second runs the shared lint preset's
+# own tests, which prove each consumer config refuses a raw control and an
+# exception that excuses nothing. Neither reads a build.
+frontend-rules: _ensure-pnpm ## (pnpm) no raw search box outside ListingSearch, and the shared lint preset's tests pass
+	@FAILED=""; \
+	bash scripts/check-listing-search.sh || FAILED="$$FAILED listing-search"; \
+	( $(APP_STANDARDS) ) || FAILED="$$FAILED standards"; \
+	if [ -n "$$FAILED" ]; then \
+		echo "FAIL  web app rules:$$FAILED"; \
+		exit 1; \
+	fi
+
 # Every step runs even when one before it fails, and the last line names each
 # step that failed. A red lint must not hide a red UX measure behind it.
-frontend-check: _app-deps client-sdk-build client-ui-build fractal-client-build ## (pnpm, a Playwright Chromium) the web app lints, type-checks, and its tests pass under Node and in a real browser
+frontend-check: $(APP_BUILT) ## (pnpm, a Playwright Chromium) the web app lints, type-checks, and its tests pass under Node and in a real browser
 	@echo "Web app gates"; \
 	FAILED=""; \
 	echo "1. lint and formatting..."; \
-	( cd $(APP_DIR) && pnpm run lint && pnpm run format:check ) || FAILED="$$FAILED lint"; \
+	( $(APP_LINT) ) || FAILED="$$FAILED lint"; \
 	echo "2. svelte-check..."; \
-	( cd $(APP_DIR) && pnpm run check:svelte ) || FAILED="$$FAILED svelte-check"; \
+	( $(APP_SVELTE_CHECK) ) || FAILED="$$FAILED svelte-check"; \
 	echo "3. the tests, under Node and in Chromium..."; \
-	( cd $(APP_DIR) && pnpm run test ) || FAILED="$$FAILED tests"; \
+	( $(APP_TEST) ) || FAILED="$$FAILED tests"; \
 	echo "4. the UX measures, in Chromium over a served app..."; \
-	( cd $(APP_DIR) && pnpm run test:ux ) || FAILED="$$FAILED ux"; \
+	( $(APP_UX) ) || FAILED="$$FAILED ux"; \
 	echo "5. the craft counts, in Chromium over a served app..."; \
-	( cd $(APP_DIR) && pnpm run test:craft ) || FAILED="$$FAILED craft"; \
+	( $(APP_CRAFT) ) || FAILED="$$FAILED craft"; \
 	echo "6. no raw search box outside ListingSearch..."; \
 	bash scripts/check-listing-search.sh || FAILED="$$FAILED listing-search"; \
 	echo "7. the tests of the shared lint preset..."; \
-	( cd packages/standards && pnpm install --frozen-lockfile >/dev/null && pnpm run test ) || FAILED="$$FAILED standards"; \
+	( $(APP_STANDARDS) ) || FAILED="$$FAILED standards"; \
 	if [ -n "$$FAILED" ]; then \
 		echo "FAIL  web app gates:$$FAILED"; \
 		exit 1; \
@@ -1679,17 +1811,13 @@ APP_EMBED_DIR := internal/transport/http/httpapi/appdist
 
 embed-app: frontend-build ## (go, pnpm) build the web app, compress it and copy it where the full build embeds it
 	@$(REQUIRE_GO)
-	@echo "Embedding the web app from $(APP_DIR)/dist..."
 	@if [ ! -f "$(APP_DIR)/dist/index.html" ]; then \
 		echo "FAIL  $(APP_DIR)/dist/index.html is missing, so there is no app to embed."; \
 		exit 1; \
 	fi
-	@rm -rf $(APP_EMBED_DIR)
-	@mkdir -p $(APP_EMBED_DIR)
-	@cp -r $(APP_DIR)/dist/. $(APP_EMBED_DIR)/
-	@go run ./cmd/compress-app $(APP_EMBED_DIR)
-	@touch $(APP_EMBED_DIR)/.gitkeep
-	@echo "OK    the web app is in $(APP_EMBED_DIR)/"
+	@$(BUILD_IF_STALE) -e $(APP_EMBED_DIR)/index.html \
+		"the embedded web app" $(STAMP_DIR)/embedded-app $(APP_DIR)/dist cmd/compress-app \
+		-- sh -c 'rm -rf $(APP_EMBED_DIR) && mkdir -p $(APP_EMBED_DIR) && cp -r $(APP_DIR)/dist/. $(APP_EMBED_DIR)/ && go run ./cmd/compress-app $(APP_EMBED_DIR) && touch $(APP_EMBED_DIR)/.gitkeep'
 
 # This is the only check that builds the binary with the app inside and opens
 # the address a visitor opens.
@@ -1769,31 +1897,43 @@ example-spools-check: ## (go, pnpm, curl, a Playwright Chromium) both proof exte
 ##@ Containers
 
 # Run this after a change under docker/server/ or to either compose file.
-docker-check: ## (docker) the runtime image runs as a non-root user and the hardened stack reaches healthy
+#
+# The check shares nothing with a developer's stack. It builds the official image
+# under the tag `check`, so prusa-connect:local stays as it is, and it starts the
+# server alone from docker-compose.check.yml, a project of its own named
+# prusa-connect-check. That composition gives the container, the five volumes and
+# the network names of their own and publishes no host port, so a running server,
+# its data and its fixtures are not touched, and `down -v` removes only what the
+# check made. The CI job `Docker / Hardened image` brings up
+# docker-compose.local.yml instead, on a runner with nothing else on it.
+docker-check: ## (docker) the runtime image runs as a non-root user and the hardened server reaches healthy, sharing nothing with a local stack
 	@$(REQUIRE_DOCKER)
 	@echo "Building the runtime image..."
-	@docker build -f docker/server/Dockerfile --build-arg BUILD_VERSION="$(BUILD_VERSION)" --build-arg UPGRADE_PUBLIC_KEYS="$(UPGRADE_PUBLIC_KEYS)" -t prusa-connect:local .
+	@docker build -f docker/server/Dockerfile --build-arg BUILD_VERSION="$(BUILD_VERSION)" --build-arg UPGRADE_PUBLIC_KEYS="$(UPGRADE_PUBLIC_KEYS)" -t prusa-connect:check .
 	@echo "Building the test images..."
 	@docker compose -f docker-compose.local.yml build mosquitto-fixture mock-oidc npm-registry-fixture keycloak-fixture authentik-fixture authelia-fixture race
+	@docker compose -f docker-compose.fractal.yml --profile '*' build
 	@echo "Checking that the image runs as a non-root user and can write its mounts..."
-	@bash scripts/check-container-nonroot.sh prusa-connect:local
+	@bash scripts/check-container-nonroot.sh prusa-connect:check
 	@echo "Checking that the server answers on every published port..."
-	@bash scripts/check-container-probes.sh prusa-connect:local
+	@bash scripts/check-container-probes.sh prusa-connect:check
 	@echo "Checking that a port below 1024 can be bound without extra capabilities..."
-	@bash scripts/check-container-privileged-port.sh prusa-connect:local
-	@echo "Waiting for the hardened stack to become healthy..."
-	@PRUSA_CONNECT_TAG=local docker compose -f docker-compose.local.yml up -d --no-build
-	@for i in $$(seq 1 30); do \
-		STATUS=$$(docker inspect --format '{{.State.Health.Status}}' prusa_connect 2>/dev/null || echo missing); \
-		echo "  attempt $$i: $$STATUS"; \
-		if [ "$$STATUS" = "healthy" ]; then break; fi; \
-		if [ "$$STATUS" = "unhealthy" ]; then break; fi; \
-		sleep 5; \
-	done; \
-	STATUS=$$(docker inspect --format '{{.State.Health.Status}}' prusa_connect 2>/dev/null || echo missing); \
-	docker compose -f docker-compose.local.yml down -v > /dev/null 2>&1; \
-	if [ "$$STATUS" != "healthy" ]; then echo "FAIL  the stack did not reach healthy ($$STATUS)"; exit 1; fi
-	@echo "OK    the image is hardened and the stack is healthy"
+	@bash scripts/check-container-privileged-port.sh prusa-connect:check
+	@echo "Waiting for the hardened server to become healthy..."
+	@STATUS=missing; \
+	if PRUSA_CONNECT_TAG=check docker compose -f docker-compose.check.yml up -d --no-build; then \
+		for i in $$(seq 1 30); do \
+			STATUS=$$(docker inspect --format '{{.State.Health.Status}}' prusa_connect_check 2>/dev/null || echo missing); \
+			echo "  attempt $$i: $$STATUS"; \
+			if [ "$$STATUS" = "healthy" ]; then break; fi; \
+			if [ "$$STATUS" = "unhealthy" ]; then break; fi; \
+			sleep 5; \
+		done; \
+		STATUS=$$(docker inspect --format '{{.State.Health.Status}}' prusa_connect_check 2>/dev/null || echo missing); \
+	fi; \
+	PRUSA_CONNECT_TAG=check docker compose -f docker-compose.check.yml down -v > /dev/null 2>&1; \
+	if [ "$$STATUS" != "healthy" ]; then echo "FAIL  the server did not reach healthy ($$STATUS)"; exit 1; fi
+	@echo "OK    the image is hardened and the server is healthy"
 
 # This removes only what belongs to this project. Everything compose creates
 # carries the project label, so another project's containers are never

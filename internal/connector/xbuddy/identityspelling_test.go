@@ -21,13 +21,16 @@ import (
 // A printer that sends no User-Agent-Printer is filed under the printer_type
 // its registration carried, which is a code and not a model name. That is the
 // string the old backlog recorded as matching nothing on a real Core One, so this drives
-// it from the websocket upgrade through to a resolved capability set.
+// it from the websocket upgrade through to a resolved capability set. The code
+// is filed under the model it names, so the device record carries the name a
+// slicer profile and a page use.
 func TestAPrinterThatSendsNoModelHeaderIsResolvedFromItsDeviceType(t *testing.T) {
 	t.Parallel()
 
 	const (
 		fingerprint = "FINGERPRINT-SPELLING"
 		deviceType  = "7.1.0"
+		filedAs     = "CoreOne"
 	)
 
 	driver := NewDriver(ModeToken, 4, 0, "", slog.New(slog.DiscardHandler))
@@ -72,8 +75,8 @@ func TestAPrinterThatSendsNoModelHeaderIsResolvedFromItsDeviceType(t *testing.T)
 		t.Fatal("no printer was announced, so this test is watching nothing")
 	}
 
-	if got := session.Identity().Model; got != deviceType {
-		t.Fatalf("the driver filed the printer as model %q, want %q", got, deviceType)
+	if got := session.Identity().Model; got != filedAs {
+		t.Fatalf("the driver filed the printer as model %q, want %q", got, filedAs)
 	}
 
 	profiles, err := profile.Builtin()
@@ -148,7 +151,7 @@ func TestAPrinterThatRegistersInFullAndDialsWithAPrefixIsOneMachine(t *testing.T
 	// The answer names the printer that registered, which is what proves the
 	// prefix resolved to the registered spelling rather than to a second
 	// machine.
-	if got, want := body[authIDMember], "dev-"+full+"-"+deviceType; got != want {
+	if got, want := body[authIDMember], "dev-"+full+"-CoreOne"; got != want {
 		t.Errorf("GET %s answered %q, want %q", authPath, got, want)
 	}
 
@@ -261,7 +264,7 @@ func TestAFingerprintSharingOnlyTheHeaderPrefixIsADifferentPrinter(t *testing.T)
 	// And the shadow is its own machine rather than the printer, which is what
 	// keeps the printer's device id out of its reach.
 	_, body := askAuth(t, server, shadow, taken)
-	if got, want := body[authIDMember], "dev-"+shadow+"-"+deviceType; got != want {
+	if got, want := body[authIDMember], "dev-"+shadow+"-CoreOne"; got != want {
 		t.Errorf("the shadow registration resolves to %q, want %q", got, want)
 	}
 }

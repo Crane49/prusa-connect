@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/accessapi"
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
@@ -29,6 +30,7 @@ func TestADeviceRefusalBecomesTheLinkRefusal(t *testing.T) {
 		{deviceapi.ErrNotReady, link.ErrNotReady},
 		{deviceapi.ErrPrintRefused, link.ErrPrintRefused},
 		{deviceapi.ErrPrintFailed, link.ErrPrintRefused},
+		{deviceapi.ErrBusy, link.ErrBusy},
 	} {
 		t.Run(tc.door.Error(), func(t *testing.T) {
 			t.Parallel()
@@ -45,8 +47,8 @@ func TestADeviceRefusalBecomesTheLinkRefusal(t *testing.T) {
 func TestAnUnknownDeviceErrorPassesThrough(t *testing.T) {
 	t.Parallel()
 
-	door := fmt.Errorf("device.print: %w", deviceapi.ErrBusy)
-	if got := deviceRefusal(door); !errors.Is(got, deviceapi.ErrBusy) || errors.Is(got, link.ErrNotReady) {
+	door := fmt.Errorf("device.print: %w", deviceapi.ErrArgument)
+	if got := deviceRefusal(door); !errors.Is(got, deviceapi.ErrArgument) || errors.Is(got, link.ErrNotReady) {
 		t.Errorf("deviceRefusal = %v, want the error unchanged", got)
 	}
 }
@@ -147,7 +149,7 @@ func TestAPrintAsksTheHostToKeepBothFiles(t *testing.T) {
 	conn := &recorder{body: json.RawMessage(`{"transfer_id":"t1","path":"/usb/a[1].gcode"}`)}
 
 	err := fleet{devices: deviceapi.NewClient(conn)}.
-		Print(t.Context(), "user:alice", "mk4-01", "", "1-x/a.gcode", "/usb/a.gcode")
+		Print(t.Context(), "user:alice", "mk4-01", "", "1-x/a.gcode", "/usb/a.gcode", 55*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +159,8 @@ func TestAPrintAsksTheHostToKeepBothFiles(t *testing.T) {
 	}
 
 	sent, ok := conn.params[0].(deviceapi.PrintParams)
-	if !ok || !sent.KeepBoth || sent.Storage != deviceapi.ModuleDataStorage || sent.Path != "/usb/a.gcode" {
+	if !ok || !sent.KeepBoth || sent.Storage != deviceapi.ModuleDataStorage || sent.Path != "/usb/a.gcode" ||
+		sent.AcceptWithinMS != 55000 {
 		t.Fatalf("sent %#v", conn.params[0])
 	}
 }
@@ -170,7 +173,7 @@ func TestAnUploadAsksTheHostToLandTheFileAndGiveItAway(t *testing.T) {
 	conn := &recorder{body: json.RawMessage(`{"transfer_id":"t1","path":"/usb/a[1].gcode"}`)}
 
 	err := fleet{devices: deviceapi.NewClient(conn)}.
-		Send(t.Context(), "user:alice", "mk4-01", "", "1-x/a.gcode", "/usb/a.gcode")
+		Send(t.Context(), "user:alice", "mk4-01", "", "1-x/a.gcode", "/usb/a.gcode", 55*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +184,7 @@ func TestAnUploadAsksTheHostToLandTheFileAndGiveItAway(t *testing.T) {
 
 	sent, ok := conn.params[0].(deviceapi.SendParams)
 	if !ok || !sent.KeepBoth || !sent.DeleteSource || sent.Storage != deviceapi.ModuleDataStorage ||
-		sent.Path != "/usb/a.gcode" {
+		sent.Path != "/usb/a.gcode" || sent.AcceptWithinMS != 55000 {
 		t.Fatalf("sent %#v", conn.params[0])
 	}
 }
@@ -193,7 +196,7 @@ func TestAKeptUploadLeavesTheFileInItsStorage(t *testing.T) {
 	conn := &recorder{body: json.RawMessage(`{"transfer_id":"t1","path":"/usb/a.gcode"}`)}
 
 	err := fleet{devices: deviceapi.NewClient(conn)}.
-		Send(t.Context(), "user:alice", "mk4-01", "local", "prints/a.gcode", "/usb/a.gcode")
+		Send(t.Context(), "user:alice", "mk4-01", "local", "prints/a.gcode", "/usb/a.gcode", 55*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,5 +216,85 @@ func TestASettingsBlockFrom010StillStartsTheModule(t *testing.T) {
 	_, err := wirerpc.ReadSettings[Settings](json.RawMessage(`{"config": {"storage": "shelf"}}`))
 	if err != nil {
 		t.Fatalf("read the 0.1.0 block: %v", err)
+	}
+}
+
+// folderReader answers each files call from a list and records the calls.
+type folderReader struct {
+	answers []folderAnswer
+	asked   []deviceapi.FilesParams
+}
+
+type folderAnswer struct {
+	body json.RawMessage
+	err  error
+}
+
+func (f *folderReader) Call(_ context.Context, _ wirerpc.Method, params any) (json.RawMessage, error) {
+	f.asked = append(f.asked, params.(deviceapi.FilesParams))
+
+	answer := f.answers[0]
+	f.answers = f.answers[1:]
+
+	return answer.body, answer.err
+}
+
+const (
+	heldFolder = `{"entry":{"path":"usb/plast","name":"plast","folder":true}}`
+	heldFile   = `{"entry":{"path":"usb/plast","name":"plast","folder":false}}`
+	heldNone   = `{}`
+)
+
+// What the server holds of a folder decides without a second call, and
+// otherwise the live answer does.
+func TestAFolderIsKnownFromWhatTheServerHoldsOrFromTheLiveRead(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		answers []folderAnswer
+		want    error
+		calls   int
+	}{
+		{"held", []folderAnswer{{body: json.RawMessage(heldFolder)}}, nil, 1},
+		{"held file", []folderAnswer{{body: json.RawMessage(heldFile)}}, link.ErrNoFolder, 1},
+		{"live folder", []folderAnswer{{body: json.RawMessage(heldNone)}, {body: json.RawMessage(heldFolder)}}, nil, 2},
+		{"live file", []folderAnswer{{body: json.RawMessage(heldNone)}, {body: json.RawMessage(heldFile)}}, link.ErrNoFolder, 2},
+		{"live nothing", []folderAnswer{{body: json.RawMessage(heldNone)}, {body: json.RawMessage(heldNone)}},
+			link.ErrNoFolder, 2},
+		{"no code", []folderAnswer{{body: json.RawMessage(heldNone)}, {err: &wirerpc.Error{Message: "not found"}}},
+			link.ErrNoFolder, 2},
+		{"unfinished", []folderAnswer{
+			{body: json.RawMessage(heldNone)},
+			{err: &wirerpc.Error{Code: deviceapi.CodeListingUnfinished, Message: "slow"}},
+		}, link.ErrFolderUnread, 2},
+		{"busy", []folderAnswer{{body: json.RawMessage(heldNone)}, {err: deviceapi.ErrBusy}}, link.ErrBusy, 2},
+		{"not ready", []folderAnswer{{body: json.RawMessage(heldNone)}, {err: deviceapi.ErrNotReady}}, link.ErrNotReady, 2},
+		{"denied", []folderAnswer{{body: json.RawMessage(heldNone)}, {err: deviceapi.ErrDenied}}, link.ErrDenied, 2},
+		{"no device", []folderAnswer{{body: json.RawMessage(heldNone)}, {err: deviceapi.ErrNoDevice}}, link.ErrNoPrinter, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			conn := &folderReader{answers: tc.answers}
+
+			err := fleet{devices: deviceapi.NewClient(conn)}.Folder(t.Context(), "user:alice", "mk4-01", "/usb/plast")
+			if tc.want == nil && err != nil || tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+
+			if len(conn.asked) != tc.calls {
+				t.Fatalf("%d calls, want %d", len(conn.asked), tc.calls)
+			}
+
+			first := conn.asked[0]
+			if !first.Cached || first.Path != "usb/plast" || first.Limit != 1 || first.Principal != "user:alice" {
+				t.Errorf("first call %+v", first)
+			}
+
+			if tc.calls == 2 && conn.asked[1].Cached {
+				t.Errorf("second call %+v, want a live read", conn.asked[1])
+			}
+		})
 	}
 }

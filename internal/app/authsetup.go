@@ -81,6 +81,10 @@ type firstRun struct {
 	// restart stops this process so it starts again on the file the wizard
 	// wrote. Nil in a process that cannot restart itself.
 	restart func()
+	// grants is the authorization graph the wizard writes a grant in, for the
+	// sink it declares when the person allowed it to read the printers. Nil in
+	// a process that holds none.
+	grants grantWriter
 	// importFirst writes the first administrator from a hash the wizard made
 	// before the restart. Nil on a deployment that keeps no accounts.
 	importFirst func(ctx context.Context, username, hash string) error
@@ -92,7 +96,7 @@ type firstRun struct {
 	apiFlag string
 	// discover reads an issuer's discovery document, so an issuer the next
 	// start could not reach is refused while the person is still on the page.
-	discover func(ctx context.Context, issuer string) error
+	discover func(ctx context.Context, issuer string, haveSecret bool) error
 	// listening is the address the API listens on.
 	listening string
 }

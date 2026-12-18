@@ -3,6 +3,36 @@
 What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host.
 
+## 0.1.6 - 2026-12-18
+
+### Changed
+
+- The build tools use vite 8.3.7. The page itself does not change.
+
+## 0.1.5 - 2026-12-16
+
+### Fixed
+
+- A print now answers once the printer has taken the file. When the printer refuses it or does not answer in time, PrusaSlicer gets a 400 that says so, and nothing prints, where it showed the print as started.
+
+## 0.1.4 - 2026-12-10
+
+### Fixed
+
+- The page calls the module's routes under the namespace the module is installed under. Before, a copy installed under another namespace, such as a fork, sent them to `com.github.aux.prusa3d.prusaslicer3-connector`.
+
+## 0.1.3 - 2026-12-09
+
+### Changed
+
+- Built with Go 1.27.5.
+
+## 0.1.2 - 2026-12-08
+
+### Fixed
+
+- The How to tab and the README describe the setup in PrusaSlicer 3.0.0-alpha15, which has no offline mode. Enable Prusa Connect (local) in Services and type the server address in the Connect tab.
+
 ## 0.1.1 - 2026-11-25
 
 ### Added

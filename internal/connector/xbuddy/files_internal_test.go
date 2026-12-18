@@ -3,10 +3,12 @@ package xbuddy
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
@@ -558,5 +560,130 @@ func TestAFileChangedBecomesTheChangeItNames(t *testing.T) {
 	storages, _ := session.Storages(t.Context())
 	if storages[0].FreeSpace != 1 {
 		t.Errorf("the USB drive reports %d bytes free, want the last FILE_CHANGED's 1", storages[0].FreeSpace)
+	}
+}
+
+// The firmware names the file a FILE_INFO is about by its short file name path
+// (for example usb/PART~1.GCO) and its long name, and sends no short name of
+// its own (render.cpp, the FileInfo arm). A later delete names the file by that
+// short file name path alone, so the change carries the short name for the host
+// to match it by.
+func TestAFileInfoForOneFileCarriesItsShortName(t *testing.T) {
+	t.Parallel()
+
+	session := queuedSession(t)
+
+	message, err := classify([]byte(`{"event":"FILE_INFO","data":{"size":4096,"m_timestamp":1700000000,` +
+		`"read_only":false,"display_name":"new part.gcode","type":"PRINT_FILE","path":"/usb/NEWPAR~1.GCO"}}`))
+	if err != nil {
+		t.Fatalf("classify the FILE_INFO: %v", err)
+	}
+
+	session.observe(message)
+
+	select {
+	case got := <-session.FilesChanged():
+		if got.File.Name != "NEWPAR~1.GCO" || got.File.DisplayName != "new part.gcode" {
+			t.Errorf("the file's names are %q and %q, want the short one and the long one",
+				got.File.Name, got.File.DisplayName)
+		}
+	default:
+		t.Fatal("a FILE_INFO for one file reported no change")
+	}
+}
+
+// The firmware answers CREATE_FOLDER with a FILE_CHANGED and no FINISHED
+// (planner.cpp, CreateFolder). render.cpp names the new folder by its short
+// file name path (for example /usb/NEWFOL~1) and its long name. The frame
+// settles the command, and the change carries the short name a later delete
+// on the printer names the folder by.
+func TestTheFileChangedThatAnswersACreatedFolderCarriesItsShortName(t *testing.T) {
+	t.Parallel()
+
+	printer := standHostile(t)
+
+	answered := make(chan outcome, 1)
+
+	go func() {
+		err := printer.session.CreateFolder(t.Context(), "usb/New folder")
+		answered <- outcome{err: err}
+	}()
+
+	id := printer.takeFrame(t)
+	printer.text(t, fmt.Sprintf(`{"event":"FILE_CHANGED","command_id":%d,"state":"IDLE","data":`+
+		`{"free_space":1000,"new_path":"/usb/NEWFOL~1","file":{"size":0,"m_timestamp":1767225600,`+
+		`"type":"FOLDER","name":"New folder"}}}`, id))
+
+	if _, err := printer.await(t, answered); err != nil {
+		t.Fatalf("CreateFolder answered by a FILE_CHANGED: %v", err)
+	}
+
+	select {
+	case got := <-printer.session.FilesChanged():
+		want := connectorapi.File{
+			Path: "usb/NEWFOL~1", Name: "NEWFOL~1", DisplayName: "New folder", Folder: true, Modified: 1767225600,
+		}
+		if !reflect.DeepEqual(got, connectorapi.FileChange{File: want}) {
+			t.Errorf("the created folder read as %+v, want %+v", got, want)
+		}
+	case <-time.After(hostileBudget):
+		t.Fatal("the FILE_CHANGED that answered CREATE_FOLDER reported no change")
+	}
+}
+
+// A start the printer refuses after it made the transfer's folder can only have
+// failed on a write to the drive, and the firmware's words for it do not say so.
+// Every other sentence keeps the firmware's words, including the ones for a full
+// drive and an unsupported file.
+func TestARefusedStartNamesTheDrive(t *testing.T) {
+	t.Parallel()
+
+	for _, reason := range []string{
+		"Failed to store path to index",
+		"Failed to create backup file",
+		"Failed to fill the backup file",
+		"Failed to create file",
+		"Failed to prepare file for writing",
+	} {
+		got := explainedStart(reason)
+		if !strings.Contains(got, "USB drive") || !strings.Contains(got, reason) {
+			t.Errorf("the refusal %q reads %q, want the drive named and the firmware's words kept", reason, got)
+		}
+	}
+
+	for _, reason := range []string{
+		"Failed to create directory", "USB drive full", "Unsupported file type",
+		"Not allowed outside /usb", "",
+	} {
+		if got := explainedStart(reason); got != reason {
+			t.Errorf("the refusal %q reads %q, want it unchanged", reason, got)
+		}
+	}
+}
+
+// The machine reason is what a caller branches on and stays as the firmware sent
+// it; only the shown reason is explained.
+func TestARefusedStartKeepsItsMachineReason(t *testing.T) {
+	t.Parallel()
+
+	raw := json.RawMessage(`{"event":"REJECTED","reason":"Failed to store path to index",` +
+		`"machine_reason":"STORAGE_FAILURE"}`)
+	answer := resultOf(printerEvent{
+		Event:         eventRejected,
+		Reason:        "Failed to store path to index",
+		MachineReason: "STORAGE_FAILURE",
+	}, raw, nil, VerbStartInlineDownload)
+
+	err := refusedStart("usb/part.gcode", answer.result)
+	if !errors.Is(err, connectorapi.ErrTransferRefused) {
+		t.Fatalf("the refused start is %v, want the printer's refusal", err)
+	}
+
+	if got := paramOf(err, "machine_reason"); got != "STORAGE_FAILURE" {
+		t.Errorf("machine_reason = %q, want STORAGE_FAILURE", got)
+	}
+
+	if got, want := paramOf(err, "reason"), explainedStart("Failed to store path to index"); got != want {
+		t.Errorf("reason = %q, want %q", got, want)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prusa3d/prusa-connect/sdk/event"
+	"github.com/prusa3d/prusa-connect/sdk/historyapi"
 )
 
 // What a restart does about a command the last process was holding.
@@ -157,4 +158,38 @@ func storingPastOn(t *testing.T, dir string, e historyEngine) *process {
 	}, settle, 100*time.Millisecond, "the declared history provider never reached ready")
 
 	return running
+}
+
+// The sweep closes what the last run left open and nothing of this run's. A
+// print accepted before the sweep has its start open while the file moves,
+// and closing it as server_restarted would settle it twice.
+//
+// The request times are put the wrong way round, as on a host with no battery
+// clock that starts behind the times the last run stored: the last run's row
+// reads as requested after this run's.
+func TestTheSweepLeavesTheCommandsOfThisRunOpen(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+
+	starts := newReservedStarts()
+	starts.request("01THISRUN")
+	// Settled and not yet forgotten: its settled frame is still on its way to
+	// the store, so the store reads it as open.
+	starts.request("01SETTLING")
+	starts.settle("01SETTLING")
+
+	open := []historyapi.Command{
+		{ID: "01LASTRUN", Requested: now.Add(time.Hour)},
+		{ID: "01NOREQUEST"},
+		{ID: "01SETTLING", Requested: now},
+		{ID: "01THISRUN", Requested: now.Add(-time.Hour)},
+	}
+
+	var closed []string
+	for _, one := range leftByLastRun(open, starts.holds) {
+		closed = append(closed, one.ID)
+	}
+
+	require.Equal(t, []string{"01LASTRUN", "01NOREQUEST"}, closed)
 }

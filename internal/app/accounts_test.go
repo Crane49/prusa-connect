@@ -19,6 +19,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/app/resource"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth/dbstore"
+	"github.com/prusa3d/prusa-connect/internal/platform/auth/oidc"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
@@ -361,6 +362,190 @@ func TestADeploymentWithNoAccountsRefusesEveryPassword(t *testing.T) {
 
 	_, err = none.ChangePassword(t.Context(), "operator", "a", "b")
 	require.True(t, auth.Refused(err))
+}
+
+// TestAnIssuerDeploymentListsWhoSignedIn is issue 99: with an OpenID Connect
+// issuer the People page listed nobody, because the accounts were noAccounts.
+// The people the server recorded at sign-in are listed and readable, so a role
+// can be set on them, and everything the provider owns is still refused.
+func TestAnIssuerDeploymentListsWhoSignedIn(t *testing.T) {
+	t.Parallel()
+
+	host := testHost(t)
+	subjects, err := dbstore.NewOIDCSubjects(host.db, host.engine)
+	require.NoError(t, err)
+
+	people := oidcAccounts{
+		info:     httpapi.AuthInfo{Provider: oidcProvider, Redirect: true},
+		subjects: subjects,
+		issuer:   "https://issuer.example",
+	}
+
+	listed, err := people.List(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, listed, "nobody has signed in yet")
+
+	seen := time.Date(2026, time.October, 1, 8, 0, 0, 0, time.UTC)
+	require.NoError(t, subjects.Record(t.Context(), auth.OIDCSubject{
+		Principal: "oidc-ada", Issuer: "https://issuer.example", Subject: "ada",
+		DisplayName: "Ada Lovelace", Email: "ada@example.com", FirstSeen: seen, LastSeen: seen,
+	}))
+	require.NoError(t, subjects.Record(t.Context(), auth.OIDCSubject{
+		Principal: "oidc-nomail", Issuer: "https://issuer.example", Subject: "s-123",
+		FirstSeen: seen.Add(time.Hour), LastSeen: seen.Add(time.Hour),
+	}))
+
+	ada := httpapi.Account{ID: "oidc-ada", Username: "ada@example.com", DisplayName: "Ada Lovelace", CreatedAt: seen}
+	// A provider that sends no address still gives a row a person can be told
+	// apart by: the subject it signed in under.
+	nomail := httpapi.Account{ID: "oidc-nomail", Username: "s-123", CreatedAt: seen.Add(time.Hour)}
+
+	listed, err = people.List(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []httpapi.Account{ada, nomail}, listed)
+
+	got, err := people.Get(t.Context(), "oidc-ada")
+	require.NoError(t, err)
+	require.Equal(t, ada, got)
+
+	_, err = people.Get(t.Context(), "oidc-nobody")
+	requireFaultCode(t, err, httpfault.CodeResourceNotFound())
+
+	// Adding, removing and passwords stay with the provider.
+	_, err = people.Create(t.Context(), httpapi.NewAccount{Username: "eve@example.com", Password: testPassword})
+	requireFaultCode(t, err, fault.AuthSetupClosed.Code())
+	requireFaultCode(t, people.Delete(t.Context(), "oidc-ada"), httpfault.CodeResourceNotFound())
+	requireFaultCode(t, people.ResetPassword(t.Context(), "oidc-ada", testPassword), httpfault.CodeResourceNotFound())
+
+	_, err = people.Login(t.Context(), "ada@example.com", testPassword)
+	require.True(t, auth.Refused(err))
+}
+
+// TestAnIssuerDeploymentHidesWhoSignedInAtAPreviousIssuer: after the server
+// moves to another issuer, the people who signed in at the old one cannot sign
+// in that way any more, so People does not list them. Their row is still read
+// by id, so set-account-role can still take their role away.
+func TestAnIssuerDeploymentHidesWhoSignedInAtAPreviousIssuer(t *testing.T) {
+	t.Parallel()
+
+	host := testHost(t)
+	subjects, err := dbstore.NewOIDCSubjects(host.db, host.engine)
+	require.NoError(t, err)
+
+	seen := time.Date(2026, time.October, 1, 8, 0, 0, 0, time.UTC)
+	require.NoError(t, subjects.Record(t.Context(), auth.OIDCSubject{
+		Principal: "oidc-old", Issuer: "https://old.example", Subject: "s-old",
+		DisplayName: "Old Admin", Email: "old@example.com", FirstSeen: seen, LastSeen: seen,
+	}))
+	newSeen := seen.Add(time.Hour)
+	require.NoError(t, subjects.Record(t.Context(), auth.OIDCSubject{
+		Principal: "oidc-new", Issuer: "https://new.example", Subject: "s-new",
+		DisplayName: "New Admin", Email: "new@example.com", FirstSeen: newSeen, LastSeen: newSeen,
+	}))
+
+	people := oidcAccounts{subjects: subjects, issuer: "https://new.example"}
+
+	listed, err := people.List(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []httpapi.Account{{
+		ID: "oidc-new", Username: "new@example.com", DisplayName: "New Admin", CreatedAt: newSeen,
+	}}, listed)
+
+	old, err := people.Get(t.Context(), "oidc-old")
+	require.NoError(t, err)
+	require.Equal(t, "old@example.com", old.Username)
+}
+
+// TestTwoIssuersThatNameAPersonByTheSameIDShareOneRow: a `sub` claim that is
+// already a valid id is the principal unchanged, whatever the issuer. Two
+// issuers that both hand out `ada` sign in one principal, and the one row
+// belongs to the issuer of the last sign-in. So after a move, the person is
+// hidden until they sign in at the new issuer, and then listed once.
+func TestTwoIssuersThatNameAPersonByTheSameIDShareOneRow(t *testing.T) {
+	t.Parallel()
+
+	const (
+		before = "https://old.example"
+		now    = "https://new.example"
+	)
+
+	host := testHost(t)
+	subjects, err := dbstore.NewOIDCSubjects(host.db, host.engine)
+	require.NoError(t, err)
+
+	principal := oidc.PrincipalID(before, "ada")
+	require.Equal(t, principal, oidc.PrincipalID(now, "ada"), "the subject is the id at both issuers")
+
+	first := time.Date(2026, time.October, 1, 8, 0, 0, 0, time.UTC)
+	require.NoError(t, subjects.Record(t.Context(), auth.OIDCSubject{
+		Principal: principal, Issuer: before, Subject: "ada",
+		DisplayName: "Ada Lovelace", Email: "ada@old.example", FirstSeen: first, LastSeen: first,
+	}))
+
+	people := oidcAccounts{subjects: subjects, issuer: now}
+
+	listed, err := people.List(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, listed, "the last sign-in was at the old issuer")
+
+	later := first.Add(24 * time.Hour)
+	require.NoError(t, subjects.Record(t.Context(), auth.OIDCSubject{
+		Principal: principal, Issuer: now, Subject: "ada",
+		DisplayName: "Ada Lovelace", Email: "ada@new.example", FirstSeen: later, LastSeen: later,
+	}))
+
+	listed, err = people.List(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []httpapi.Account{{
+		ID: principal, Username: "ada@new.example", DisplayName: "Ada Lovelace", CreatedAt: first,
+	}}, listed, "one row, with the first sign-in time, now at the new issuer")
+
+	listed, err = oidcAccounts{subjects: subjects, issuer: before}.List(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, listed, "the row moved, it was not copied")
+}
+
+// TestTheListingComparesTheIssuerTheWayALoginRecordsIt: core.auth.issuer with
+// a trailing slash is the issuer a login records without one, so the people
+// who signed in there are listed and nobody from another issuer is.
+func TestTheListingComparesTheIssuerTheWayALoginRecordsIt(t *testing.T) {
+	t.Parallel()
+
+	provider := providerForProbe(t)
+
+	core := config.Default()
+	core.Auth = config.Auth{
+		Issuer:      provider.URL + "/",
+		ClientID:    "prusa-connect",
+		RedirectURI: "http://localhost:8080/api/v1/auth/callback",
+	}
+
+	host := testHost(t)
+	who, err := buildIdentity(t.Context(), core, host, identityPlane{},
+		newSetupMode(resource.SetupRequired), discard())
+	require.NoError(t, err)
+
+	client, err := oidc.New(t.Context(), oidcConfig(core.Auth))
+	require.NoError(t, err)
+	require.Equal(t, provider.URL, client.ConfiguredIssuer(), "a login records the issuer without the slash")
+
+	subjects, err := dbstore.NewOIDCSubjects(host.db, host.engine)
+	require.NoError(t, err)
+
+	seen := time.Date(2026, time.October, 1, 8, 0, 0, 0, time.UTC)
+	require.NoError(t, subjects.Record(t.Context(), auth.OIDCSubject{
+		Principal: oidc.PrincipalID(core.Auth.Issuer, "auth0|ada"), Issuer: client.ConfiguredIssuer(),
+		Subject: "auth0|ada", Email: "ada@example.com", FirstSeen: seen, LastSeen: seen,
+	}))
+	require.NoError(t, subjects.Record(t.Context(), auth.OIDCSubject{
+		Principal: oidc.PrincipalID("https://old.example", "auth0|eve"), Issuer: "https://old.example",
+		Subject: "auth0|eve", Email: "eve@example.com", FirstSeen: seen, LastSeen: seen,
+	}))
+
+	listed, err := who.accounts.List(t.Context())
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.Equal(t, "ada@example.com", listed[0].Username)
 }
 
 // TestTheIdentityWiringServesOneProvider holds the branch. A deployment has an

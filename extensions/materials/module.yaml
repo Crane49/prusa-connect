@@ -15,7 +15,7 @@ name: materials
 # which is what a module with a process needs. The browser half is declared
 # beside it, as `service.assets`.
 kind: sink
-version: 0.3.1
+version: 0.4.2
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 # What a marketplace card prints beside the name: the title a person reads,
 # one sentence about this module, and who answers for it. The install copies
@@ -42,6 +42,12 @@ needs:
   database: true
   # The catalogue ZIP, up to 64 MiB, is downloaded here and removed once read.
   data: true
+  # The catalogue import reads every material into memory, then builds the rows
+  # for the database while that copy is still alive. On Linux that peaks near
+  # 80 MiB. On Windows a beta report shows the module stopped for passing the
+  # 128 MiB a module gets when it asks for nothing, most likely because Windows
+  # counts memory a process has committed, not only what it has touched.
+  memory_mib: 256
 
 # Where the fragment describing the routes is, inside this repository.
 openapi: openapi.json
@@ -133,6 +139,10 @@ ui:
   library: ">=0.0.1 <1.0.0"
   exports:
     - name: printer-positions
+    # The spools in the Filament menu of a printer's page. A core after
+    # 0.1.0-beta.4 draws it. An earlier core does not ask for it and keeps its
+    # list of filament types, so `require.core` above stays as it is.
+    - name: filament-picker
   contributes:
     # The whole of what this bundle may register. A registration the block
     # does not declare is refused at run time and the app drops this module.

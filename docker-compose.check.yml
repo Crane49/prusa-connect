@@ -1,0 +1,17 @@
+# The composition `make docker-check` starts: the server alone, with every
+# name of its own.
+#
+#   PRUSA_CONNECT_TAG=check docker compose -f docker-compose.check.yml up -d --no-build
+#
+# The check proves the hardened image reaches healthy under the compose
+# settings, and the server needs no fixture for that: it starts on its default
+# configuration and has no dependency on another service. docker-compose.local.yml
+# is not used because its server shares a container name, five volume names and
+# a network with a developer's stack, and publishes a host port that a running
+# server already holds. Here nothing is shared, so `down -v` on this project
+# removes only what the check made.
+name: prusa-connect-check
+include:
+  - path:
+      - docker/server/server.yml
+      - docker/server/server.check.yml

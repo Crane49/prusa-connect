@@ -1,0 +1,25 @@
+# Overrides for `make docker-check`: the same service, sharing no name with a
+# developer's stack. The container, the five volumes and the network each get a
+# name of their own, so starting and removing this composition cannot touch a
+# server a developer has running or the data it holds. No port is published;
+# the check reads the health of the container from Docker.
+services:
+  prusa-connect:
+    image: prusa-connect:${PRUSA_CONNECT_TAG:-check}
+    container_name: prusa_connect_check
+
+volumes:
+  prusa_connect_config:
+    name: prusa-connect-check_prusa_connect_config
+  prusa_connect_data:
+    name: prusa-connect-check_prusa_connect_data
+  prusa_connect_files:
+    name: prusa-connect-check_prusa_connect_files
+  prusa_connect_storage:
+    name: prusa-connect-check_prusa_connect_storage
+  prusa_connect_tmp:
+    name: prusa-connect-check_prusa_connect_tmp
+
+networks:
+  prusa_connect_backend:
+    name: prusa-connect-check_backend

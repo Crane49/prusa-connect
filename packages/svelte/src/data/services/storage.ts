@@ -1,7 +1,9 @@
 // The requests the print sheet makes about this server's own storage. A
 // service names the SDK operation and its parameters and keeps no state
 // (svelte-data.md).
-import type { PrusaConnect } from '@prusa/connect';
+import type { PrusaConnect, ErrorCode } from '@prusa/connect';
+
+import type { DataFault } from '../fault';
 
 /** The storages this server declares, as `list-storages` answers. */
 export type StoragePage = Awaited<ReturnType<PrusaConnect['listStorages']>>;
@@ -46,6 +48,20 @@ export const BODY_TOO_LARGE = 'core.validation/BODY_TOO_LARGE';
 /** The code the core answers a file over `max_upload_bytes` with. */
 export const UPLOAD_TOO_LARGE = 'core.validation/UPLOAD_TOO_LARGE';
 
+/**
+ * The refusal the core would answer a file over `limit` bytes with, for a
+ * store that does not make the request. The code is the core's own, so a
+ * screen draws the same sentence it draws for a file the server refused, and
+ * `limit_bytes` is the parameter that sentence names.
+ */
+export const uploadTooLarge = (limit: number): DataFault => ({
+  code: UPLOAD_TOO_LARGE,
+  traceId: undefined,
+  status: undefined,
+  params: { limit_bytes: limit },
+  message: undefined,
+});
+
 /** What the storage store needs of the SDK, and no more. */
 export type StorageClient = Pick<
   PrusaConnect,
@@ -85,6 +101,14 @@ export const readStorageFiles = (
     signal,
   );
 
+/** The core refuses a write onto a file's name unless it asks to replace. */
+export const STORAGE_FILE_NAME_TAKEN =
+  'core.storage/FILE_NAME_TAKEN' satisfies ErrorCode;
+
+/** The core refuses a write onto a folder's name, replace or not. */
+export const STORAGE_FOLDER_NAME_TAKEN =
+  'core.storage/FOLDER_NAME_TAKEN' satisfies ErrorCode;
+
 /**
  * Writes one file. The body goes up as `application/octet-stream`, so a `Blob`
  * or a `File` from a drop zone is handed over as it is. The browser reads the
@@ -100,11 +124,12 @@ export const uploadObject = (
   body: Blob,
   onProgress?: (sent: number, total: number) => void,
   signal?: AbortSignal,
+  replace = false,
 ): Promise<SavedObject> =>
   client.uploadStorageObject(
     {
       path: { storage },
-      query: { path },
+      query: { path, ...(replace ? { replace: true } : {}) },
       body,
       ...(onProgress === undefined ? {} : { onProgress }),
     },
@@ -223,15 +248,20 @@ export const deleteStorageEntries = (
 
 /**
  * Moves one entry inside one storage. Both paths are relative to that
- * storage's root, and the answer names where the entry ended up.
+ * storage's root, and the answer names where the entry ended up. A taken
+ * target is refused unless `replace` is set.
  */
 export const moveStorageEntry = async (
   client: StorageClient,
   storage: string,
   from: string,
   to: string,
+  replace = false,
 ): Promise<void> => {
-  await client.moveStorageEntry({ path: { storage }, body: { from, to } });
+  await client.moveStorageEntry({
+    path: { storage },
+    body: { from, to, ...(replace ? { replace: true } : {}) },
+  });
 };
 
 /** Creates one folder, and any parent it needs, relative to the storage's root. */

@@ -105,3 +105,10 @@ installed, and joins them into one network. `make mockup-check` drives the whole
 sequence and fails with a plain sentence when a step does not happen.
 `make mockup-down` removes the containers and everything they wrote.
 `docker/mockup/README.md` says what each server is for.
+
+`make fractal-check` starts trees of servers in containers and drives them in
+a real browser. Each site sits behind a router that drops every connection
+Fractal does not need. The tests admit a server, approve its printers and pass
+a file down the tree. `make fractal-up` starts the same tree with nothing set
+up, for a person to use, and `make fractal-down` removes it.
+`frontend/test/fractal/README.md` says how the tests are built.

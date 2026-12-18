@@ -77,6 +77,33 @@ const draw = (
     },
   });
 
+/** What the eye sees: colours laid over each other, read back as red, green, blue. */
+const seen = (...layers: string[]): number[] => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (context === null) throw new Error('no canvas');
+  for (const layer of layers) {
+    context.fillStyle = layer;
+    context.fillRect(0, 0, 1, 1);
+  }
+
+  return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+};
+
+const apart = (a: number[], b: number[]): number =>
+  a.reduce((sum, value, index) => sum + Math.abs(value - (b[index] ?? 0)), 0);
+
+const colourOf = (token: string): string => {
+  const probe = document.createElement('div');
+  probe.style.backgroundColor = `var(${token})`;
+  document.body.append(probe);
+  const colour = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+
+  return colour;
+};
+
 const confirmIn = async (): Promise<void> => {
   const dialog = page.getByRole('alertdialog');
   await expect.element(dialog).toBeVisible();
@@ -197,5 +224,86 @@ describe('PrintObjects', () => {
     const { container } = await draw({ device: device([]) });
 
     expect(container.textContent.trim()).toBe('');
+  });
+
+  // The row is lit with the drawing, so it has to show on the card in both
+  // themes, and the Cancel button inside it has to stay a button on that row.
+  it.each(['dark', 'light'])(
+    'lights the list row of a hovered object in the %s theme',
+    async (theme) => {
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+      try {
+        const { container } = await draw({
+          device: device([
+            { id: 0, cancelled: false },
+            { id: 3, cancelled: false },
+          ]),
+        });
+        const [first, second] = [...container.querySelectorAll('li')];
+        const under = colourOf('--card');
+        const card = seen(under);
+        const rowColour = (row: Element | undefined): number[] =>
+          seen(under, row ? getComputedStyle(row).backgroundColor : '');
+
+        expect(apart(rowColour(first), card)).toBe(0);
+
+        // From the drawing.
+        await page
+          .getByRole('button', { name: 'Cancel object 1, Cube' })
+          .hover();
+        expect(apart(rowColour(first), card)).toBeGreaterThan(12);
+        expect(apart(rowColour(second), card)).toBe(0);
+
+        // From the list.
+        await page.getByText('Gear').hover();
+        expect(apart(rowColour(second), card)).toBeGreaterThan(12);
+        expect(apart(rowColour(first), card)).toBe(0);
+
+        // The button keeps its own fill against the lit row.
+        const button = second?.querySelector('button');
+        if (!second || !button) throw new Error('no Cancel button on the row');
+        const row = getComputedStyle(second).backgroundColor;
+        const fill = getComputedStyle(button).backgroundColor;
+        expect(apart(seen(under, row, fill), seen(under, row))).toBeGreaterThan(
+          12,
+        );
+      } finally {
+        document.documentElement.classList.remove('dark');
+      }
+    },
+  );
+
+  // The row follows the shape: no shape lights for a cancelled object, or for a
+  // person who may not cancel, and then no row lights either.
+  it.each([
+    ['a cancelled object', undefined, 'Gear'],
+    ['a person who may not cancel', [], 'Cube'],
+  ])('lights no row for %s', async (_, verbs, name) => {
+    const { container } = await draw({
+      device: device(
+        [
+          { id: 0, cancelled: false },
+          { id: 3, cancelled: true },
+        ],
+        verbs === undefined ? {} : { verbs },
+      ),
+    });
+    document.documentElement.classList.add('dark');
+    try {
+      const under = colourOf('--card');
+      const rows = [...container.querySelectorAll('li')];
+
+      await page.getByText(name, { exact: true }).hover();
+      for (const row of rows) {
+        expect(
+          apart(
+            seen(under, getComputedStyle(row).backgroundColor),
+            seen(under),
+          ),
+        ).toBe(0);
+      }
+    } finally {
+      document.documentElement.classList.remove('dark');
+    }
   });
 });

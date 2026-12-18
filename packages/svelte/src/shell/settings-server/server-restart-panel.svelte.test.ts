@@ -26,6 +26,17 @@ describe('ServerRestartPanel', () => {
     expect(normal().elements()).toHaveLength(0);
   });
 
+  // The only button on a normal run restarts into safe mode, so the words
+  // above it must not describe a plain restart that no button performs.
+  it('describes only the safe restart on a normal run', async () => {
+    const { container } = await render(ServerRestartPanel, { props: props() });
+
+    await expect.element(safe()).toBeVisible();
+    expect(container.textContent).not.toContain('Restarts the server');
+    expect(container.textContent).toContain('in safe mode');
+    expect(container.textContent).toContain('Restart normally afterwards');
+  });
+
   it('offers only the normal restart in safe mode', async () => {
     const onRestart = vi.fn();
     await render(ServerRestartPanel, {

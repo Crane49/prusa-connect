@@ -1,3 +1,4 @@
+import { createRawSnippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -131,6 +132,26 @@ describe('Slider', () => {
 
     expect(fills.get('primary')).toBe(primary);
     expect(fills.get('default')).not.toBe(primary);
+  });
+
+  it('draws what the thumb snippet gives inside each thumb', async () => {
+    const thumb = createRawSnippet(() => ({
+      render: () => '<i data-testid="inside"></i>',
+    }));
+    const { container } = await render(Slider, {
+      props: {
+        type: 'multiple',
+        value: [25, 75],
+        thumb,
+        'aria-label': 'Range',
+      },
+    });
+
+    const thumbs = container.querySelectorAll('[data-slot="slider-thumb"]');
+    expect(thumbs).toHaveLength(2);
+    for (const one of thumbs) {
+      expect(one.querySelector('[data-testid="inside"]')).not.toBeNull();
+    }
   });
 
   it('has nothing axe objects to', async () => {

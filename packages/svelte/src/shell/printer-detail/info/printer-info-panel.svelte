@@ -24,6 +24,7 @@
   import { verbsOf } from '../commands/types';
   import AcceptedCommands from './accepted-commands.svelte';
   import DangerZone from './danger-zone.svelte';
+  import { networkRows } from './network';
   import { mayAdminister, mayRemove } from './permission';
   import PrintHistory from './print-history.svelte';
   import PrinterRename from './printer-rename.svelte';
@@ -184,6 +185,11 @@
     ];
   });
 
+  // The Network card is drawn only for a printer that reported a network node.
+  const network = $derived(
+    device === undefined ? [] : networkRows(device, telemetry),
+  );
+
   // The capability list carries a verb's arguments on the same run of strings.
   const capabilities = $derived(
     verbsOf(device?.capabilities ?? null).map((entry) => entry.verb),
@@ -291,6 +297,15 @@
         </CardHeader>
         <CardContent><KeyValueList rows={link} /></CardContent>
       </Card>
+
+      {#if network.length > 0}
+        <Card>
+          <CardHeader>
+            {@render heading(t('printerDetailInfo.network.heading'))}
+          </CardHeader>
+          <CardContent><KeyValueList rows={network} /></CardContent>
+        </Card>
+      {/if}
 
       <Card>
         <CardHeader>

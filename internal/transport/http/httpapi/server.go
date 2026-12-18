@@ -197,6 +197,10 @@ type Config struct {
 	// one the browser never sends back. It is not a switch of its own: nothing
 	// else reads it and no credential check consults it.
 	InsecureCookies bool
+	// SignInOrigin is the scheme and host of the redirect URI an issuer sends
+	// the browser back to, empty without an issuer. The app pairing page lives
+	// there because the sign-in can finish nowhere else.
+	SignInOrigin string
 	// Resources is the configured inventory the resource operations read and
 	// write. Its implementation owns the machine-owned overlay and merges the
 	// operator's hand-authored file over it.
@@ -228,6 +232,10 @@ type Config struct {
 	// TimeServer is the SNTP server on the local network. Nil reports off and
 	// answers not found to a change.
 	TimeServer TimeServer
+	// PrinterAddress is the origin printers dial, which the printer-address
+	// operations read and write and get-ui-settings answers from. Nil reports
+	// no stored address and answers not found to a change.
+	PrinterAddress PrinterAddressSettings
 	// Endpoints is the addresses this server dials, which the endpoint
 	// operations read and write. It shares the machine-owned overlay with
 	// Resources, so one implementation satisfies both and a write to either
@@ -330,6 +338,10 @@ type Config struct {
 	// so this is the ceiling over the whole response rather than what notices a
 	// peer that stopped.
 	StreamBudget time.Duration
+	// UploadIdleWindow is how long the body of a file upload may go without a
+	// byte before the server stops reading it. Zero is one minute. A test
+	// shortens it to see a deadline expire.
+	UploadIdleWindow time.Duration
 	// MaxBodyBytes bounds a request body. Nothing here allocates in proportion
 	// to a body; this stops a client trying to make it.
 	MaxBodyBytes int64
@@ -536,7 +548,7 @@ func New(cfg Config) (*Server, error) {
 	// The first run comes before identity. On an install that has recorded no
 	// decision there is no answer to who the caller is, because that is the
 	// decision nobody has taken yet.
-	api.UseMiddleware(requestMiddleware,
+	api.UseMiddleware(requestMiddleware(cfg.UploadIdleWindow),
 		setupMiddleware(api, cfg.Setup),
 		principalMiddleware(api, cfg.Principals, cfg.Logger))
 
@@ -683,7 +695,7 @@ func deviceRouter(cfg Config) *chi.Mux {
 
 	for _, mount := range cfg.Mounts {
 		if mount.Device {
-			mux.Handle(mount.Pattern, guard(mount.Handler))
+			mux.Handle(mount.Pattern, guard(asSent(mount.Handler)))
 		}
 	}
 
@@ -737,6 +749,10 @@ func (s *Server) mountBeside(cfg Config) {
 		handler := mount.Handler
 		if mount.Pattern == rootCatchAll {
 			handler = s.rootModules(cfg, s.unroutedPrinter(navigations(handler)))
+		}
+
+		if mount.Device {
+			handler = asSent(handler)
 		}
 
 		s.mux.Handle(mount.Pattern, guard(handler))

@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowDownToLineIcon from '@lucide/svelte/icons/arrow-down-to-line';
+  import ArrowDownUpIcon from '@lucide/svelte/icons/arrow-down-up';
   import ArrowUpFromLineIcon from '@lucide/svelte/icons/arrow-up-from-line';
   import AudioLinesIcon from '@lucide/svelte/icons/audio-lines';
   import BoxesIcon from '@lucide/svelte/icons/boxes';
@@ -57,6 +58,7 @@
     beep: AudioLinesIcon,
     cancel_object: BoxesIcon,
     cancel_printer_ready: CircleMinusIcon,
+    change_filament: ArrowDownUpIcon,
     disable_steppers: DisableSteppersIcon,
     home: HomeIcon,
     load_filament: ArrowDownToLineIcon,

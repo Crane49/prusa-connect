@@ -14,10 +14,25 @@
 #
 # The shipping binary comes along for two things the demo has no subcommand
 # for: the health probe, and `module add`, which installs the Fractal module.
+#
+# Only `make mockup-up` builds this file, on a developer's machine, every time
+# it runs, and BuildKit is what builds it. It is built to be fast on the second
+# run, as docker/server/Dockerfile.dev is, and nothing in CI or in a release
+# reads it:
+#
+#   - every install runs from manifests before the sources come in, so an edit
+#     to sources installs nothing. The step that builds installs once more,
+#     which with the store mounted only checks node_modules. Without it a
+#     manifest touched since the install was cached lands with the sources
+#     newer than the install, and pnpm's verifyDepsBeforeRun refuses the build
+#   - pnpm's store, Go's module cache and Go's build cache are BuildKit cache
+#     mounts, kept on this machine between builds. None is in the image, and
+#     BuildKit may empty one at any time; the step then fetches or compiles
+#     everything, as it would without it
 
 # Go toolchain version, kept in step with the `go` directive in go.mod.
 # `scripts/check-go-version.sh` enforces it.
-ARG GO_VERSION=1.26.11
+ARG GO_VERSION=1.27.5
 
 # The web app every server of the mockup serves at /, built the way
 # docker/server/Dockerfile builds it: the SDK, the component library and the
@@ -31,22 +46,35 @@ ENV HUSKY=0
 ENV CI=true
 RUN corepack enable
 WORKDIR /app
+# The library and the app take their lint and format configuration from
+# packages/standards, which their installs copy in through a file: override.
 COPY packages/standards ./packages/standards
+COPY packages/typescript/package.json packages/typescript/pnpm-lock.yaml packages/typescript/pnpm-workspace.yaml ./packages/typescript/
+RUN --mount=type=cache,target=/pnpm/store cd packages/typescript && pnpm install --frozen-lockfile
 COPY packages/typescript ./packages/typescript
-RUN cd packages/typescript && pnpm install --frozen-lockfile && pnpm run build
+RUN cd packages/typescript && pnpm run build
+# The three other installs run before the library's sources come in, so an edit
+# to them installs nothing. --ignore-scripts, because the library's `prepare`
+# hook writes its i18n catalogues, and `pnpm run build` writes them anyway.
+COPY packages/svelte/package.json packages/svelte/pnpm-lock.yaml packages/svelte/pnpm-workspace.yaml ./packages/svelte/
+RUN --mount=type=cache,target=/pnpm/store cd packages/svelte && pnpm install --frozen-lockfile --ignore-scripts
+COPY packages/fractal/client/package.json packages/fractal/client/pnpm-lock.yaml packages/fractal/client/pnpm-workspace.yaml ./packages/fractal/client/
+RUN --mount=type=cache,target=/pnpm/store cd packages/fractal/client && pnpm install --frozen-lockfile
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./frontend/
+RUN --mount=type=cache,target=/pnpm/store cd frontend && pnpm install --frozen-lockfile
 COPY packages/svelte ./packages/svelte
 COPY docs/errors/error-codes.json ./docs/errors/error-codes.json
-RUN cd packages/svelte && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build
+RUN --mount=type=cache,target=/pnpm/store cd packages/svelte && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build
 COPY packages/fractal/client ./packages/fractal/client
-RUN cd packages/fractal/client && pnpm install --frozen-lockfile && pnpm run build
+RUN --mount=type=cache,target=/pnpm/store cd packages/fractal/client && pnpm install --frozen-lockfile && pnpm run build
 COPY frontend ./frontend
-RUN cd frontend && pnpm install --frozen-lockfile && pnpm run build && test -f dist/index.html
+RUN --mount=type=cache,target=/pnpm/store cd frontend && pnpm install --frozen-lockfile && pnpm run build && test -f dist/index.html
 
 # Digest-pinned to the same golang build docker/race/Dockerfile names. A
 # digest wins over the tag, so scripts/check-go-version.sh requires this digest
 # to equal the race image's, whose tag must name the release go.mod pins. A Go
 # bump therefore moves the digest here too, or the check fails.
-FROM golang:${GO_VERSION}-trixie@sha256:fa340cb59ebeb1d53ac1cccfc334201d938fe5f3458003cccb767096d8e032b8 AS builder
+FROM golang:${GO_VERSION}-trixie@sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001 AS builder
 
 WORKDIR /app
 
@@ -54,7 +82,7 @@ COPY go.* ./
 # The nested sdk module is resolved through a local replace in go.mod, so its
 # manifest has to exist before any module-graph command runs.
 COPY sdk/go.mod ./sdk/
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 COPY . ./
 
@@ -62,11 +90,13 @@ COPY . ./
 # server serves the app at / on its own port. Each text file is replaced with
 # a gzip copy, as in the server image.
 COPY --from=app-builder /app/frontend/dist ./internal/transport/http/httpapi/appdist
-RUN go run ./cmd/compress-app ./internal/transport/http/httpapi/appdist
+RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=cache,target=/go/pkg/mod \
+    go run ./cmd/compress-app ./internal/transport/http/httpapi/appdist
 
 # The server carries no link of its own. The Fractal module below is what
 # joins a server to the network.
-RUN CGO_ENABLED=0 go build -tags full -v -o /prusa_connect_demo ./cmd/demo && \
+RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=cache,target=/go/pkg/mod \
+    CGO_ENABLED=0 go build -tags full -v -o /prusa_connect_demo ./cmd/demo && \
     CGO_ENABLED=0 go build -v -o /prusa_connect ./cmd/prusa-connect
 
 # The Fractal module. It carries a go.mod of its own, so it is built inside its
@@ -77,7 +107,8 @@ RUN CGO_ENABLED=0 go build -tags full -v -o /prusa_connect_demo ./cmd/demo && \
 # The release is laid out here the way scripts/pack-example-modules.sh lays one
 # out: the manifest at the root, this platform's binary beside it, and a
 # checksums.txt over both. `module add` reads exactly this tree.
-RUN cd packages/fractal && \
+RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=cache,target=/go/pkg/mod \
+    cd packages/fractal && \
     CGO_ENABLED=0 go build -v -o "/release/fractal_$(go env GOOS)_$(go env GOARCH)" . && \
     cp module.yaml openapi.json /release/ && \
     cd /release && \

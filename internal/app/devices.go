@@ -126,6 +126,12 @@ type devices struct {
 	// the only place a live byte count exists: the stored record is folded from
 	// the two durable frames and knows nothing between them.
 	transfers *transferRegister
+	// acceptWait is how long a keep_both transfer waits for the printer to
+	// accept it before it is announced under its current name.
+	acceptWait time.Duration
+	// nameAsk is how long one question about a name a transfer may still move
+	// off waits for the printer. It is nameAskBudget outside tests.
+	nameAsk time.Duration
 	// past resolves the history adapter's transfer projection, and reports
 	// false for a build that keeps none. It is a function and not a value for
 	// the reason the history read surface is one: which instance answers is
@@ -159,6 +165,9 @@ type devices struct {
 	// about to begin, until the row that print opens claims it. It is written
 	// on a caller's goroutine and read on the flush, so it carries its own.
 	printStarts *printStarts
+	// starts is the start command of every print from a storage this process
+	// accepted and has not closed the record of. See deviceprintstart.go.
+	starts *reservedStarts
 
 	// identities binds a machine's fingerprint to the id this server addresses
 	// it by. It is the only place a device id is minted, and it
@@ -205,6 +214,9 @@ type devices struct {
 	running map[inFlight]string
 
 	pumps sync.WaitGroup
+	// settling is how Close waits for the commands still running, so the
+	// settled frame of a load that ends at shutdown reaches the hub.
+	settling sync.WaitGroup
 
 	// life ends when Close starts, and every thumbnail walk runs under it.
 	// walks is how Close waits for them.
@@ -388,11 +400,14 @@ func newDevices(
 		announcedJobs: map[string]jobAnnouncement{},
 		prints:        newPrintBook(),
 		printStarts:   newPrintStarts(),
+		starts:        newReservedStarts(),
 
 		identities: newDeviceIdentities(),
 		forgetters: map[string]connectorapi.ForgetsDevices{},
 		residents:  map[string]bool{},
 		transfers:  newTransferRegister(),
+		acceptWait: defaultAcceptWait,
+		nameAsk:    nameAskBudget,
 		entries:    map[string]*device{},
 		departed:   map[string]*device{},
 		admitted:   map[string]parkedResolution{},
@@ -422,214 +437,8 @@ func (d *devices) Arrivals(
 	return arrivals{plane: d, driver: driver, baseline: baseline, resolver: resolver, kind: kind}
 }
 
-// Command validates one command against the printer's resolved capability set
-// and, only if it passes, sends it. The check is capability.Session's, which is
-// above the driver: a driver is never reached with an argument nothing checked.
-//
-// A command for a printer that is away waits for it rather than failing, which
-// is the queue-and-drain rule, and the caller's context is what bounds the wait.
-//
-// The action is derived from the verb and never named here. This is the one
-// place every transport passes through. A site that named operate directly
-// would hand the raw gcode verbs to anybody who may pause a print.
-//
-// The refusal for a verb nothing declares happens in two stages, so that one
-// answer stays uniform and the other does not become an oracle.
-//
-// Stage one runs before the device is resolved. The verb is looked up in the
-// union of every kind this build carries, both halves of the verb table
-// together. A verb the union does not hold is refused with
-// core.printer/VERB_UNKNOWN, carrying the verb and no fact about any device:
-// the same answer whatever the caller holds and whether or not the id names a
-// machine. The refusal names the verb this build spells the same command under
-// where the spelling only differs in case or in the prefix, and that suggestion
-// comes from the same union, so every caller gets the same one. The union is
-// published to a caller holding no credential, so neither discloses anything
-// the vocabulary route does not.
-//
-// Stage two runs behind the read grant. A verb the union holds but this
-// device's kind does not declare is refused by name, and a caller who reaches
-// nothing on the device gets the ordinary not-found instead, indistinguishable
-// from a device that does not exist. That is deliberate: what stage two tells a
-// caller is the device's kind, which the read grant already discloses.
-func (d *devices) Command(
-	ctx context.Context, principal string, id string, cmd httpapi.PrinterCommand,
-) (httpapi.PrinterResult, error) {
-	if !authz.KnownVerb(cmd.Verb) {
-		refusal := fault.PrinterVerbUnknown.
-			New("this build has no such capability verb").
-			With(fault.StringParam("verb", cmd.Verb))
-
-		if suggestion, named := authz.CanonicalVerb(cmd.Verb); named {
-			refusal = refusal.With(fault.StringParam("suggested_verb", suggestion))
-		}
-
-		return httpapi.PrinterResult{}, refusal
-	}
-
-	kind, err := d.kindOf(ctx, id)
-	if err != nil {
-		return httpapi.PrinterResult{}, err
-	}
-
-	action := authz.ActionForVerb(kind, cmd.Verb)
-	if !action.Valid() {
-		// Stage two, and it is behind the read grant: a caller who holds
-		// nothing on this device is told the device is not there, before it is
-		// told what kind of device it is not.
-		if _, sightErr := d.reach(ctx, principal, id, authz.ActionObserve); sightErr != nil {
-			return httpapi.PrinterResult{}, sightErr
-		}
-
-		return httpapi.PrinterResult{}, fault.PrinterVerbUnknown.
-			New("this device's kind does not declare that verb, though another kind in this build does").
-			With(fault.StringParam("verb", cmd.Verb), fault.StringParam("kind", kind.String()))
-	}
-
-	// Minted before the authorization check and not after it. A refusal is
-	// recorded under this id. With no id, a caller reaching for a verb they
-	// may not send would exist only in the access log.
-	commandID := d.mintCommand()
-
-	entry, err := d.reach(ctx, principal, id, action)
-	if err != nil {
-		// A caller the graph refuses publishes nothing. A frame put on a
-		// device's origin is a frame in that device's replay window, and
-		// letting a caller who reaches nothing write into one would be a way to
-		// evict a printer's presence frames while holding no grant on it. The
-		// id is minted and unused, which costs a ULID.
-		return httpapi.PrinterResult{}, err
-	}
-
-	// Past this line the caller reaches the device, so every refusal below is
-	// recorded on the device's own origin: the reach check is what separates a
-	// refusal worth a durable record from one that would be a write primitive
-	// for anybody who can spell an id.
-	if departed := entry.departure(); departed != nil {
-		return httpapi.PrinterResult{}, d.refuseCommand(ctx, entry, commandID, cmd, kind,
-			fault.PrinterSessionEnded.
-				New("the printer's session has ended, so nothing can be sent to it").
-				With(fault.StringParam("device_id", id)))
-	}
-
-	// The dangerous tier, after the class and never instead of it. A verb no
-	// class confers is reached by a row naming it or by owning the machine.
-	// CanVerb answers true for a verb no hand marked, so the ordinary verb
-	// pays one indexed lookup.
-	if err = d.reachesVerb(ctx, principal, id, kind, cmd.Verb); err != nil {
-		return httpapi.PrinterResult{}, d.refuseCommand(ctx, entry, commandID, cmd, kind, err)
-	}
-
-	held, mine := d.claimKey(entry.id, cmd.Key, commandID)
-	if !mine {
-		// A second caller inside the first invocation's lifetime. It is not
-		// dispatched twice and it publishes no frames of its own: the trail
-		// then shows one principal requesting a command two callers asked for.
-		// See inFlight.
-		return httpapi.PrinterResult{CommandID: held, Duplicate: true}, nil
-	}
-
-	defer d.releaseKey(entry.id, cmd.Key)
-
-	// The instruction first, because that is the order the two things happened
-	// in: a caller asked, and then this server allowed it. Each frame is
-	// stamped as it is published. Published the other way round, a stored
-	// command would read authorized_at before requested_at, and the record
-	// would say the command was allowed before anybody asked for it.
-	//
-	// It is still after the reach check and after the claim, which is what keeps
-	// a caller who reaches nothing from writing into a device's replay window
-	// and a deduplicated second caller from publishing frames of its own. It is
-	// before the driver is reached, which narrows the window in which a command
-	// can run unrecorded from the whole call to the feed's flush interval. It is
-	// the only one of the three that carries a TTL, because it is the only one
-	// of the three that expires.
-	d.publishRequested(ctx, entry.id, commandID, cmd, kind, entry.session.Resolution())
-
-	// Then the audit frame, at the authorization point, which is the only place
-	// holding the principal, the action and the device together. Its class is
-	// audit and seeing it takes view_audit on this device, on the live stream
-	// and on the history read alike.
-	authType, authID := principalParts(principal)
-	d.publishAudit(ctx, entry.id, commandID, cmd.Verb, authType, authID)
-
-	if cmd.Verb == httpapi.StartPrintVerb {
-		entry.stopPrefetch()
-	}
-
-	// The gauge is moved either side of the call and not around the whole
-	// function, because a command for a printer that is away waits inside Do:
-	// what this measures is commands a machine has been given and not answered,
-	// which is the queue an operator wants to see.
-	pending := d.meters.pending(entry.driver)
-	pending.Add(1)
-
-	started := time.Now()
-
-	result, err := entry.session.Do(ctx, connectorapi.Command{
-		Verb: connectorapi.Capability(cmd.Verb),
-		Args: cmd.Args,
-		Key:  cmd.Key,
-	})
-
-	pending.Add(-1)
-
-	if changesStorage(cmd.Verb) {
-		written := err
-		if written == nil && !result.OK {
-			written = fmt.Errorf("the printer refused %s", cmd.Verb)
-		}
-
-		d.fileChanged(entry, connectorapi.Capability(cmd.Verb), cmd.Args["path"], nil, written)
-	}
-
-	d.meters.commanded(entry.driver, cmd.Verb, commandOutcome(result, err), time.Since(started))
-
-	// The instruction is held for the print it starts, so the frame that opens
-	// that print can name it. A start the machine refused names nothing: see
-	// printStarts in devicejobevents.go.
-	d.notePrintStart(entry.id, commandID, cmd.Verb, result, err)
-
-	// On a context detached from the request, so a command abandoned by its
-	// caller still terminates its own record. On the request's context, a
-	// caller that went away would leave the command with no settled frame.
-	d.publishSettled(
-		context.WithoutCancel(ctx), ctx, entry.id, commandID, cmd.Verb,
-		result, err, time.Since(started),
-	)
-
-	if err != nil {
-		d.meters.failed(codeOf(err), entry.id)
-
-		// The id goes back with the failure as well as with the answer. A
-		// caller that cannot address the row this wrote holds a problem
-		// document naming a record it cannot read.
-		return httpapi.PrinterResult{}, withCommandID(err, commandID)
-	}
-
-	// A refusal the printer decided is an answer and not a fault of this
-	// server's, so it leaves as a 200 whose body says no, carrying the code for
-	// the refusal beside the machine's own word. That holds whether or not the
-	// firmware said why: a bare REJECTED answering a 409 problem document while a
-	// refusal carrying FILE_EXISTS answers 200 puts the machine's own no in the
-	// shape this API reserves for a refusal this server decided.
-	//
-	// A refusal is not counted as an error either. printer_errors is what an
-	// operator watches to see a machine or a link going wrong, and a printer
-	// answering no is neither.
-	return httpapi.PrinterResult{
-		OK:            result.OK,
-		CommandID:     commandID,
-		FaultCode:     refusalCode(result),
-		MachineReason: refusalReason(result),
-		Answer:        commandAnswer(result),
-		Ignored:       result.Ignored,
-		Substituted:   result.Substituted,
-	}, nil
-}
-
-// Close ends every session and waits for the goroutine reading each one. It
-// runs before the event hub closes, so a printer publishing its way out of
+// Close ends every session and waits for the goroutine reading each one and
+// for every command still running. It runs before the event hub closes, so a printer publishing its way out of
 // service still reaches whoever was watching the shutdown.
 //
 // The record flush is stopped last and writes one more time on its way out.
@@ -638,6 +447,10 @@ func (d *devices) Command(
 // process stopped: away, with the reason and the time each machine was last
 // heard from. Stopping the flush first would lose exactly that.
 func (d *devices) Close() {
+	// While every session is still open: a start whose file has arrived is
+	// sent, and one that cannot be is recorded as dropped.
+	d.dropStarts()
+
 	d.endLife()
 
 	d.mu.Lock()
@@ -658,6 +471,7 @@ func (d *devices) Close() {
 
 	d.pumps.Wait()
 	d.walks.Wait()
+	d.settling.Wait()
 
 	// A second Close is a caller closing what it also deferred, and it must not
 	// close the stop channel twice. Both callers still wait, so neither returns

@@ -18,6 +18,11 @@
   `isolate` keeps this row's own `z-10` children above the row's overlay and
   no higher. In the root stacking context they tie with the shell's sticky
   header and paint through it as the list scrolls past.
+
+  A `note` is a sentence about the row. Values are cut to one line and a note
+  is not, so what a person has to read in full goes there. It takes a line of
+  its own, as wide as the row, under the actions. Only a row with a note
+  wraps its children, so every other row keeps its single line.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -35,6 +40,7 @@
     leading,
     secondaryValues,
     wrapValues = false,
+    note,
     roomy = false,
     actions,
     class: className,
@@ -58,7 +64,8 @@
   {...rest}
   data-slot="data-row"
   class={[
-    '@container/data-row relative isolate flex min-h-15 items-center gap-3 border-b border-border px-2 last:border-b-0',
+    '@container/data-row relative isolate flex min-h-15 items-center border-b border-border px-2 last:border-b-0',
+    note ? 'flex-wrap gap-x-3 gap-y-1' : 'gap-3',
     roomy ? 'py-4' : 'py-2',
     activatable &&
       'hover:bg-accent with-link-focus:bg-accent with-activate-focus:bg-accent',
@@ -135,6 +142,16 @@
       </div>
     {/if}
   </div>
+  <!-- The note follows the values in the document, so it is read with them
+       and before the controls, and `order-last` draws it under the actions. -->
+  {#if note}
+    <p
+      data-slot="data-row-note"
+      class="order-last basis-full text-xs wrap-anywhere text-muted-foreground"
+    >
+      {note}
+    </p>
+  {/if}
   {#if actions}
     <div class={[ABOVE_ROW_LINK, 'shrink-0']}>{@render actions()}</div>
   {/if}

@@ -39,6 +39,8 @@ const (
 	takeAppPairingSQL = `DELETE FROM auth_app_pairing WHERE device_digest = ? AND state = ?`
 
 	deleteExpiredAppPairingsSQL = `DELETE FROM auth_app_pairing WHERE expires_at <= ?`
+
+	deleteAppPairingsSQL = `DELETE FROM auth_app_pairing`
 )
 
 // AppPairings is auth.AppPairingStore over the host's database, so a pairing
@@ -165,6 +167,23 @@ func (a *AppPairings) DeleteExpiredAppPairings(ctx context.Context, now time.Tim
 	}
 
 	return nil
+}
+
+// DeleteAppPairings removes every row, whatever its state or expiry, and
+// reports how many it removed. A row is deleted when its app collects it, so
+// these are the pairings no app has collected.
+func (a *AppPairings) DeleteAppPairings(ctx context.Context) (int, error) {
+	result, err := a.db.ExecContext(ctx, a.engine.Q(deleteAppPairingsSQL))
+	if err != nil {
+		return 0, fmt.Errorf("delete the app pairings: %w", err)
+	}
+
+	removed, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("count the deleted app pairings: %w", err)
+	}
+
+	return int(removed), nil
 }
 
 // one reads a single row, or reports auth.ErrAppPairingUnknown.

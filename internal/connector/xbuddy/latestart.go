@@ -30,12 +30,17 @@ func startDeadlineOf(configured, command time.Duration) time.Duration {
 }
 
 // deadlineFor is how long one command waits for its answer once it is written.
+// A verb marked settlesOnFinish waits that long for the printer to start on
+// it, and then for as long as the printer works: see Session.awaitFilament.
 func (s *Session) deadlineFor(pending *call) time.Duration {
-	if wireTable[pending.verb].answersLate {
+	switch form := wireTable[pending.verb]; {
+	case form.answersLate:
 		return s.startDeadline
+	case form.settlesOnFinish:
+		return max(filamentStartDeadline, s.commandDeadline)
+	default:
+		return s.commandDeadline
 	}
-
-	return s.commandDeadline
 }
 
 // quietLength is how long a quiet window lasts: the start deadline, and the

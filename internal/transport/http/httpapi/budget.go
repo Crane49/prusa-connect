@@ -30,10 +30,12 @@ type budgetClass string
 
 // budgetStream is the class of a route that holds its answer open: a stream a
 // reader follows until it stops reading, a file that moves while the caller
-// waits, and a release staged while the caller waits. A stream or a file keeps
-// a window per chunk, and that window notices a peer that stopped. Staging is
-// bounded by its download timeouts instead. The longer budget is only a
-// ceiling over the whole response.
+// waits, a release staged or prepared while the caller waits, and a backup
+// made while the caller waits. A stream or a file keeps a window per chunk,
+// and that window notices a peer that stopped. Staging is bounded by its
+// download timeouts, preparing by the limit on its migration rehearsal and a
+// backup by the limit on the backup. The longer budget is only a ceiling over
+// the whole response.
 const budgetStream budgetClass = "stream"
 
 // longRunningExtension marks an operation whose answer waits on a machine, so a

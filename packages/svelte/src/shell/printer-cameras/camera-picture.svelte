@@ -16,6 +16,7 @@
   import type { CameraPictures, CameraWatch } from './types';
   import WebrtcView from './webrtc-view.svelte';
   import { cameraTools } from './camera-tools.svelte';
+  import { turnClasses } from './turn';
   const tools = cameraTools();
 
   let {
@@ -52,6 +53,11 @@
   let still = $state<string | undefined>(undefined);
   // Derived, so a new pictures object with the same address probes nothing.
   const wanted = $derived(pictures.still);
+  const emptyStill = $derived(pictures.stillIsEmpty);
+  // The camera whose still last loaded. A camera that showed one and no
+  // longer does has lost its feed, which is a problem. A camera that never
+  // showed one may only have none yet, so the store is asked what it answered.
+  let shown: string | undefined;
   $effect(() => {
     const next = wanted;
     if (next === undefined || !camera.serving) {
@@ -61,19 +67,38 @@
     }
     // The still is hidden under a playing live view, so it waits for stop.
     if (live) return;
+    // An answer belongs to this run: a newer still, a live view or the
+    // picture going away makes it no news.
+    let current = true;
     const probe = new Image();
     probe.onload = () => {
+      shown = camera.name;
       still = next;
       if (tools) tools.pictureFailed = false;
     };
-    // A camera with no picture any more answers with none.
+    // An img reads the empty answer (204) as a failed load, but a camera with
+    // no still source, such as one that only streams, or one that has sent
+    // nothing yet, is not at fault. So a failed still is asked about, and only
+    // a different answer is a problem to report.
     probe.onerror = () => {
       still = undefined;
-      if (tools) tools.pictureFailed = true;
+      const empty = emptyStill;
+      if (shown === camera.name || empty === undefined) {
+        if (tools) tools.pictureFailed = true;
+
+        return;
+      }
+      const settle = (isEmpty: boolean): void => {
+        if (current && tools) tools.pictureFailed = !isEmpty;
+      };
+      empty().then(settle, () => {
+        settle(false);
+      });
     };
     probe.src = next;
 
     return () => {
+      current = false;
       probe.onload = null;
       probe.onerror = null;
     };
@@ -97,6 +122,12 @@
       confirmed = false;
     }
   });
+  // A live view that plays shows the camera works, so a still that did not
+  // load is no problem while it does. The probe runs again when it stops.
+  const confirm = (): void => {
+    confirmed = true;
+    if (tools) tools.pictureFailed = false;
+  };
   const fail = (): void => {
     playing = false;
     stalled = true;
@@ -171,38 +202,40 @@
     </p>
   {/if}
   {#if camera.serving}
-    {#if still !== undefined}
-      <img
-        src={still}
-        alt={live ? '' : alt}
-        class="absolute inset-0 size-full object-contain"
-      />
-    {/if}
-    {#if live && view !== undefined}
-      <div class="absolute inset-0">
-        {@render view(camera)}
+    <!-- The camera does not turn its picture, so the browser turns the still
+         and every live view by the rotation its settings name. -->
+    <div class="@container-size absolute inset-0">
+      <div data-part="camera-turn" class={turnClasses(camera.rotation)}>
+        {#if still !== undefined}
+          <img
+            src={still}
+            alt={live ? '' : alt}
+            class="absolute inset-0 size-full object-contain"
+          />
+        {/if}
+        {#if live && view !== undefined}
+          <div class="absolute inset-0">
+            {@render view(camera)}
+          </div>
+        {:else if live && pictures.live !== undefined}
+          <img
+            src={pictures.live}
+            {alt}
+            class="absolute inset-0 size-full object-contain"
+            onload={confirm}
+            onerror={fail}
+          />
+        {:else if live && watch !== undefined}
+          <WebrtcView
+            camera={camera.name}
+            label={alt}
+            {watch}
+            onFail={fail}
+            onPlaying={confirm}
+          />
+        {/if}
       </div>
-    {:else if live && pictures.live !== undefined}
-      <img
-        src={pictures.live}
-        {alt}
-        class="absolute inset-0 size-full object-contain"
-        onload={() => {
-          confirmed = true;
-        }}
-        onerror={fail}
-      />
-    {:else if live && watch !== undefined}
-      <WebrtcView
-        camera={camera.name}
-        label={alt}
-        {watch}
-        onFail={fail}
-        onPlaying={() => {
-          confirmed = true;
-        }}
-      />
-    {/if}
+    </div>
     {#if edgeControls}
       <div
         data-camera-dock=""
@@ -217,7 +250,7 @@
     <span
       data-part="camera-live-state"
       role="status"
-      class="absolute start-1/2 top-16 -translate-x-1/2 rounded-sm bg-background/90 px-3 py-1 text-xs rtl:translate-x-1/2"
+      class="absolute start-2 top-2 rounded-sm bg-background/90 px-3 py-1 text-xs"
       >{confirmed
         ? t('printerDetailCameras.live')
         : t('printerCameras.connecting')}</span

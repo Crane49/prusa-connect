@@ -165,6 +165,19 @@
   />
 </Story>
 
+<!-- An administrator of a printer that has no owner: Flash is missing from what the caller may send. -->
+<Story name="Owner Only Verbs" asChild>
+  <PrinterCommandsPanel
+    commands={commands()}
+    device={{
+      ...idle,
+      actions: ['observe', 'operate', 'configure', 'administer'],
+      verbs: CAPABILITIES.filter((verb) => verb !== 'core.command.flash'),
+    }}
+    transitions={TRANSITIONS}
+  />
+</Story>
+
 <!-- A driver that reports no capability at all. -->
 <!-- Firmware adds setters faster than a catalogue is translated. -->
 <Story name="A Verb Nobody Named" asChild>

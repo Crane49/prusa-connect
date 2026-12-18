@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/app/resourcehost"
 	"github.com/prusa3d/prusa-connect/internal/authz"
@@ -15,6 +16,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/kernel/machinetext"
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
+	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
@@ -61,7 +63,9 @@ type moduleDevices interface {
 	httpapi.DeviceFleet
 	FilesNow(ctx context.Context, principal, id, path string) (httpapi.DeviceListing, error)
 	FilesHeld(ctx context.Context, principal, id, path string) (httpapi.DeviceListing, error)
-	StartSend(ctx context.Context, principal, id string, request httpapi.DevicePrint) (httpapi.DevicePrintResult, error)
+	StartSend(
+		ctx context.Context, principal, id string, request httpapi.DevicePrint, acceptWithin time.Duration,
+	) (httpapi.DevicePrintResult, error)
 }
 
 // moduleFleets binds an instance to the fleet it may read.
@@ -147,7 +151,7 @@ func (f moduleFleet) List(ctx context.Context, params deviceapi.ListParams) (dev
 	}
 
 	page, err := f.fleet.List(ctx, who, httpapi.DeviceQuery{
-		Page:   httpapi.Page{Limit: limit, Offset: params.Offset},
+		Limit: limit, Offset: params.Offset,
 		Tags:   params.Tags,
 		Labels: params.Labels,
 	})
@@ -402,7 +406,8 @@ func (f moduleFleet) Files(ctx context.Context, params deviceapi.FilesParams) (d
 // and sends the start command when the last byte has arrived, so a module that
 // asked for a large file is not holding a call open for the minutes it takes. A
 // module follows the rest through device.transfer.settled and
-// device.command.settled on the event stream.
+// device.command.settled on the event stream: the answer names the start
+// command's id already, and that command is settled however the print ends.
 func (f moduleFleet) Print(
 	ctx context.Context, params deviceapi.PrintParams,
 ) (deviceapi.Started, error) {
@@ -427,11 +432,12 @@ func (f moduleFleet) Print(
 	}
 
 	result, err := f.fleet.StartPrint(ctx, who, params.ID, httpapi.DevicePrint{
-		Storage:  params.Storage,
-		Source:   params.Source,
-		Path:     params.Path,
-		KeepBoth: params.KeepBoth,
-	})
+		Storage:   params.Storage,
+		Source:    params.Source,
+		Path:      params.Path,
+		KeepBoth:  params.KeepBoth,
+		StartArgs: params.StartArgs,
+	}, time.Duration(params.AcceptWithinMS)*time.Millisecond)
 	if err != nil {
 		return deviceapi.Started{}, f.printRefusal(ctx, err, params.Path)
 	}
@@ -523,6 +529,14 @@ func (f moduleFleet) printRefusal(ctx context.Context, err error, path string) e
 
 			return fmt.Errorf("%w: %s", deviceapi.ErrNoFile, absentFileMessage)
 		}
+	}
+
+	// A printer that refused the file reaches a module that waits for the
+	// acceptance as a refusal of the print, and a refusal of a held name is
+	// the code of the printer's own answer even where a driver lost the error
+	// it wrapped.
+	if fault.HasCode(err, connectorapi.TransferRefused.Code()) {
+		return fmt.Errorf("%w: %w", deviceapi.ErrPrintRefused, err)
 	}
 
 	return moduleRefusal(err)
@@ -882,8 +896,15 @@ func moduleRefusal(err error) error {
 			connectorapi.CommandQueueFull.New(""),
 			connectorapi.TransferBusy.New(""),
 		},
-		deviceapi.ErrInvalidQuery: {connectorapi.PathNotAllowed.New("")},
-		deviceapi.ErrNameTaken:    {fault.PrinterFileNameTaken.New("")},
+		deviceapi.ErrInvalidQuery:      {connectorapi.PathNotAllowed.New("")},
+		deviceapi.ErrNameTaken:         {fault.PrinterFileNameTaken.New("")},
+		deviceapi.ErrListingUnfinished: {httpfault.ListingUnfinished("")},
+		deviceapi.ErrCommandFailed: {
+			connectorapi.CommandFailed.New(""),
+			connectorapi.CommandFailedWithoutReason.New(""),
+		},
+		deviceapi.ErrEndNotReported: {connectorapi.CommandEndNotReported.New("")},
+		deviceapi.ErrNoTransfer:     {fault.PrinterTransferNotFound.New("")},
 		deviceapi.ErrArgument: {
 			connectorapi.ArgumentUnknown.New(""),
 			connectorapi.ArgumentMissing.New(""),

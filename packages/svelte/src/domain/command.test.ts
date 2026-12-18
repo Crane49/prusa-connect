@@ -104,6 +104,50 @@ describe('projectCommand', () => {
     });
   });
 
+  it('says an owner is needed when the caller administers the printer and lacks the verb', () => {
+    expect(
+      projectCommand(SET_SPEED, {
+        capabilities: [SET_SPEED],
+        transitions,
+        state: 'IDLE',
+        permitted: [PAUSE],
+        actions: ['observe', 'operate', 'administer'],
+      }),
+    ).toEqual({
+      kind: 'disabled',
+      reason: { key: 'command.refused.ownerOnly' },
+    });
+  });
+
+  it('keeps the general refusal for a caller who does not administer the printer', () => {
+    expect(
+      projectCommand(SET_SPEED, {
+        capabilities: [SET_SPEED],
+        transitions,
+        state: 'IDLE',
+        permitted: [PAUSE],
+        actions: ['observe', 'operate'],
+      }),
+    ).toEqual({
+      kind: 'disabled',
+      reason: { key: 'command.refused.notPermitted' },
+    });
+  });
+
+  it('keeps the general refusal when the record lists no actions', () => {
+    expect(
+      projectCommand(SET_SPEED, {
+        capabilities: [SET_SPEED],
+        transitions,
+        state: 'IDLE',
+        permitted: [PAUSE],
+      }),
+    ).toEqual({
+      kind: 'disabled',
+      reason: { key: 'command.refused.notPermitted' },
+    });
+  });
+
   it('refuses nothing for a record that did not say what the caller may send', () => {
     expect(
       projectCommand(SET_SPEED, {

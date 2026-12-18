@@ -120,6 +120,7 @@ export const commandProjection = (
     state,
     locked: commands.locked ?? false,
     permitted: device.verbs,
+    actions: device.actions,
   });
 
 /** A verb the domain has answered for, as a control draws it. */

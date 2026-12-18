@@ -355,9 +355,9 @@
          narrower than that plus the controls, the controls move to a line of
          their own, so they never draw over the name. Stacked over the bar,
          the same basis would be a height. -->
-    <div class={['flex min-w-0 flex-1 items-center gap-3', row && 'basis-56']}>
+    <div class={['flex flex-1 items-center gap-3', row && 'basis-56']}>
       {@render plate(job.name)}
-      <ClippedName name={job.name} class="min-w-0 flex-1 font-mono text-base" />
+      <ClippedName name={job.name} class="flex-1 font-mono text-base" />
     </div>
   {/if}
 {/snippet}
@@ -415,7 +415,7 @@
       ? 'grid min-w-0 items-center gap-4 @lg/now:grid-cols-content-action @lg/now:gap-x-section-block'
       : 'flex flex-wrap items-center gap-x-3 gap-y-4'}
   >
-    <div class="flex min-w-0 flex-1 flex-col gap-2">
+    <div class="flex flex-1 flex-col gap-2">
       {#if finished}
         <span class={[BLOCK_LABEL, showsCamera && LABEL_ROW]}>
           {t('printerDetailStatus.currentPrint')}

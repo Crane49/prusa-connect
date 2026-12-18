@@ -1,0 +1,534 @@
+# The basic Fractal tree of Connect servers with simulated printers, for the
+# browser tests in frontend/test/fractal/suites. `make fractal-check` builds
+# and starts it.
+#
+#   hq ── brno ── zabovresky
+#    └── praha ── vinohrady (later)
+#
+# hq and praha ask before they admit a server below, brno admits one on its
+# own. Every server but hq drives one simulated printer from the start and one
+# more that a test starts later; vinohrady and its printer are started by a
+# test too. Everything a test starts later is behind the profile `later`, so
+# `up` over the composition leaves it out.
+#
+# Every server is in a site of its own: one Docker network, the LAN of one
+# place, with the server and its printers, which talk to each other freely.
+# Between the sites is fractal-router-<site>, one per site, which answers to
+# the public name of its site, <site>.wan, in every other site. A server joins
+# the server above it at that name, and the router of the site above forwards
+# only what FENCE_RULES publish and allow there: the NATS ports and the port
+# files of the Fractal module, 8443, opened from below. Everything else is
+# dropped, and `fence denied` in a router says what, so a test can prove that
+# the servers talk and pass files over Fractal alone and that a connection is
+# always opened by the server below. Inside its own site the name <site>.wan
+# is the server itself, as split DNS makes it on a real LAN: the module joins
+# the server's own printers to its advertised address.
+#
+# Every server has a files block, and its files address is http: the tree has
+# no certificates, so each server takes a server above whose address is http.
+#
+# A fixture, not a deployment: nothing here is worth keeping, and the test run
+# removes the containers and their volumes when it ends.
+#
+# No container_name: the tree runs under the compose project the test names,
+# and two runs beside each other would clash on a fixed name. No host port
+# here; they are in fractal-fixture.local.yml.
+
+# The configuration of every server in the tree. Nothing in it is specific to
+# one server: what makes a server hq or brno is its FRACTAL_SETTINGS, which the
+# entry point hands to `module add`.
+x-fractal-config: &fractal-config |
+  persistence:
+    type: sqlite
+  core:
+    api:
+      addr: ":8080"
+    log:
+      level: info
+      format: text
+    # No mDNS. A server learns about another one through Fractal alone.
+    discovery:
+      enabled: false
+    # Nothing leaves the test network.
+    marketplace:
+      enabled: false
+    upgrade:
+      enabled: false
+    site: local
+    principal: operator
+    auth:
+      local: true
+      # A fixed first-run code, so the test finishes the setup without
+      # reading the log. frontend/test/fractal/servers.ts sends it.
+      setup_code: "fractal-fixture-2026"
+  resources:
+    storage:
+      local:
+        type: filesystem
+        enabled: true
+        required: false
+        config:
+          root: /storage
+
+# The rules every router reads. See docker/fractal-fixture/router/fence for
+# the format. Each router keeps the ones about its own site.
+x-fence-rules: &fence-rules |
+  # What the router of each site forwards from outside, and to which host.
+  # Only a server that takes servers below it publishes anything.
+  publish site=hq     host=fractal-hq     tcp=4222,7422,8443
+  publish site=brno   host=fractal-brno   tcp=4222,7422,8443
+  publish site=praha  host=fractal-praha  tcp=4222,7422,8443
+
+  # Who may open a connection to what: a server below joins the NATS of the
+  # server above it, and fetches the files the servers above share from the
+  # port files of the server above it. Nothing else crosses the border of a
+  # site. The files have rules of their own, so a test reads from their
+  # counters that a file crossed a border over Fractal.
+  allow name=brno-up              from=brno        to=hq     tcp=4222,7422
+  allow name=praha-up             from=praha       to=hq     tcp=4222,7422
+  allow name=zabovresky-up        from=zabovresky  to=brno   tcp=4222,7422
+  allow name=vinohrady-up         from=vinohrady   to=praha  tcp=4222,7422
+  allow name=brno-files-up        from=brno        to=hq     tcp=8443
+  allow name=praha-files-up       from=praha       to=hq     tcp=8443
+  allow name=zabovresky-files-up  from=zabovresky  to=brno   tcp=8443
+  allow name=vinohrady-files-up   from=vinohrady   to=praha  tcp=8443
+
+x-fractal-node: &fractal-node
+  # The server image of this checkout as it is. The tree's configuration is
+  # not baked into an image of its own: an image built FROM a local tag has no
+  # digest to pin, and the root filesystem is read-only. The entry point
+  # writes the configuration from the environment into the data volume, with
+  # config.d beside it, installs the Fractal module with the server's
+  # settings, and starts the core over that file.
+  image: prusa-connect:${PRUSA_CONNECT_TAG:-local}
+  entrypoint:
+    - /bin/sh
+    - -c
+    - |
+      set -eu
+      : "$${FRACTAL_SETTINGS:?FRACTAL_SETTINGS holds no settings of the server}"
+      mkdir -p /data/fixture/config.d
+      printf '%s\n' "$$FRACTAL_CONFIG" > /data/fixture/config.yaml
+      printf '%s\n' "$$FRACTAL_SETTINGS" > /data/fixture/fractal.json
+      /prusa_connect module add github.com/prusa3d/fractal-link@1.0.0 \
+        -config /data/fixture/config.yaml -from /opt/modules/fractal \
+        -approve -approve-listen -settings /data/fixture/fractal.json
+      exec /prusa_connect core -config /data/fixture/config.yaml
+  command: []
+  # A fixture does not come back on its own: a test stops a server on purpose
+  # and reads what the others do about it.
+  restart: "no"
+  env_file:
+    - path: ../../.env
+      required: false
+  labels:
+    com.prusa3d.description: "Connect server of the Fractal test tree"
+    com.prusa3d.service: "test-fixture"
+  healthcheck:
+    test: ["CMD", "/prusa_connect", "core", "-config", "/data/fixture/config.yaml", "healthcheck"]
+    interval: 2s
+    timeout: 5s
+    retries: 30
+    # The module is installed before the core starts, which takes a few
+    # seconds on a cold start.
+    start_period: 60s
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "10m"
+      max-file: "5"
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  deploy:
+    resources:
+      limits:
+        cpus: "1"
+        memory: 512M
+      reservations:
+        cpus: "0.1"
+        memory: 64M
+
+x-fractal-router: &fractal-router
+  image: prusa-connect-fractal-router:local
+  build:
+    context: ./router
+  # Gone is gone: a test cuts a site off with `fence add`, not by stopping
+  # its router.
+  restart: "no"
+  env_file:
+    - path: ../../.env
+      required: false
+  labels:
+    com.prusa3d.description: "Router of one site of the Fractal test tree"
+    com.prusa3d.service: "test-fixture"
+  healthcheck:
+    test: ["CMD", "fence", "ready"]
+    interval: 1s
+    timeout: 2s
+    retries: 30
+    # A router waits for the host it publishes to have an address, which it
+    # has once compose has created that host's container.
+    start_period: 120s
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "10m"
+      max-file: "5"
+  security_opt:
+    - no-new-privileges:true
+  # iptables writes the rules of this container's own network namespace,
+  # which takes NET_ADMIN and nothing else. It reaches no other namespace.
+  cap_drop:
+    - ALL
+  cap_add:
+    - NET_ADMIN
+  sysctls:
+    net.ipv4.ip_forward: "1"
+  read_only: true
+  tmpfs:
+    - /run
+  deploy:
+    resources:
+      limits:
+        cpus: "0.25"
+        memory: 64M
+      reservations:
+        cpus: "0.02"
+        memory: 8M
+
+x-fractal-probe: &fractal-probe
+  image: prusa-connect-fractal-router:local
+  profiles: [probe]
+  entrypoint: ["nc"]
+  restart: "no"
+  env_file:
+    - path: ../../.env
+      required: false
+  labels:
+    com.prusa3d.description: "A machine in the LAN of one site that tries connections"
+    com.prusa3d.service: "test-fixture"
+  healthcheck:
+    test: ["CMD", "true"]
+    interval: 5s
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "1m"
+      max-file: "1"
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  deploy:
+    resources:
+      limits:
+        cpus: "0.1"
+        memory: 16M
+      reservations:
+        cpus: "0.01"
+        memory: 8M
+
+x-fractal-printer: &fractal-printer
+  image: prusa-connect-printersim-fixture:local
+  build:
+    context: ../..
+    dockerfile: docker/printersim-fixture/Dockerfile
+  restart: "no"
+  env_file:
+    - path: ../../.env
+      required: false
+  labels:
+    com.prusa3d.description: "Simulated printer of the Fractal test tree"
+    com.prusa3d.service: "test-fixture"
+  # The simulator answers nothing a probe could ask, so the check is that its
+  # process still runs. A printer that is refused exits.
+  healthcheck:
+    test: ["CMD-SHELL", "kill -0 1"]
+    interval: 2s
+    timeout: 2s
+    retries: 3
+    start_period: 2s
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "10m"
+      max-file: "5"
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  deploy:
+    resources:
+      limits:
+        cpus: "0.5"
+        memory: 128M
+      reservations:
+        cpus: "0.02"
+        memory: 16M
+
+services:
+  fractal-hq:
+    <<: *fractal-node
+    environment:
+      FRACTAL_CONFIG: *fractal-config
+      FRACTAL_SETTINGS: >-
+        {"node_id": "hq", "data_dir": "/data/fractal",
+         "files": {"base_url": "http://hq.wan:8443", "allow_cleartext_parent": true},
+         "accept": {"advertise": "nats://hq.wan:7422", "client_listen": "0.0.0.0:4222",
+                    "leaf_listen": "0.0.0.0:7422", "ask_first": true},
+         "shadow": {"patterns": ["*"]},
+         "heartbeat_interval": "2s", "max_heartbeat_interval": "3s", "liveness_multiple": 2,
+         "poll_interval": "1s"}
+    volumes: [hq_data:/data, hq_storage:/storage, hq_tmp:/tmp]
+    networks:
+      site_hq: {aliases: [hq.wan]}
+
+  fractal-brno:
+    <<: *fractal-node
+    environment:
+      FRACTAL_CONFIG: *fractal-config
+      FRACTAL_SETTINGS: >-
+        {"node_id": "brno", "data_dir": "/data/fractal",
+         "files": {"base_url": "http://brno.wan:8443", "allow_cleartext_parent": true},
+         "join": {"address": "nats://hq.wan:4222"},
+         "accept": {"advertise": "nats://brno.wan:7422", "client_listen": "0.0.0.0:4222",
+                    "leaf_listen": "0.0.0.0:7422", "ask_first": false},
+         "shadow": {"patterns": ["*"]},
+         "heartbeat_interval": "2s", "max_heartbeat_interval": "3s", "liveness_multiple": 2,
+         "poll_interval": "1s"}
+    volumes: [brno_data:/data, brno_storage:/storage, brno_tmp:/tmp]
+    networks:
+      site_brno: {aliases: [brno.wan]}
+    depends_on: {fractal-router-hq: {condition: service_healthy}}
+
+  fractal-praha:
+    <<: *fractal-node
+    environment:
+      FRACTAL_CONFIG: *fractal-config
+      FRACTAL_SETTINGS: >-
+        {"node_id": "praha", "data_dir": "/data/fractal",
+         "files": {"base_url": "http://praha.wan:8443", "allow_cleartext_parent": true},
+         "join": {"address": "nats://hq.wan:4222"},
+         "accept": {"advertise": "nats://praha.wan:7422", "client_listen": "0.0.0.0:4222",
+                    "leaf_listen": "0.0.0.0:7422", "ask_first": true},
+         "shadow": {"patterns": ["*"]},
+         "heartbeat_interval": "2s", "max_heartbeat_interval": "3s", "liveness_multiple": 2,
+         "poll_interval": "1s"}
+    volumes: [praha_data:/data, praha_storage:/storage, praha_tmp:/tmp]
+    networks:
+      site_praha: {aliases: [praha.wan]}
+    depends_on: {fractal-router-hq: {condition: service_healthy}}
+
+  fractal-zabovresky:
+    <<: *fractal-node
+    environment:
+      FRACTAL_CONFIG: *fractal-config
+      FRACTAL_SETTINGS: >-
+        {"node_id": "zabovresky", "data_dir": "/data/fractal",
+         "files": {"base_url": "http://zabovresky.wan:8443", "allow_cleartext_parent": true},
+         "join": {"address": "nats://brno.wan:4222"},
+         "heartbeat_interval": "2s", "poll_interval": "1s"}
+    volumes:
+      [zabovresky_data:/data, zabovresky_storage:/storage, zabovresky_tmp:/tmp]
+    networks: [site_zabovresky]
+    depends_on: {fractal-router-brno: {condition: service_healthy}}
+
+  fractal-vinohrady:
+    <<: *fractal-node
+    profiles: [later]
+    environment:
+      FRACTAL_CONFIG: *fractal-config
+      FRACTAL_SETTINGS: >-
+        {"node_id": "vinohrady", "data_dir": "/data/fractal",
+         "files": {"base_url": "http://vinohrady.wan:8443", "allow_cleartext_parent": true},
+         "join": {"address": "nats://praha.wan:4222"},
+         "heartbeat_interval": "2s", "poll_interval": "1s"}
+    volumes:
+      [vinohrady_data:/data, vinohrady_storage:/storage, vinohrady_tmp:/tmp]
+    networks: [site_vinohrady]
+    depends_on: {fractal-router-praha: {condition: service_healthy}}
+
+  # One router per site, on the network of every site. In the others it is
+  # <site>.wan. A site that publishes nothing still has one, so that a
+  # connection tried into it is dropped where `fence denied` sees it, and so
+  # has vinohrady before its server starts.
+  fractal-router-hq:
+    <<: *fractal-router
+    environment:
+      FENCE_SITE: hq
+      FENCE_RULES: *fence-rules
+    networks:
+      site_hq: {}
+      site_brno: {aliases: [hq.wan]}
+      site_praha: {aliases: [hq.wan]}
+      site_zabovresky: {aliases: [hq.wan]}
+      site_vinohrady: {aliases: [hq.wan]}
+
+  fractal-router-brno:
+    <<: *fractal-router
+    environment:
+      FENCE_SITE: brno
+      FENCE_RULES: *fence-rules
+    networks:
+      site_hq: {aliases: [brno.wan]}
+      site_brno: {}
+      site_praha: {aliases: [brno.wan]}
+      site_zabovresky: {aliases: [brno.wan]}
+      site_vinohrady: {aliases: [brno.wan]}
+
+  fractal-router-praha:
+    <<: *fractal-router
+    environment:
+      FENCE_SITE: praha
+      FENCE_RULES: *fence-rules
+    networks:
+      site_hq: {aliases: [praha.wan]}
+      site_brno: {aliases: [praha.wan]}
+      site_praha: {}
+      site_zabovresky: {aliases: [praha.wan]}
+      site_vinohrady: {aliases: [praha.wan]}
+
+  fractal-router-zabovresky:
+    <<: *fractal-router
+    environment:
+      FENCE_SITE: zabovresky
+      FENCE_RULES: *fence-rules
+    networks:
+      site_hq: {aliases: [zabovresky.wan]}
+      site_brno: {aliases: [zabovresky.wan]}
+      site_praha: {aliases: [zabovresky.wan]}
+      site_zabovresky: {}
+      site_vinohrady: {aliases: [zabovresky.wan]}
+
+  fractal-router-vinohrady:
+    <<: *fractal-router
+    environment:
+      FENCE_SITE: vinohrady
+      FENCE_RULES: *fence-rules
+    networks:
+      site_hq: {aliases: [vinohrady.wan]}
+      site_brno: {aliases: [vinohrady.wan]}
+      site_praha: {aliases: [vinohrady.wan]}
+      site_zabovresky: {aliases: [vinohrady.wan]}
+      site_vinohrady: {}
+
+  # A machine in the LAN of a site, for a test that tries what the servers
+  # must not. It is nc: `docker compose run --rm fractal-probe-hq -z -w 2
+  # brno.wan 4222`.
+  fractal-probe-hq:
+    <<: *fractal-probe
+    networks: [site_hq]
+
+  fractal-probe-brno:
+    <<: *fractal-probe
+    networks: [site_brno]
+
+  # The serial of a simulated printer is its -serial with -0000 after it.
+  fractal-brno-printer-1:
+    <<: *fractal-printer
+    command: ["-url", "http://fractal-brno:8080", "-model", "MK4S", "-serial", "BRNO1", "-cameras=false"]
+    networks: [site_brno]
+    depends_on: {fractal-brno: {condition: service_healthy}}
+
+  fractal-brno-printer-2:
+    <<: *fractal-printer
+    profiles: [later]
+    command: ["-url", "http://fractal-brno:8080", "-model", "XL", "-serial", "BRNO2", "-cameras=false"]
+    networks: [site_brno]
+    depends_on: {fractal-brno: {condition: service_healthy}}
+
+  fractal-praha-printer-1:
+    <<: *fractal-printer
+    command: ["-url", "http://fractal-praha:8080", "-model", "CoreOne", "-serial", "PRAHA1", "-cameras=false"]
+    networks: [site_praha]
+    depends_on: {fractal-praha: {condition: service_healthy}}
+
+  fractal-praha-printer-2:
+    <<: *fractal-printer
+    profiles: [later]
+    command: ["-url", "http://fractal-praha:8080", "-model", "MK4", "-serial", "PRAHA2", "-cameras=false"]
+    networks: [site_praha]
+    depends_on: {fractal-praha: {condition: service_healthy}}
+
+  fractal-zabovresky-printer-1:
+    <<: *fractal-printer
+    command: ["-url", "http://fractal-zabovresky:8080", "-model", "MK4S", "-serial", "ZAB1", "-cameras=false"]
+    networks: [site_zabovresky]
+    depends_on: {fractal-zabovresky: {condition: service_healthy}}
+
+  fractal-zabovresky-printer-2:
+    <<: *fractal-printer
+    profiles: [later]
+    command: ["-url", "http://fractal-zabovresky:8080", "-model", "MINI", "-serial", "ZAB2", "-cameras=false"]
+    networks: [site_zabovresky]
+    depends_on: {fractal-zabovresky: {condition: service_healthy}}
+
+  fractal-vinohrady-printer-1:
+    <<: *fractal-printer
+    profiles: [later]
+    command: ["-url", "http://fractal-vinohrady:8080", "-model", "MK4S", "-serial", "VIN1", "-cameras=false"]
+    networks: [site_vinohrady]
+    depends_on: {fractal-vinohrady: {condition: service_healthy}}
+
+  # A printer a test starts for itself, one service per site.
+  # frontend/test/fractal/printers.ts starts it with `compose run`, giving it
+  # a name, a server, a serial and a volume for the token, so one service
+  # serves every printer of its site. The profile keeps `up` from starting it.
+  fractal-printer-in-hq:
+    <<: *fractal-printer
+    profiles: [own-printer]
+    networks: [site_hq]
+
+  fractal-printer-in-brno:
+    <<: *fractal-printer
+    profiles: [own-printer]
+    networks: [site_brno]
+
+  fractal-printer-in-praha:
+    <<: *fractal-printer
+    profiles: [own-printer]
+    networks: [site_praha]
+
+  fractal-printer-in-zabovresky:
+    <<: *fractal-printer
+    profiles: [own-printer]
+    networks: [site_zabovresky]
+
+  fractal-printer-in-vinohrady:
+    <<: *fractal-printer
+    profiles: [own-printer]
+    networks: [site_vinohrady]
+
+# Named volumes under the project the test names, so `down -v` removes them.
+# The server image creates the paths owned by its user, and Docker seeds an
+# empty named volume with that ownership.
+volumes:
+  hq_data:
+  hq_storage:
+  hq_tmp:
+  brno_data:
+  brno_storage:
+  brno_tmp:
+  praha_data:
+  praha_storage:
+  praha_tmp:
+  zabovresky_data:
+  zabovresky_storage:
+  zabovresky_tmp:
+  vinohrady_data:
+  vinohrady_storage:
+  vinohrady_tmp:
+
+# One network per site. Each carries the project name compose gives it, so two
+# runs do not share one, and a router reads the site from that name.
+networks:
+  site_hq:
+  site_brno:
+  site_praha:
+  site_zabovresky:
+  site_vinohrady:

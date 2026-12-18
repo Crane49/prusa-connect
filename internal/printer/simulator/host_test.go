@@ -39,6 +39,10 @@ type host struct {
 	// session.
 	quiet chan struct{}
 
+	// refuseTokens makes the websocket upgrade answer 401, as a server does
+	// to a token it does not know. Set before the printer dials.
+	refuseTokens bool
+
 	mu      sync.Mutex
 	nextID  uint32
 	pending map[string]int
@@ -81,6 +85,12 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/p/register":
 		h.handleRegister(w, r)
 	case "/p/ws":
+		if h.refuseTokens {
+			http.Error(w, "the printer's credentials were refused", http.StatusUnauthorized)
+
+			return
+		}
+
 		h.handleWebsocket(w, r)
 	default:
 		w.WriteHeader(http.StatusNotFound)

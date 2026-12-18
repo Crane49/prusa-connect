@@ -6,10 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -86,11 +88,12 @@ func TestUpgradePreflightDisablesAModuleWhenTheCandidateChangesTheContractMajor(
 	}
 }
 
-// TestPrepareRunsAgainAStepItsRequestStopped stops the verify, then the
-// rehearsal, with the request that ran it. Each journal stays where the step
-// began, and the next prepare runs the step and goes on.
-func TestPrepareRunsAgainAStepItsRequestStopped(t *testing.T) {
-	t.Parallel()
+// preparedHolder returns a holder with a release staged for it, and the
+// service below it. rehearse is the rehearsal the holder runs.
+func preparedHolder(
+	t *testing.T, rehearse func(context.Context, string) (upgrade.RehearsalReport, error),
+) (*maintenance, *upgrade.Service) {
+	t.Helper()
 
 	root := t.TempDir()
 	configPath := filepath.Join(root, "config.yaml")
@@ -98,9 +101,6 @@ func TestPrepareRunsAgainAStepItsRequestStopped(t *testing.T) {
 	writeMaintenanceModule(t, configPath)
 	require.NoError(t, os.WriteFile(overlay, []byte(`{"version":1,"instances":[]}`), 0o600))
 
-	// The rehearsal ends the request it runs under, as a browser closed then
-	// would. Only the first prepare runs under that request.
-	rehearsing, stopRehearsal := context.WithCancel(t.Context())
 	verifier, err := upgrade.BuildVerifier(nil, true)
 	require.NoError(t, err)
 	service, err := upgrade.NewService(upgrade.ServiceOptions{
@@ -111,37 +111,287 @@ func TestPrepareRunsAgainAStepItsRequestStopped(t *testing.T) {
 				Contract: "1.1.0", Capabilities: []string{"state.read"},
 			}, ctx.Err()
 		},
-		Rehearse: func(ctx context.Context, _ string) (upgrade.RehearsalReport, error) {
-			stopRehearsal()
-
-			return upgrade.RehearsalReport{}, ctx.Err()
-		},
+		Rehearse: rehearse,
 	})
 	require.NoError(t, err)
-	holder := &maintenance{configPath: configPath, core: config.Core{Overlay: overlay}, service: service}
 
-	stopped, stop := context.WithCancel(t.Context())
-	stop()
+	return &maintenance{
+		configPath: configPath, core: config.Core{Overlay: overlay}, service: service, logger: discard(),
+		rehearsals: make(chan *rehearsalRun, 1),
+	}, service
+}
+
+// stageCandidate stages a release under ctx and returns what the stage said.
+func stageCandidate(ctx context.Context, holder *maintenance) error {
 	binary := []byte("candidate")
 	sum := sha256.Sum256(binary)
-	_, err = holder.stageAndVerify(stopped, upgrade.StageRequest{
+	_, err := holder.stageAndVerify(ctx, upgrade.StageRequest{
 		Name: "core", Version: "1.1.0", Binary: bytes.NewReader(binary),
 		Sums: []byte(hex.EncodeToString(sum[:]) + "  core\n"),
 	})
-	require.ErrorIs(t, err, context.Canceled)
+
+	return err
+}
+
+// serveRehearsals runs the holder's rehearsals until ctx ends, as a running
+// server does, and waits for that at the end of the test.
+func serveRehearsals(ctx context.Context, t *testing.T, holder *maintenance) {
+	t.Helper()
+
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		holder.runRehearsals(ctx)
+	}()
+	t.Cleanup(func() { <-ended })
+}
+
+// TestPrepareRunsAgainAStepAStopLeft stops the verify with its request, then
+// the rehearsal with the server. Each journal stays where the step began, and
+// the next prepare runs the step and goes on.
+func TestPrepareRunsAgainAStepAStopLeft(t *testing.T) {
+	t.Parallel()
+
+	// The first rehearsal stops the server it runs in.
+	serving, stopServer := context.WithCancel(t.Context())
+	holder, service := preparedHolder(t, func(ctx context.Context, _ string) (upgrade.RehearsalReport, error) {
+		stopServer()
+
+		return upgrade.RehearsalReport{}, ctx.Err()
+	})
+	serveRehearsals(serving, t, holder)
+
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	require.ErrorIs(t, stageCandidate(stopped, holder), context.Canceled)
 	status, err := service.Status()
 	require.NoError(t, err)
 	require.Equal(t, upgrade.StateStaged, status.State)
 
-	_, err = holder.Prepare(rehearsing)
+	_, err = holder.Prepare(t.Context())
 	require.ErrorIs(t, err, context.Canceled)
 	status, err = service.Status()
 	require.NoError(t, err)
 	require.Equal(t, upgrade.StatePreflighted, status.State)
 
-	prepared, err := holder.Prepare(t.Context())
+	// The server that starts next is a new holder over the same upgrade
+	// folder, and it serves the rehearsal the stop left.
+	next := &maintenance{
+		configPath: holder.configPath, core: holder.core, service: service, logger: discard(),
+		rehearsals: make(chan *rehearsalRun, 1),
+	}
+	serveRehearsals(t.Context(), t, next)
+	prepared, err := next.Prepare(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, upgrade.StateRehearsed, prepared.State)
+}
+
+// waitingCandidate is a rehearsal that reports on running that it runs and
+// then waits to be stopped.
+func waitingCandidate(running chan<- struct{}) func(context.Context, string) (upgrade.RehearsalReport, error) {
+	return func(ctx context.Context, _ string) (upgrade.RehearsalReport, error) {
+		running <- struct{}{}
+		<-ctx.Done()
+
+		return upgrade.RehearsalReport{}, ctx.Err()
+	}
+}
+
+// TestPrepareSaysTheRehearsalWasStoppedWhenTheUpgradeIsCancelled cancels the
+// upgrade while a prepare waits for its rehearsal. The request is still open,
+// so the stop is its answer, by a name the API turns into a conflict.
+func TestPrepareSaysTheRehearsalWasStoppedWhenTheUpgradeIsCancelled(t *testing.T) {
+	t.Parallel()
+
+	running := make(chan struct{}, 1)
+	holder, service := preparedHolder(t, waitingCandidate(running))
+	serveRehearsals(t.Context(), t, holder)
+	require.NoError(t, stageCandidate(t.Context(), holder))
+
+	prepared := make(chan error, 1)
+	go func() {
+		_, err := holder.Prepare(t.Context())
+		prepared <- err
+	}()
+	<-running
+	require.NoError(t, holder.Cancel(t.Context()))
+
+	require.ErrorIs(t, <-prepared, upgrade.ErrRehearsalStopped)
+	_, err := service.Status()
+	require.ErrorIs(t, err, upgrade.ErrNoJournal)
+}
+
+// TestPrepareEndsWhenTheServerStopsBeforeItsRehearsal hands a rehearsal over
+// and stops the server before anything takes it, as a prepare still in its
+// preflight at shutdown does. That prepare and the next both end at once.
+func TestPrepareEndsWhenTheServerStopsBeforeItsRehearsal(t *testing.T) {
+	t.Parallel()
+
+	holder, service := preparedHolder(t, func(ctx context.Context, _ string) (upgrade.RehearsalReport, error) {
+		return upgrade.RehearsalReport{}, ctx.Err()
+	})
+	require.NoError(t, stageCandidate(t.Context(), holder))
+
+	prepared := make(chan error, 1)
+	go func() {
+		_, err := holder.Prepare(t.Context())
+		prepared <- err
+	}()
+	require.Eventually(t, func() bool {
+		holder.rehearseMu.Lock()
+		defer holder.rehearseMu.Unlock()
+
+		return holder.rehearsing != nil
+	}, 30*time.Second, time.Millisecond)
+
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	holder.runRehearsals(stopped)
+
+	require.ErrorIs(t, <-prepared, upgrade.ErrRehearsalStopped)
+	_, err := holder.Prepare(t.Context())
+	require.ErrorIs(t, err, upgrade.ErrRehearsalStopped)
+
+	status, err := service.Status()
+	require.NoError(t, err)
+	require.Equal(t, upgrade.StatePreflighted, status.State)
+}
+
+// TestARehearsalNobodyWaitsForLogsAFailureAndNoStop ends the request, then
+// the rehearsal. A candidate that failed is logged as an error, because no
+// request is left to report it. A rehearsal that was stopped failed nothing.
+func TestARehearsalNobodyWaitsForLogsAFailureAndNoStop(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		fails  bool
+		logged bool
+	}{
+		{name: "the candidate fails", fails: true, logged: true},
+		{name: "the rehearsal is stopped"},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			running := make(chan struct{}, 1)
+			finish := make(chan struct{})
+			holder, _ := preparedHolder(t, func(ctx context.Context, _ string) (upgrade.RehearsalReport, error) {
+				running <- struct{}{}
+				select {
+				case <-finish:
+					return upgrade.RehearsalReport{}, errors.New("the candidate refused the database")
+				case <-ctx.Done():
+					return upgrade.RehearsalReport{}, ctx.Err()
+				}
+			})
+			var logged strings.Builder
+			holder.logger = slog.New(slog.NewTextHandler(&logged, nil))
+
+			serving, stopServer := context.WithCancel(t.Context())
+			defer stopServer()
+			ended := make(chan struct{})
+			go func() {
+				defer close(ended)
+				holder.runRehearsals(serving)
+			}()
+			require.NoError(t, stageCandidate(t.Context(), holder))
+
+			request, closeTab := context.WithCancel(t.Context())
+			abandoned := make(chan error, 1)
+			go func() {
+				_, err := holder.Prepare(request)
+				abandoned <- err
+			}()
+			<-running
+			closeTab()
+			require.ErrorIs(t, <-abandoned, context.Canceled)
+
+			if test.fails {
+				close(finish)
+			} else {
+				require.NoError(t, holder.Cancel(t.Context()))
+			}
+			require.Eventually(t, func() bool {
+				holder.rehearseMu.Lock()
+				defer holder.rehearseMu.Unlock()
+
+				return holder.rehearsing == nil
+			}, 30*time.Second, time.Millisecond)
+			stopServer()
+			<-ended
+
+			if test.logged {
+				require.Contains(t, logged.String(), "level=ERROR")
+				require.Contains(t, logged.String(), "the candidate refused the database")
+			} else {
+				require.NotContains(t, logged.String(), "level=ERROR")
+			}
+		})
+	}
+}
+
+// TestPrepareOutlivesTheRequestThatStartedIt ends the request while the
+// rehearsal runs, as a closed browser tab does. The rehearsal goes on, the
+// transaction can be read, and a second prepare waits for the same rehearsal.
+func TestPrepareOutlivesTheRequestThatStartedIt(t *testing.T) {
+	t.Parallel()
+
+	var runs atomic.Int32
+	running := make(chan struct{})
+	finish := make(chan struct{})
+	stoppedWithRequest := make(chan bool, 1)
+	holder, service := preparedHolder(t, func(ctx context.Context, _ string) (upgrade.RehearsalReport, error) {
+		runs.Add(1)
+		close(running)
+		<-finish
+		stoppedWithRequest <- ctx.Err() != nil
+
+		return upgrade.RehearsalReport{}, nil
+	})
+	serveRehearsals(t.Context(), t, holder)
+	require.NoError(t, stageCandidate(t.Context(), holder))
+
+	request, closeTab := context.WithCancel(t.Context())
+	abandoned := make(chan error, 1)
+	go func() {
+		_, err := holder.Prepare(request)
+		abandoned <- err
+	}()
+	<-running
+	closeTab()
+	require.ErrorIs(t, <-abandoned, context.Canceled)
+
+	status, err := service.Status()
+	require.NoError(t, err)
+	require.Equal(t, upgrade.StatePreflighted, status.State)
+
+	type outcome struct {
+		journal upgrade.Journal
+		err     error
+	}
+	joined := make(chan outcome, 1)
+	go func() {
+		journal, joinErr := holder.Prepare(t.Context())
+		joined <- outcome{journal, joinErr}
+	}()
+	// The second prepare has to be waiting before the rehearsal ends, or it
+	// would find a rehearsed transaction and prove nothing about joining.
+	require.Eventually(t, func() bool {
+		holder.rehearseMu.Lock()
+		defer holder.rehearseMu.Unlock()
+
+		return holder.rehearsing != nil && holder.rehearsing.waiting == 1
+	}, 30*time.Second, time.Millisecond)
+
+	close(finish)
+	second := <-joined
+	require.NoError(t, second.err)
+	require.Equal(t, upgrade.StateRehearsed, second.journal.State)
+	require.False(t, <-stoppedWithRequest, "the rehearsal was stopped with its request")
+	require.Equal(t, int32(1), runs.Load())
 }
 
 func writeMaintenanceModule(t *testing.T, path string) {

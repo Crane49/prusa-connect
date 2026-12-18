@@ -188,22 +188,20 @@ func (e *entry) recordOf(connector, kind string) admission.Record {
 // only its digest: see entry.tokenHash.
 func entryOf(record admission.Record) *entry {
 	return &entry{
-		Registration: Registration{
-			Code:        record.Code,
-			Fingerprint: record.Fingerprint,
-			Serial:      record.Serial,
-			PrinterType: record.Model,
-			Firmware:    record.Firmware,
-			Approved:    record.Approved,
-		},
-		tokenHash:  record.TokenHash,
-		seq:        record.Seq,
-		completed:  record.Completed,
-		endorsed:   record.Endorsed,
-		admittedBy: record.AdmittedBy,
-		admittedAt: record.AdmittedAt,
-		issuedAt:   record.IssuedAt,
-		expiresAt:  record.ExpiresAt,
+		Code:        record.Code,
+		Fingerprint: record.Fingerprint,
+		Serial:      record.Serial,
+		PrinterType: record.Model,
+		Firmware:    record.Firmware,
+		Approved:    record.Approved,
+		tokenHash:   record.TokenHash,
+		seq:         record.Seq,
+		completed:   record.Completed,
+		endorsed:    record.Endorsed,
+		admittedBy:  record.AdmittedBy,
+		admittedAt:  record.AdmittedAt,
+		issuedAt:    record.IssuedAt,
+		expiresAt:   record.ExpiresAt,
 	}
 }
 
@@ -441,18 +439,16 @@ func (r *registrar) mintLocked(meta Registration) (*entry, error) {
 	minted := r.now()
 
 	item := &entry{
-		Registration: Registration{
-			Code:        code,
-			Fingerprint: meta.Fingerprint,
-			Token:       token,
-			Serial:      meta.Serial,
-			PrinterType: meta.PrinterType,
-			Firmware:    meta.Firmware,
-		},
-		tokenHash: digestOf(token),
-		seq:       r.seq,
-		issuedAt:  minted,
-		expiresAt: minted.Add(r.ttl),
+		Code:        code,
+		Fingerprint: meta.Fingerprint,
+		Token:       token,
+		Serial:      meta.Serial,
+		PrinterType: meta.PrinterType,
+		Firmware:    meta.Firmware,
+		tokenHash:   digestOf(token),
+		seq:         r.seq,
+		issuedAt:    minted,
+		expiresAt:   minted.Add(r.ttl),
 	}
 
 	r.byCode[code] = item
@@ -855,7 +851,7 @@ func (r *registrar) operatorViewLocked(item *entry) admission.Registration {
 		Code:        item.Code,
 		Fingerprint: item.Fingerprint,
 		Serial:      item.Serial,
-		Model:       item.PrinterType,
+		Model:       modelOf(item.PrinterType),
 		Firmware:    item.Firmware,
 		Approved:    item.Approved,
 	}

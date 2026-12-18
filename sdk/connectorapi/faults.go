@@ -70,16 +70,16 @@ var (
 			"command_id",
 		))
 
-	// CommandUnanswered reports a command that reached the device and lost the
-	// connection before any event answered it. The command may have run, so
-	// nobody may resend it. The caller reads the device's state once it is
-	// reachable.
+	// CommandUnanswered reports a command that reached the device and got no
+	// answer the driver could use: the connection went, the deadline ran out,
+	// or the answer could not be read. The command may have run, so nobody may
+	// resend it. The caller reads the device's state once it is reachable.
 	CommandUnanswered = fault.Register(
 		fault.DomainPrinter(), "COMMAND_UNANSWERED", statusConflict, fault.Document(
-			"The printer lost its connection before it answered the command",
+			"The printer gave no usable answer to the command",
 			"The command reached the printer, so it may have been carried out. Read the printer's state "+
-				"when it connects again and decide from that, rather than sending the command a second "+
-				"time. This server does not resend it for you.",
+				"once the server can read it again and decide from that, rather than sending the command "+
+				"a second time. This server does not resend it for you.",
 			fault.RetryNever,
 			fault.ShowDetail,
 			"verb",
@@ -121,7 +121,9 @@ var (
 	// CommandRefusedWithoutReason reports a device that refused a command and
 	// gave no reason. The text a person reads says the printer is busy with
 	// another command. A driver must not put words of its own in
-	// machine_reason. The command did not run, so a retry is safe.
+	// machine_reason. The command did not run, so a retry is safe. A driver
+	// may answer it without sending the command, while the device runs a
+	// command during which it refuses every other one this way.
 	CommandRefusedWithoutReason = fault.Register(
 		fault.DomainPrinter(), "COMMAND_REFUSED_WITHOUT_REASON", statusConflict, fault.Document(
 			"The printer is busy with another command and refused this one",
@@ -162,6 +164,23 @@ var (
 				"nothing more than that it happened. The printer accepted the command and did not "+
 				"finish it, so it may have changed something: sending it again is a second attempt "+
 				"rather than a first.",
+			fault.RetryNever,
+			fault.ShowDetail,
+			"verb",
+			"command_id",
+		))
+
+	// CommandEndNotReported refuses a caller who asked to be answered at the end
+	// of a command, on a printer whose driver cannot say when a command ends.
+	//
+	// It is decided before anything is sent, so the caller may send the same
+	// command without asking for its end and read the printer's state instead.
+	// See AwaitsCommandEnd.
+	CommandEndNotReported = fault.Register(
+		fault.DomainPrinter(), "COMMAND_END_NOT_REPORTED", statusConflict, fault.Document(
+			"The printer's driver cannot say when a command ends",
+			"Send the command without asking to wait for its end, and read the printer's state to "+
+				"learn when it is done. Nothing was sent, so the command was not carried out.",
 			fault.RetryNever,
 			fault.ShowDetail,
 			"verb",

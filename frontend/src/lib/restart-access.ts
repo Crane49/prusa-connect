@@ -9,9 +9,9 @@ import { faultOf, type Maintenance } from '@prusa/connect-ui/data';
 export const restartAllowed = (
   maintenance: Maintenance,
 ): boolean | undefined => {
-  if (maintenance.error?.status === 403) return false;
+  if (maintenance.loadError?.status === 403) return false;
 
-  return maintenance.loaded && maintenance.error === undefined
+  return maintenance.loaded && maintenance.loadError === undefined
     ? true
     : undefined;
 };

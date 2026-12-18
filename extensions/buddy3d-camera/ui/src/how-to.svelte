@@ -27,7 +27,7 @@
     store.status === undefined ? [] : setupChecks(store.status),
   );
   const address = $derived(
-    !store.status?.address
+    !store.status?.address || store.status.address_bridged
       ? undefined
       : `${store.status.address}:${String(store.status.port)}`,
   );
@@ -62,7 +62,7 @@
                   >{t(check.key, check.values)}
                 </p>
                 {#if check.fix}<p class="text-destructive">
-                    {t(check.fix)}
+                    {t(check.fix, check.values)}
                   </p>
                   {#if check.id === 'listening' && store.status.problem}<p
                       class="text-muted-foreground"

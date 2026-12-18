@@ -57,6 +57,8 @@ export interface StubOptions {
   readonly principal?: string;
   /** What the core answers when asked whether that person may write. */
   readonly mayOperate?: boolean;
+  /** The core gives that answer once this settles. */
+  readonly mayOperateAfter?: Promise<unknown>;
   /**
    * The answers, matched by the path the request went to. A path with no entry
    * falls to `answers`, in order.
@@ -174,6 +176,8 @@ export const stubHost = (
     // The core's answer, not the module's: it is left out of `calls`, which
     // records what the module itself was asked.
     if (pathOf(url) === ACCESS_CHECK) {
+      await options.mayOperateAfter;
+
       return answered({
         status: 200,
         body: { allowed: options.mayOperate ?? true },
@@ -229,6 +233,9 @@ export const stubHost = (
       set: () => undefined,
       delete: () => undefined,
       keys: () => [],
+      loaded: true,
+      error: undefined,
+      ready: () => Promise.resolve(),
     },
     // The loader hands a module `translateFor(<its namespace>)`, so the stub
     // hands the same function under the namespace this module is mounted at.

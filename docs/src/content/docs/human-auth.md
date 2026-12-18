@@ -49,11 +49,16 @@ paths. It asks for four things and writes them as keys:
 
 The wizard reads the issuer's discovery document before it restarts. It
 refuses an issuer it cannot read, one whose document names another issuer, and
-one that does not offer S256 PKCE.
+one whose document lists its PKCE methods without S256. A document that does
+not list its PKCE methods at all is taken only with a client secret. Microsoft
+Entra ID publishes such a document. The login sends an S256 challenge either
+way. For such an issuer, though, the client secret protects the code exchange,
+and this server cannot tell whether the issuer checks PKCE. A start checks the
+document by the same rules.
 
 **Public or confidential client.** Every login is an authorization code
-exchange protected by PKCE. A *public* client stops there and sends only its
-client id. A *confidential* client also proves itself with its client secret.
+exchange that sends a PKCE challenge. A *public* client stops there and sends
+only its client id. A *confidential* client also proves itself with its client secret.
 This server sends it as HTTP Basic authentication on the token request, as
 RFC 6749 section 2.3.1 describes, and never in the form body. Set
 `client_secret` exactly when the provider issued one:
@@ -65,6 +70,7 @@ RFC 6749 section 2.3.1 describes, and never in the form body. Set
 | Keycloak | "Client authentication" off | none, a public client |
 | Authentik | client type "Confidential" (the default) | required |
 | Authentik | client type "Public" | none |
+| Microsoft Entra ID | app registration with the "Web" platform, issuer `https://login.microsoftonline.com/<tenant ID>/v2.0` | required; its discovery document does not list its PKCE methods |
 
 **Test the provider before you confirm.** The provider step has a **Test
 the provider** button, which is `POST /api/v1/setup/oidc` behind the setup
@@ -72,15 +78,30 @@ code. It does not sign anyone in and saves nothing, and reports three steps:
 
 | Step | What it does | What it proves |
 |---|---|---|
-| Discovery | reads `/.well-known/openid-configuration` | the issuer answers, names itself, and offers S256 PKCE |
-| Client | sends the token endpoint a made-up authorization code, with the secret | `invalid_grant` means the client id and secret were taken, and `invalid_client` that they were not |
-| Redirect | opens the authorization endpoint and follows no redirect | a 4xx or the provider's own error page means the client id or the redirect address is refused |
+| Discovery | reads `/.well-known/openid-configuration` | the issuer answers, names itself, and offers S256 PKCE, or lists no PKCE methods and a client secret is set |
+| Client | sends the token endpoint a made-up authorization code, with the secret, and asks Entra ID once more | `invalid_client` means the client id or secret was refused, and `invalid_grant` that they were taken |
+| Redirect | opens the authorization endpoint and follows no redirect, and asks Entra ID once more | a 4xx or the provider's own error page means the client id or the redirect address is refused |
 
-A token endpoint authenticates the client before it reads the code, so a made-up
-code tells a taken secret from a refused one. Google sends a refused
-authorization request to its error page at `/signin/oauth/error`. Any other
-redirect, or a page, is a pass but not proof: a provider may show its refusal
-on a page it answers 200 with.
+Most token endpoints authenticate the client before they read the code, so a
+made-up code tells a taken secret from a refused one. Entra ID reads the code
+first. It refuses the made-up code with `invalid_grant` (AADSTS9002313)
+whatever the secret is. So when an `invalid_grant` carries an AADSTS code, the
+test also asks Entra ID for a client credentials token for a resource that does
+not exist. Entra ID checks the secret first. It answers `invalid_client` for a
+wrong secret, and `invalid_resource` for a taken one, so no token is issued.
+Entra ID records each answer as a failed sign-in of the app in its sign-in
+logs, for the resource `api://prusa-connect-probe`. Without a secret the
+discovery step fails already, so this step is skipped.
+
+Google sends a refused authorization request to its error page at
+`/signin/oauth/error`. Any other redirect, or a page, is a pass but not proof:
+a provider may show its refusal on a page it answers 200 with. Entra ID shows
+its sign-in page for any redirect address. So when the page comes from Entra
+ID, the test asks again for a silent sign-in (`prompt=none`). Entra ID sends
+the browser back only to an address registered for the client id, and any
+other address fails the step. The test cannot see the platform an address is
+registered under. Register it under "Web": an address under "Single-page
+application" can pass the test, and the sign-in then fails.
 
 A provider that answers in a way none of these reads, such as a 500, is
 reported as unknown with what it said. The confirm still reads the discovery
@@ -155,6 +176,44 @@ provider failed`.
 Authelia makes a person's subject at their first sign-in. To name the
 administrator in the wizard first, make it with
 `authelia storage user identifiers add <username>`, which prints the subject.
+
+### Moving from local accounts to a provider
+
+A server that ran local accounts and then starts with `core.auth.issuer` ends
+what a local account could still use to call it:
+
+- every session and API token a local account holds
+- every API token a local account minted for another person
+- every pairing that lets an outside account act as a local account
+- every pairing a local account wrote, whatever account it acts as, service
+  accounts included, and every pairing written further down a chain that a
+  local account started
+- every app pairing that no app has collected yet, whoever approved it. An app
+  whose pairing ended asks again
+
+Nobody can sign in with a password any more, so nobody could see these in the
+web app or revoke them there. The start-up log says how many it ended, in the
+line `credentials of local accounts ended, because an identity provider
+answers the login`.
+
+This happens once, on the first start with an issuer after a start without
+one. The server records which login each start served, in its database. Later
+starts with the issuer end nothing, so a pairing or an API token an
+administrator writes under the issuer for a local account's id stays.
+
+A server that ran an issuer on a build that recorded nothing treats its first
+start on this build as that switch. On that one start, a pairing or an API
+token an administrator wrote under the issuer for a local account's id ends
+too. An older build does not record the login. So a server that ran local
+accounts on an older build after this one needs
+`DELETE FROM auth_login_mode` in its database before it starts with the
+issuer again.
+
+The accounts and their roles stay. Set `core.auth.local` again and the people
+sign in with their passwords as before. An API token minted for a service
+account stays, because it belongs to the service account. A person at the
+provider can have the same user id as a local account. That person loses their
+sessions, their API tokens and the pairings onto their id, and signs in again.
 
 For a provider that does not speak OpenID Connect, such as LDAP or SAML, write
 an identity provider of your own; see the next section.

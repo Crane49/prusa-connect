@@ -49,9 +49,9 @@ const (
 	eventFailed   = "FAILED"
 )
 
-// eventAccepted is the first answer to a G-code frame. It completes the
-// command for its caller, and it does not free the printer: see running. For
-// any other command it answers nothing: see answer.
+// eventAccepted is the first answer to a G-code frame, and it does not free
+// the printer: see running. It answers the caller of a G-code verb, except one
+// marked settlesOnFinish. It answers no other command: see answer.
 const eventAccepted = "ACCEPTED"
 
 // patchBacklog is the least number of state patches that may be waiting for
@@ -71,10 +71,18 @@ const maxFrameBytes = 1 << 20
 // that answers pings and never answers the command keeps a connection no
 // timeout ends. The length is the read deadline's, because a command
 // outstanding longer than the silence this dialect already calls a dead printer
-// is not going to be answered. The caller is answered when the firmware accepts
-// a verb, and the same length then bounds how long the queue is held while an
-// accepted G-code command runs. See Session.awaitRunning. A verb marked
-// answersLate waits for the start deadline instead: see latestart.go.
+// is not going to be answered. The same length bounds how long the queue is
+// held while an accepted G-code command runs: see Session.awaitRunning. A verb
+// marked answersLate or settlesOnFinish waits longer: see latestart.go.
+//
+// The deadline does not end a command answered by a data event while a message
+// from the printer is still arriving. A folder listing is one answer that the
+// firmware sends in pieces for as long as the read of the folder takes, and
+// ending the command at the deadline would drop that answer and make the next
+// try start the read over. A G-code command and a verb marked answersLate end at
+// the deadline. See Session.awaitOpenMessage. Telemetry and pings do not extend
+// a command: only the message in progress at the deadline does, and only until
+// it ends.
 const defaultCommandDeadline = readDeadline
 
 // Session is one printer, which is not the same thing as one websocket.
@@ -101,6 +109,9 @@ type Session struct {
 	// sends is what this driver may put on the wire for itself, which is not
 	// what a caller may ask for. See Driver.sendable.
 	sends connectorapi.Set
+
+	// sdk is set for a printer on Prusa-Connect-SDK-Printer. See sdkFetch.
+	sdk sdkFetch
 
 	// queue carries a command from Do to the pump. See commandQueue.
 	queue *commandQueue
@@ -152,6 +163,12 @@ type Session struct {
 	// it is on now. A state from before a reconnect is not this printer's
 	// answer: it may have started a print from its own screen meanwhile.
 	stateHeard atomic.Bool
+	// filamentMoved wakes the pump when the printer's state moves or the
+	// printer takes a verb marked settlesOnFinish. See Session.awaitFilament.
+	filamentMoved chan struct{}
+	// printWatch follows the printer's states while deliver has a verb marked
+	// settlesOnFinish on the wire, and is nil at any other time.
+	printWatch atomic.Pointer[printWatch]
 	// jobState is the word this session last wrote to /job/state, nil before it
 	// has written one. It is what lets the end of a print stick: see
 	// noteThePrintEnded.
@@ -165,6 +182,10 @@ type Session struct {
 	// clear the array and the same print named again keep it: see
 	// cancelobjects.go.
 	objectsJob atomic.Int64
+	// readingsJob is the newest job number above zero, the print the readings
+	// at /job/progress and the paths beside it belong to, or jobIDUnknown while
+	// none has been named. See forgetThePreviousReadings.
+	readingsJob atomic.Int64
 
 	// live is how this session proves a connection is still there.
 	live Liveness
@@ -201,6 +222,9 @@ type Session struct {
 	// toolBase is where the firmware starts counting tools in a setter key,
 	// as the last INFO said: one of the toolBase values. See toolsetter.go.
 	toolBase atomic.Int32
+	// slotsOn is set when the last INFO that described the tools enabled a
+	// feeder slot, which is an MMU switched on. See refuseForMMU.
+	slotsOn atomic.Bool
 	// toolsMu guards the tool fields below it, up to activity.
 	toolsMu sync.Mutex
 	// soleHead is the one enabled head the last INFO named, and empty when it
@@ -252,6 +276,9 @@ type Session struct {
 	// filesChanged carries the file changes the printer volunteers. See
 	// Session.FilesChanged.
 	filesChanged chan connectorapi.FileChange
+	// folderStorages is whether each folder the machine's storage layout
+	// reports as a storage listed when last asked. See storagelayout.go.
+	folderStorages map[string]bool
 	// asking is the SEND_INFO in flight, nil when there is none. See
 	// Session.askStorages.
 	asking *storagesAsk
@@ -316,6 +343,20 @@ type call struct {
 	// background marks a command no person is waiting for. It is guarded by
 	// the queue's lock and cleared when the command is promoted.
 	background bool
+	// own marks a command sent under asOwn.
+	own bool
+	// started is the host's mark for a command the printer has taken, closed
+	// on the ACCEPTED of a verb marked settlesOnFinish. It is nil when the
+	// host did not ask.
+	started *lane.Started
+	// run is the hold an ACCEPTED for this G-code command started, and nil
+	// until then. It is written under Session.mu before the call is settled,
+	// so a caller that took the result reads it without the lock. See
+	// Session.awaitEnd.
+	run *running
+	// taken is set on the ACCEPTED of a verb marked settlesOnFinish. A state
+	// the printer reports before it is not this command's work.
+	taken atomic.Bool
 
 	// result carries exactly one outcome and is buffered, so whoever settles
 	// the call never blocks on a caller that has already given up.
@@ -328,19 +369,9 @@ type call struct {
 	// write the frame, or to callAbandoned when the caller gave up first. An
 	// abandoned call is never written.
 	wire atomic.Int32
-}
-
-// running is one G-code command the printer accepted and is still carrying out.
-//
-// The firmware answers a G frame with ACCEPTED, keeps the command until every
-// line of it has run, and only then sends FINISHED or FAILED. A command of any
-// kind that arrives in between is refused with no reason
-// (Prusa-Firmware-Buddy src/connect/planner.cpp, Planner::command), which
-// reaches the caller as COMMAND_REFUSED_WITHOUT_REASON.
-type running struct {
-	id uint32
-	// over closes when the printer reports the command ended.
-	over chan struct{}
+	// asked is the connection a presentOnly verb was asked for on, and nil for
+	// every other verb.
+	asked *link
 }
 
 // settings are what a driver hands one session at birth. They are a struct
@@ -350,6 +381,7 @@ type settings struct {
 	identity        connectorapi.Identity
 	caps            connectorapi.Set
 	sends           connectorapi.Set
+	sdk             sdkFetch
 	storage         string
 	chunkCeiling    int
 	queueDepth      int
@@ -381,6 +413,7 @@ func newSession(cfg settings) *Session {
 		identity:        cfg.identity,
 		caps:            cfg.caps,
 		sends:           cfg.sends,
+		sdk:             cfg.sdk,
 		storage:         cfg.storage,
 		chunkCeiling:    ceiling,
 		live:            cfg.live.orShipping(),
@@ -392,6 +425,7 @@ func newSession(cfg settings) *Session {
 		queue:           newCommandQueue(cfg.queueDepth),
 		transferMoved:   make(chan struct{}, 1),
 		refresh:         make(chan struct{}, 1),
+		filamentMoved:   make(chan struct{}, 1),
 		inbox:           make(chan connectorapi.StatePatch, patchBacklogFor(cfg.identity.Model)),
 		patches:         make(chan connectorapi.StatePatch),
 		filled:          make(chan struct{}, 1),
@@ -399,6 +433,7 @@ func newSession(cfg settings) *Session {
 		changed:         make(chan struct{}, 1),
 		storagesChanged: make(chan struct{}, 1),
 		filesChanged:    make(chan connectorapi.FileChange, filesChangedDepth),
+		folderStorages:  map[string]bool{},
 		done:            make(chan struct{}),
 		ready:           make(chan struct{}),
 		inflight:        make(map[uint32]*call),
@@ -416,6 +451,7 @@ func newSession(cfg settings) *Session {
 	// a refresh cannot name one until it does.
 	s.job.Store(jobIDUnknown)
 	s.objectsJob.Store(jobIDUnknown)
+	s.readingsJob.Store(jobIDUnknown)
 
 	go s.pump()
 	go s.patchPump()
@@ -488,7 +524,8 @@ func (s *Session) noteChange() {
 	}
 }
 
-// Do sends one command and waits for the event that answers it.
+// do sends one command and waits for the event that answers it. Do calls it
+// with no wait for the end, and DoUntilEnd with one: see gcodeend.go.
 //
 // The arguments were validated against Capabilities and the defaults filled in
 // before this was reached, so nothing here re-checks a value this
@@ -497,7 +534,9 @@ func (s *Session) noteChange() {
 //
 // A command offered while the printer is away waits for it rather than failing.
 // That is the queue-and-drain rule, and it is bounded by ctx and by the queue
-// depth rather than by a printer being present.
+// depth rather than by a printer being present. A presentOnly verb, the print
+// start, is the exception: it is refused at once instead. So is a person's
+// command while the printer runs a filament command: see refusedForFilament.
 //
 // A caller whose context is already over is refused before anything reaches the
 // wire. The wait at the end reads ctx too, but a select whose cases are both
@@ -505,7 +544,9 @@ func (s *Session) noteChange() {
 // and reported as carried out about half the time it was answered first. That
 // is an outcome nobody was waiting for, on a machine the caller had given up
 // on. connectorapitest's cancellation clause is what caught it.
-func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorapi.Result, error) {
+func (s *Session) do(
+	ctx context.Context, cmd connectorapi.Command, untilEnd *time.Duration,
+) (connectorapi.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return connectorapi.Result{}, fmt.Errorf("xbuddy: %s %w: %w", cmd.Verb, errNotSent, err)
 	}
@@ -521,6 +562,17 @@ func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 			With(fault.StringParam("verb", cmd.Verb.String()))
 	}
 
+	if err := s.refuseForMMU(cmd); err != nil {
+		return connectorapi.Result{}, err
+	}
+
+	bg := lane.BackgroundOf(ctx)
+	own := ctx.Value(ownKey{}) != nil
+
+	if bg == nil && !own && s.runsFilament() {
+		return refusedForFilament(), nil
+	}
+
 	cmd, answer, answered, err := s.shortNamed(ctx, cmd)
 	if answered {
 		return answer, err
@@ -531,8 +583,12 @@ func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 		return connectorapi.Result{}, err
 	}
 
-	bg := lane.BackgroundOf(ctx)
-	pending.background = bg != nil
+	if err = s.askOnCurrent(pending, form); err != nil {
+		return connectorapi.Result{}, err
+	}
+
+	pending.background, pending.own = bg != nil, own
+	pending.started = lane.StartedOf(ctx)
 
 	if !s.queue.push(pending) {
 		// A registered code and not a bare sentinel. The sentinel is kept as the
@@ -557,19 +613,29 @@ func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 		pending.settle(outcome{err: s.neverSent(cmd.Verb)})
 	}
 
+	s.refuseQueuedBehindFilament(pending)
+
 	// There is no case for s.done here on purpose. A command the pump has
 	// already written is settled by whoever is waiting for its answer, and a
 	// second branch racing that one would tell a caller nothing was sent when
 	// something was.
 	promoted := bg.Promoted()
 
+	gone := pending.askedGone()
+
 	for {
 		select {
 		case <-promoted:
-			s.queue.promote(pending)
+			s.promote(pending)
 
 			promoted = nil
+		case <-gone:
+			gone = nil
+
+			pending.refuseUnwritten()
 		case answer := <-pending.result:
+			answer = s.awaitEnd(ctx, pending, answer, untilEnd)
+
 			// A verb that moved the print is followed by a request for what the
 			// print now is. The firmware volunteers nothing after PAUSE_PRINT,
 			// RESUME_PRINT or STOP_PRINT, so this is the only thing that keeps
@@ -687,6 +753,8 @@ func (s *Session) deliver(pending *call) {
 	default:
 	}
 
+	defer s.printWatch.Store(nil)
+
 	for {
 		current, ok := s.setterLink(pending)
 		if !ok {
@@ -697,9 +765,18 @@ func (s *Session) deliver(pending *call) {
 			return
 		}
 
+		// A present-only verb is never written on a connection other than the
+		// one it was asked on. This backs up Do's refusal when a new connection
+		// comes before Do sees the old one go.
+		if pending.asked != nil && current != pending.asked {
+			pending.settle(outcome{err: refuseAway(pending.verb)})
+
+			return
+		}
+
 		// After the wait for a connection and not before it: a printer that was
 		// away may have started a print meanwhile.
-		if err := s.refuseInState(pending.verb); err != nil {
+		if err := s.refuseInStateOn(current, pending.verb); err != nil {
 			pending.settle(outcome{err: err})
 
 			return
@@ -712,15 +789,25 @@ func (s *Session) deliver(pending *call) {
 
 		frame := s.frameNow(pending, current)
 
+		s.watchForPrint(pending.verb)
 		s.track(pending)
 
 		s.openQuiet(pending, current)
 
 		if err := current.write(frame); err != nil {
-			// It never reached the printer, so the next connection gets it.
 			s.forget(pending.id)
 			current.close()
 
+			// A present-only verb never goes on the next connection, and Do's
+			// refusal as the connection goes skips a call already written, so
+			// its caller is told here and not on reconnect or at its deadline.
+			if pending.asked != nil {
+				pending.settle(outcome{err: refuseAway(pending.verb)})
+
+				return
+			}
+
+			// It never reached the printer, so the next connection gets it.
 			continue
 		}
 
@@ -736,47 +823,6 @@ func (s *Session) deliver(pending *call) {
 	}
 }
 
-// awaitRunning holds the queue while the printer is still carrying out the
-// G-code command it accepted, because it refuses every command until that one
-// ends. See running.
-//
-// The hold is bounded by the command deadline, so a G-code that runs longer,
-// or a printer that never says it finished, delays the next command and does
-// not stop it. A connection that goes ends the hold too: M999 restarts the
-// printer, and a printer that comes back has nothing running.
-func (s *Session) awaitRunning(id uint32, current *link) {
-	s.mu.Lock()
-	held := s.running
-	s.mu.Unlock()
-
-	if held == nil || held.id != id {
-		return
-	}
-
-	defer s.stopRunning(held)
-
-	overdue := time.NewTimer(s.commandDeadline)
-	defer overdue.Stop()
-
-	select {
-	case <-held.over:
-	case <-overdue.C:
-	case <-current.gone:
-	case <-s.done:
-	}
-}
-
-// stopRunning forgets a command the pump no longer waits for. An event for it
-// that arrives later then finds nothing.
-func (s *Session) stopRunning(held *running) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.running == held {
-		s.running = nil
-	}
-}
-
 // awaitAnswer waits for the event carrying this command's id, for the deadline,
 // for the connection to go, or for the session to close.
 func (s *Session) awaitAnswer(pending *call, current *link) {
@@ -784,6 +830,12 @@ func (s *Session) awaitAnswer(pending *call, current *link) {
 	// whose caller gave up: an event that arrives afterwards then finds nothing
 	// rather than a caller that has gone.
 	defer s.forget(pending.id)
+
+	if wireTable[pending.verb].settlesOnFinish {
+		s.awaitFilament(pending, current)
+
+		return
+	}
 
 	// The deadline is this session's own and is not the caller's. A printer that
 	// answers pings and never answers the command keeps its connection healthy,
@@ -802,36 +854,24 @@ func (s *Session) awaitAnswer(pending *call, current *link) {
 		ending = pending.heard
 	}
 
+	// A message still arriving at the deadline keeps only a command that ends
+	// with its result: see awaitOpenMessage.
+	//
 	// The frame is on the wire, so the printer may have carried the command
 	// out and gone quiet: a session that ends, a connection that does and a
 	// printer that says nothing all read alike. A command that reboots the
 	// printer succeeds by dropping the connection.
+	started := time.Now()
+
 	select {
 	case <-ending:
 	case <-overdue.C:
-		pending.settle(outcome{err: s.unansweredInTime(pending.verb)})
+		s.awaitOpenMessage(pending, current, ending, started)
 	case <-current.gone:
 		pending.settle(s.connectionEnded(pending))
 	case <-s.done:
 		pending.settle(s.connectionEnded(pending))
 	}
-}
-
-// track files a command as the one on the wire.
-func (s *Session) track(pending *call) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.inflight[pending.id] = pending
-}
-
-// forget drops a command nobody is waiting for any more, so an event that
-// arrives late finds nothing rather than a caller that has gone.
-func (s *Session) forget(id uint32) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	delete(s.inflight, id)
 }
 
 // answer hands one event to the command waiting for it. An id nothing is
@@ -842,9 +882,18 @@ func (s *Session) forget(id uint32) {
 // after it ends that. Both happen under the lock, so a FINISHED that arrives
 // before the pump starts to wait is not lost.
 func (s *Session) answer(id uint32, event printerEvent, raw json.RawMessage) {
+	s.settleAnswer(id, event.Event, func(pending *call) outcome {
+		return resultOf(event, raw, pending.dropped, pending.verb)
+	})
+}
+
+// settleAnswer is answer for an event named name, with the outcome built from
+// the command it settles.
+func (s *Session) settleAnswer(id uint32, name string, settled func(*call) outcome) {
 	s.mu.Lock()
 
-	if s.running != nil && s.running.id == id && event.Event != eventAccepted {
+	if s.running != nil && s.running.id == id && name != eventAccepted {
+		s.running.end = settled(&call{id: id, verb: s.running.verb, dropped: s.running.dropped})
 		close(s.running.over)
 		s.running = nil
 	}
@@ -855,8 +904,14 @@ func (s *Session) answer(id uint32, event printerEvent, raw json.RawMessage) {
 	// it carries the answer. Buddy firmware sends it for a G-code command alone,
 	// and a printer on the Prusa Connect SDK sends it before every answer, so a
 	// FILE_INFO arrives after it.
-	if waiting && !pending.gcode && event.Event == eventAccepted {
+	//
+	// A verb marked settlesOnFinish waits for that event too. Its call stays
+	// filed and holds the pump, so nothing is filed as running. Its started
+	// mark tells the host the printer took it, so the host can answer its own
+	// caller before the load ends.
+	if waiting && name == eventAccepted && (!pending.gcode || wireTable[pending.verb].settlesOnFinish) {
 		s.mu.Unlock()
+		s.markStarted(pending)
 
 		return
 	}
@@ -867,8 +922,9 @@ func (s *Session) answer(id uint32, event printerEvent, raw json.RawMessage) {
 		close(pending.heard)
 	}
 
-	if waiting && pending.gcode && event.Event == eventAccepted {
-		s.running = &running{id: id, over: make(chan struct{})}
+	if waiting && pending.gcode && name == eventAccepted {
+		s.running = newRunning(pending)
+		pending.run = s.running
 	}
 
 	s.mu.Unlock()
@@ -877,16 +933,7 @@ func (s *Session) answer(id uint32, event printerEvent, raw json.RawMessage) {
 		return
 	}
 
-	pending.settle(resultOf(event, raw, pending.dropped, pending.verb))
-}
-
-func (s *Session) closed() bool {
-	select {
-	case <-s.done:
-		return true
-	default:
-		return false
-	}
+	pending.settle(settled(pending))
 }
 
 // patchPump is the only writer to patches, and therefore the only thing that

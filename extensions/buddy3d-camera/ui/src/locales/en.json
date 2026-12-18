@@ -119,6 +119,7 @@
   "buddy3d.problemStatus": "Camera status could not be refreshed",
   "buddy3d.problemModule": "Camera service unavailable",
   "buddy3d.problemPairing": "Camera pairing is not complete",
+  "buddy3d.problemPairingExpired": "The pairing window has closed. Choose Download local_cfg.tar for a new token, and copy it to the card again.",
   "buddy3d.problemPicture": "Camera image could not be delivered",
   "buddy3d.assigned": "Assigned to",
   "buddy3d.unassigned": "Unassigned",
@@ -185,6 +186,7 @@
   "buddy3d.check.address.ok": "Cameras connect to {address}",
   "buddy3d.check.address.failed": "No address for cameras",
   "buddy3d.check.address.fix": "This machine has no IPv4 address. Set Camera connection address on the Settings tab.",
+  "buddy3d.check.address.bridged": "This server runs in a container, and {address} is its address inside the container. A camera on your network cannot reach it. Set Camera connection address on the Settings tab to the IP address of the computer that runs the container, for example 192.168.1.20, not localhost or {address}. Then publish TCP port {port}, the camera port, and recreate the container. Cameras that are already paired need pairing again.",
   "buddy3d.check.address.guessed": "Found automatically. If cameras cannot reach it, set Camera connection address on the Settings tab.",
   "buddy3d.check.port.ok": "Camera port allowed",
   "buddy3d.check.port.failed": "Camera port not allowed",
@@ -192,5 +194,7 @@
   "buddy3d.check.listening.ok": "Camera port open",
   "buddy3d.check.listening.failed": "Camera port not open",
   "buddy3d.check.listening.fix": "Another program may be using it. Pick another port on the Ports tab.",
-  "buddy3d.check.incomplete": "Setup is not finished. The How to tab says what is missing."
+  "buddy3d.check.incomplete": "Setup is not finished. The How to tab says what is missing.",
+  "buddy3d.rotate": "Turn the picture by 90°",
+  "buddy3d.notTurned": "The picture was not turned."
 }

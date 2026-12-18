@@ -56,6 +56,10 @@ const (
 type SQLiteSource struct {
 	Name string
 	Path string
+	// Optional marks a database whose file a resource or a module creates
+	// when it first starts. With no file there is nothing to copy: the backup
+	// records the path as absent, and a restore removes what is there.
+	Optional bool
 }
 
 type FileSource struct {
@@ -223,8 +227,15 @@ func (m BackupManager) Create(ctx context.Context, plan BackupPlan) (BackupManif
 		Storage: slices.Clone(plan.Storage),
 	}
 
+	var absent []SQLiteSource
+
 	for _, source := range plan.SQLite {
 		entry, snapshotErr := snapshotSQLite(ctx, stage, source)
+		if source.Optional && errors.Is(snapshotErr, os.ErrNotExist) {
+			absent = append(absent, source)
+
+			continue
+		}
 		if snapshotErr != nil {
 			return BackupManifest{}, snapshotErr
 		}
@@ -240,6 +251,15 @@ func (m BackupManager) Create(ctx context.Context, plan BackupPlan) (BackupManif
 
 		manifest.Protected = append(manifest.Protected, protected)
 		manifest.Files = append(manifest.Files, entries...)
+	}
+
+	for _, source := range absent {
+		protected, absentErr := absentSQLite(source, manifest.Protected)
+		if absentErr != nil {
+			return BackupManifest{}, absentErr
+		}
+
+		manifest.Protected = append(manifest.Protected, protected...)
 	}
 
 	for _, source := range plan.Postgres {
@@ -511,6 +531,44 @@ func snapshotSQLite(ctx context.Context, root string, source SQLiteSource) (Back
 	entry.Database, err = inspectSQLite(ctx, destination)
 
 	return entry, err
+}
+
+// sqliteSidecars are the files SQLite keeps beside a database in WAL mode. A
+// restore removes them with the database: SQLite replays a write-ahead log it
+// finds beside a new database into it.
+var sqliteSidecars = []string{"-wal", "-shm"}
+
+// absentSQLite records an optional database that has no file as paths absent
+// from the backup, so a restore removes a database created there since. One
+// below a protected directory needs no record: the restore of that directory
+// removes every file the backup does not hold, and the restore of a directory
+// that was absent removes all of it.
+func absentSQLite(source SQLiteSource, protected []ProtectedPath) ([]ProtectedPath, error) {
+	absolute, err := filepath.Abs(source.Path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve SQLite database %s: %w", source.Name, err)
+	}
+	absolute = filepath.Clean(absolute)
+
+	for _, other := range protected {
+		if other.Kind != protectedKindFile && within(other.Source, absolute) {
+			return nil, nil
+		}
+	}
+
+	out := make([]ProtectedPath, 0, 1+len(sqliteSidecars))
+	for _, suffix := range append([]string{""}, sqliteSidecars...) {
+		resolved, resolveErr := canonicalDestination(absolute + suffix)
+		if resolveErr != nil {
+			return nil, fmt.Errorf("resolve SQLite database %s: %w", source.Name, resolveErr)
+		}
+
+		out = append(out, ProtectedPath{
+			Name: source.Name + suffix, Source: absolute + suffix, Resolved: resolved, Kind: protectedKindMissing,
+		})
+	}
+
+	return out, nil
 }
 
 func checkSQLite(ctx context.Context, path string) error {
@@ -1432,7 +1490,7 @@ func restoreFile(root string, entry BackupFile) error {
 	}
 
 	if entry.Kind == "sqlite" {
-		for _, suffix := range []string{"-wal", "-shm"} {
+		for _, suffix := range sqliteSidecars {
 			if err := os.Remove(entry.Source + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("remove stale SQLite sidecar %s: %w", entry.Source+suffix, err)
 			}

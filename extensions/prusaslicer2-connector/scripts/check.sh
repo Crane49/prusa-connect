@@ -23,7 +23,9 @@
 #          address of a printer it does not have
 #        - a file over 1 MiB with Print-After-Upload reaches the printer
 #        - a file without it reaches the printer, and nothing starts
-#        - the form PrusaSlicer 2.5 and older send starts a print
+#        - the form PrusaSlicer sends starts a print
+#        - a form over 1 MiB lands in a folder the printer holds, and a
+#          folder it does not hold is refused
 #        - a key that may only read, a file a printer does not print and a
 #          printer that prints are refused
 #
@@ -383,7 +385,8 @@ drive() {
 	step "[$MODE] the connection test and the storage list, with and without a key" "$DRIVER" link "$@"
 	step "[$MODE] Upload and Print sends a file over 1 MiB to the printer" "$DRIVER" print "$@"
 	step "[$MODE] Upload puts the file on the printer and prints nothing" "$DRIVER" keep "$@"
-	step "[$MODE] the form of PrusaSlicer 2.5 and older starts a print" "$DRIVER" form "$@"
+	step "[$MODE] the form of PrusaSlicer starts a print" "$DRIVER" form "$@"
+	step "[$MODE] a form lands in a folder the printer holds and a missing one is refused" "$DRIVER" folder "$@"
 	step "[$MODE] a read key, a file no printer prints and a busy printer are refused" "$DRIVER" refused "$@"
 
 	stop_demo

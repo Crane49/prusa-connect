@@ -347,7 +347,7 @@ func registerRequestAppPairing(api huma.API, cfg Config, limiter *addressLimiter
 			return nil, appPairingFault(err, "open the pairing")
 		}
 
-		page := verificationURI(request)
+		page := verificationURI(cfg, request)
 
 		return &requestAppPairingOutput{
 			Status: http.StatusCreated,
@@ -571,10 +571,18 @@ func decisionFault(err error, doing string) error {
 	return appPairingFault(err, doing)
 }
 
-// verificationURI is the page a person confirms a code on, on the origin the
-// app reached this server at. That is the address the app already knows works
-// from the network it is on.
-func verificationURI(r *http.Request) string {
+// verificationURI is the page a person confirms a code on. With an issuer it
+// is on the origin the issuer sends the browser back to, because the sign-in
+// can finish nowhere else. Without one it is on the origin the app reached
+// this server at, the address the app already knows works from the network it
+// is on.
+func verificationURI(cfg Config, r *http.Request) string {
+	if cfg.SignInOrigin != "" {
+		if origin, err := url.Parse(cfg.SignInOrigin); err == nil && origin.Host != "" {
+			return (&url.URL{Scheme: origin.Scheme, Host: origin.Host, Path: appPairingPage}).String()
+		}
+	}
+
 	if r == nil {
 		return appPairingPage
 	}

@@ -231,6 +231,8 @@ export interface components {
             port_granted: boolean;
             /** @description Whether the address is this machine's first IPv4 address, since the settings name none. */
             address_guessed: boolean;
+            /** @description Whether the guessed address is one only the container this module runs in reaches. No camera is told it, and srv_cfg is empty until the settings name an address. */
+            address_bridged: boolean;
             /** @description The module's default interval, in seconds, for a camera with none of its own. */
             snapshot_interval: number;
         };
@@ -273,6 +275,8 @@ export interface components {
             printer: string;
             /** @description Whether a camera has used the token and bound its fingerprint. */
             bound: boolean;
+            /** @description Whether an unbound camera's token waited longer than the pairing window, so it is refused from now on. The module decides it with its own clock, because a browser's may differ. */
+            pairing_closed: boolean;
             /** @description The token, only while no camera has bound it. */
             token?: string;
             /** Format: date-time */

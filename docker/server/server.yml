@@ -4,7 +4,9 @@ services:
   prusa-connect:
     build:
       context: ../..
-      dockerfile: docker/server/Dockerfile
+      # The faster file for local builds when PCL_SERVER_DOCKERFILE names it.
+      # See PCL_SERVER_DOCKERFILE in .env.example.
+      dockerfile: ${PCL_SERVER_DOCKERFILE:-docker/server/Dockerfile}
       # The version the binary reports. See PCL_BUILD_VERSION in .env.example.
       args:
         BUILD_VERSION: ${PCL_BUILD_VERSION:-}

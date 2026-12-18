@@ -34,7 +34,7 @@
     deviceId={PRINTER}
     callerActions={ADMINISTER}
     people={fakePeople()}
-    grants={fakeGrants(grantsOnPrinter)}
+    grants={fakeGrants({ ...grantsOnPrinter, 'user:jana': ['owner'] })}
     self={SUBJECT}
     {store}
   />
@@ -47,6 +47,37 @@
     people={fakePeople()}
     grants={fakeGrants(grantsOnPrinter, {
       busy: (_device: string, subject: string) => subject === 'user:intern',
+    })}
+    self={SUBJECT}
+    {store}
+  />
+</Story>
+
+<Story name="No Owner, Organization Administrator" asChild>
+  <PrinterAccessCard
+    deviceId={PRINTER}
+    callerActions={ADMINISTER}
+    people={fakePeople()}
+    grants={fakeGrants(grantsOnPrinter)}
+    self={SUBJECT}
+    {store}
+  />
+</Story>
+
+<Story name="No Owner, Claim Refused" asChild>
+  <PrinterAccessCard
+    deviceId={PRINTER}
+    callerActions={ADMINISTER}
+    people={fakePeople()}
+    grants={fakeGrants(grantsOnPrinter, {
+      error: {
+        code: 'core.authz/ACCESS_DENIED',
+        traceId: undefined,
+        status: 403,
+        params: {},
+        message: 'only an organization administrator may write owner',
+      },
+      claimOwnership: () => Promise.resolve(false),
     })}
     self={SUBJECT}
     {store}

@@ -191,7 +191,7 @@ document at `/openapi.json`.
 
 You need:
 
-- Go 1.26.11 or newer, the version `go.mod` names.
+- Go 1.27.5 or newer, the version `go.mod` names.
 - make with a POSIX shell. On Windows, use Git Bash.
 - Node.js and pnpm, only for the web app and the documentation. The `make`
   targets turn pnpm on through corepack, or offer to install it.
@@ -201,6 +201,16 @@ make run    # build the server and run it
 make test   # run the Go unit tests
 make        # list every target
 ```
+
+### Work on the web app
+
+Start `make demo` in one terminal, then run `pnpm -C frontend dev` in another.
+Vite serves the app with hot reload and forwards `/api` to the server at
+`PCL_CORE_URL`, which defaults to `http://127.0.0.1:8080`.
+
+The app imports the built files of `packages/typescript` and `packages/svelte`.
+A change in either reaches the app after `make client-sdk-build` or
+`make client-ui-build`.
 
 The printer simulator speaks the same WebSocket protocol as the firmware, so
 you can work with no hardware.

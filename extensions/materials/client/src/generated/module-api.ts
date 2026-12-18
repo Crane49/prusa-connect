@@ -354,7 +354,7 @@ export interface paths {
         get?: never;
         /**
          * Assign a material or a spool
-         * @description Puts a material, or a spool and its material, on the tool in place of what was there. The rules decide whether it may: a refusal is materials/TOOL_REFUSED with params.reason and params.state. A spool on another tool is materials/SPOOL_ON_ANOTHER_TOOL, and an archived one materials/SPOOL_ARCHIVED. A printer the caller may not observe is materials/NOT_FOUND, and one they observe and may not operate is materials/NOT_OPERATOR. The host takes operate_resource on the module's instance before this is called, and the module asks the host whether the caller may operate the printer.
+         * @description Puts a material, or a spool and its material, on the tool in place of what was there. With after_load while that load runs, the module keeps the choice, answers 202, and assigns it when the load finishes, by the same rules. With next_load, the module keeps the choice the same way for the load the printer starts next. The caller sends that load itself, with the type and the colour of the filament picked. A printer that is not in standby refuses next_load with the reason printing or busy, and a tool that does not report its material with load-interrupted. A choice whose load does not start within two minutes is discarded with not-started. It is written only when the tool reported itself empty at some point of that load, so a filament change cancelled before the unload writes nothing. A choice those rules or the stock refuse then, one whose load is interrupted, or one whose tool was never empty, is discarded, and the tools route shows why. An assign answered 200 drops any choice kept for the tool. The rules decide whether it may: a refusal is materials/TOOL_REFUSED with params.reason and params.state. A spool on another tool is materials/SPOOL_ON_ANOTHER_TOOL, and an archived one materials/SPOOL_ARCHIVED. A printer the caller may not observe is materials/NOT_FOUND, and one they observe and may not operate is materials/NOT_OPERATOR. The host takes operate_resource on the module's instance before this is called, and the module asks the host whether the caller may operate the printer.
          */
         put: operations["assign-tool"];
         post?: never;
@@ -363,6 +363,26 @@ export interface paths {
          * @description Takes the person's assignment off the tool. A tool that reports a material keeps what the printer reports, set by printer, with the spool its NFC tag names. Only a tool that reports nothing is left empty. Refused with materials/TOOL_REFUSED while the printer prints or is busy. The host takes operate_resource on the module's instance before this is called, and the module asks the host whether the caller may operate the printer. A tool the printer no longer has is cleared without the rules, and still takes operate on the printer. A printer the host no longer lists is not found, and the module clears the tools of one that was removed.
          */
         delete: operations["unassign-tool"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modules/com.github.aux.prusa3d.materials/printers/{device}/tools/{tool}/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel a choice made during a load
+         * @description Forgets the material or spool picked for the tool during a load or for the next one: one that waits is not assigned, and one that was discarded is no longer shown. Answers 204 when the tool keeps no choice. A printer the caller may not observe is materials/NOT_FOUND, and one they observe and may not operate is materials/NOT_OPERATOR.
+         */
+        delete: operations["dismiss-pending-tool"];
         options?: never;
         head?: never;
         patch?: never;
@@ -616,6 +636,8 @@ export interface components {
             class: string;
             /** @description The material type. */
             type: string;
+            /** @description The material's short name. Left out when it has none. */
+            abbreviation?: string;
             /** @description The colour as #rrggbbaa, or empty. */
             color_rgba: string;
             /** @description Whether the caller starred it. */
@@ -967,10 +989,10 @@ export interface components {
             gone: boolean;
         };
         /**
-         * @description Why the change is refused, empty when it is allowed: printing, busy (which also covers a state the rules do not trust, such as ATTENTION), reported-loaded, reported-empty and nfc.
+         * @description Why the change is refused, empty when it is allowed: printing, busy (which also covers a state the rules do not trust, such as ATTENTION), reported-loaded, reported-empty, nfc (the tool read the NFC tag of a spool in stock, and that spool stays on the tool) and load-interrupted. A choice made during a load can also be discarded with nfc (the printer read a spool's NFC tag during that load), not-loaded (the tool never reported itself empty during the load, such as a filament change cancelled before the unload), spool-on-another-tool, spool-archived or not-found (the material or the spool was deleted). A choice made with next_load can also be discarded with not-started (the printer started no load within two minutes, or it disconnected or started printing first).
          * @enum {string}
          */
-        Reason: "" | "printing" | "busy" | "reported-loaded" | "reported-empty" | "nfc";
+        Reason: "" | "printing" | "busy" | "reported-loaded" | "reported-empty" | "nfc" | "load-interrupted" | "not-loaded" | "spool-on-another-tool" | "spool-archived" | "not-found" | "not-started";
         /** @description One printer, for the picker. */
         Printer: {
             /** @description The printer's device id. */
@@ -1049,6 +1071,12 @@ export interface components {
             assignment: components["schemas"]["Assignment"] | null;
             /** @description What the printer reports, null for a printer that reports no material. */
             reported: components["schemas"]["Reported"] | null;
+            /** @description Identifies the busy period when the material was picked for this tool. An interruption, a missing tool or a gap in reports ends it. */
+            load_id?: string;
+            /** @description The choice picked during a load or for the next one, until the load after it or until a person cancels it. An assigned choice stays until the next load. */
+            pending?: components["schemas"]["PendingChoice"];
+            /** @description The printer read a tag and its stored assignment still reflects an earlier report. */
+            tag_pending?: boolean;
             /** @description Whether the printer read the spool off its NFC tag. */
             from_nfc: boolean;
             /** @description Why an assign is refused. A material the report does not match is refused with reported-loaded when it is picked. */
@@ -1082,11 +1110,36 @@ export interface components {
         AssignRequest: {
             /** @description A catalogue material, or a custom material of the caller's. */
             material_uuid?: string;
+            /** @description The load_id of the tool, from GET /printers/{device}/tools, seen when the operator picked the material. While that load runs, the choice is kept for it. Once it finished, the change needs that same load and a connected printer in standby with a tool that reports its material. */
+            after_load?: string;
+            /** @description True keeps the choice for the load the caller is about to send the printer, which has no load_id yet. It needs a connected printer in standby and a tool that reports its material. The choice waits two minutes for the printer to start a load, and then for that load to finish. Never with after_load. */
+            next_load?: boolean;
             /**
              * Format: int64
              * @description A spool in stock that is on no other tool.
              */
             spool_id?: number;
+        };
+        /** @description A material or a spool picked for the tool while the printer loaded filament, and what became of it. */
+        PendingChoice: {
+            /** @description The load the choice waits for. Empty for a choice made with next_load, until the printer starts that load. */
+            load_id: string;
+            /** @description The material picked, absent for a spool. */
+            material_uuid?: string;
+            /**
+             * Format: int64
+             * @description The spool picked, absent for a material.
+             */
+            spool_id?: number;
+            /** @description The name of the material picked, or of the spool's material. */
+            material_name: string;
+            /**
+             * @description waiting until the load finishes, then assigned, or discarded when the rules or the stock refused it, the load was interrupted or never started, or the tool never reported itself empty during the load. An assigned choice stays until the next load.
+             * @enum {string}
+             */
+            state: "waiting" | "assigned" | "discarded";
+            /** @description Why a discarded choice was refused. load-interrupted is a load that did not finish, such as a printer that disconnected or started printing during it. not-loaded is a load that finished while the tool never reported itself empty. not-started is a choice made with next_load whose load the printer did not start: two minutes passed, or the printer disconnected or started printing first. Absent when the module failed to write the choice several times. */
+            reason?: components["schemas"]["Reason"];
         };
         /** @description The spool a printer reported that a spool added by hand is. */
         MergeRequest: {
@@ -1706,6 +1759,8 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Printer"] & {
+                        /** @description The busy period ended in standby, STOPPED included. */
+                        load_finished?: boolean;
                         /** @description By id, without a tool the printer switched off. */
                         tools: components["schemas"]["Tool"][];
                     };
@@ -1741,6 +1796,15 @@ export interface operations {
                     "application/json": components["schemas"]["Assignment"];
                 };
             };
+            /** @description The load still runs, or has not started yet. The module keeps the choice until it finishes. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingChoice"];
+                };
+            };
             default: components["responses"]["Refused"];
         };
     };
@@ -1759,6 +1823,30 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Unassigned. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    "dismiss-pending-tool": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The printer's device id. */
+                device: string;
+                /** @description The tool's id, counted from 0, with an MMU slot after a dot, such as 0.3. */
+                tool: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tool keeps no choice. */
             204: {
                 headers: {
                     [name: string]: unknown;

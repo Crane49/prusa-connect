@@ -1,4 +1,6 @@
 // What a person sent to one printer and what it answered.
+import type { ErrorCode } from '@prusa/connect';
+
 import { type DataFault, faultOf, NETWORK_FAULT, UNKNOWN_FAULT } from './fault';
 import {
   type CommandLogClient,
@@ -69,6 +71,12 @@ export interface CommandEntry {
 export interface SendOutcome {
   readonly kind: 'accepted' | 'refused' | 'unsent';
   readonly fault?: DataFault | undefined;
+  /**
+   * Set on a refusal nobody saw the end of: no answer arrived, or the server
+   * opened the command and the record it keeps could not be read to the end.
+   * The printer may have run the command, and may still run it.
+   */
+  readonly unknown?: boolean | undefined;
 }
 
 /** These options change how one verb is sent. */
@@ -83,6 +91,13 @@ export interface DeviceCommandsOptions {
   readonly limit?: number;
   /** The clock the store waits on between reads of an open command. */
   readonly timers?: Timers;
+  /** The page whose visibility pauses the reads. The document by default. */
+  readonly page?: ShownPage | undefined;
+}
+
+/** A page that says whether it is shown, as the document does. */
+export interface ShownPage extends EventTarget {
+  readonly visibilityState: DocumentVisibilityState;
 }
 
 const DEFAULT_LIMIT = 100;
@@ -94,11 +109,45 @@ const DEFAULT_LIMIT = 100;
 const POLL_MS = 500;
 const POLL_FOR_MS = 10_000;
 
+/**
+ * A command the printer took and still runs, such as a filament load that
+ * waits for a person at the printer. The core waits for as long as the printer
+ * works on it, up to twelve hours (`filamentCeiling` in the Buddy driver), so
+ * the record is read for a minute longer than that. Most loads end within
+ * minutes, so it is read every two seconds for ten minutes and every ten
+ * seconds after that.
+ */
+const LONG_POLL_MS = 2_000;
+const LONG_POLL_FOR_MS = (12 * 60 + 1) * 60_000;
+const SLOW_POLL_AFTER_MS = 10 * 60_000;
+const SLOW_POLL_MS = 10_000;
+
 /** How long an accepted verb stays pending when the state never changes. */
 const HOLD_MS = 10_000;
 
 /** What the core answers for a command record it has not written yet. */
 const NOT_FOUND = 404;
+
+/** What the core answers for a command record when no history serves one. */
+const NO_HISTORY = 'core.resource/HISTORY_NOT_CONFIGURED' satisfies ErrorCode;
+
+/** What a gateway or a restarting server answers, which the next read may not get. */
+const BAD_GATEWAY = 502;
+const GATEWAY_TIMEOUT = 504;
+
+/**
+ * Whether a failed read of a command record is worth another read: the record
+ * is not written yet, no answer arrived, or the server was away for a moment.
+ */
+const readAgain = (fault: DataFault): boolean =>
+  fault.status === NOT_FOUND ||
+  fault.code === NETWORK_FAULT ||
+  (fault.status !== undefined &&
+    fault.status >= BAD_GATEWAY &&
+    fault.status <= GATEWAY_TIMEOUT);
+
+/** The printer got the command and gave no answer, so it may have run it. */
+const UNANSWERED = 'core.printer/COMMAND_UNANSWERED' satisfies ErrorCode;
 
 const textOf = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
@@ -132,6 +181,10 @@ const recorded = (record: CommandRecord): Outcome => ({
   elapsedMs: record.status === undefined ? undefined : record.elapsed_ms,
 });
 
+/** The mark an outcome carries when its entry says nobody saw the end. */
+const unseen = (entry: Outcome): { unknown?: true } =>
+  entry.unknown === true ? { unknown: true } : {};
+
 /**
  * A shared store, so a class (svelte-5.md). The client comes in through the
  * constructor, which lets a test pass a fake.
@@ -144,12 +197,18 @@ export class DeviceCommands {
   readonly #deviceId: string;
   readonly #limit: number;
   readonly #timers: Timers;
-  #watching: AbortController | undefined;
+  readonly #page: ShownPage | undefined;
+  /** Stops every read of an open command when the page leaves the printer. */
+  #leaving = new AbortController();
 
   #log = $state.raw<readonly CommandEntry[]>([]);
   #presets = $state.raw<readonly GcodePreset[]>([]);
   #sending = $state(false);
   #pending = $state<string | undefined>(undefined);
+  /** The command the printer took and still runs, while its record is read. */
+  #running = $state.raw<
+    { readonly verb: string; readonly id: string } | undefined
+  >(undefined);
   #state: string | undefined;
   #held:
     { readonly from: string | undefined; readonly timer: number } | undefined;
@@ -165,6 +224,8 @@ export class DeviceCommands {
     this.#deviceId = deviceId;
     this.#limit = options.limit ?? DEFAULT_LIMIT;
     this.#timers = options.timers ?? systemTimers;
+    this.#page =
+      options.page ?? (typeof document === 'undefined' ? undefined : document);
   }
 
   /** The printer this store is about. Read-only by design. */
@@ -189,10 +250,12 @@ export class DeviceCommands {
   /**
    * The verb under way, for a button to show a spinner on itself. It is set
    * while the send runs and, once the printer accepted the verb, until its
-   * state changes (`observe`) or `HOLD_MS` passes, whichever comes first.
+   * state changes (`observe`) or `HOLD_MS` passes, whichever comes first. A
+   * verb the printer still runs is under way until its record settles,
+   * whenever no other verb is.
    */
   get pending(): string | undefined {
-    return this.#pending;
+    return this.#pending ?? this.#running?.verb;
   }
 
   /**
@@ -243,11 +306,17 @@ export class DeviceCommands {
    * Sends one capability verb and writes how it ended into the log. A verb sent
    * while another is on its way is not sent, and answers unsent.
    *
-   * The answer to the send is the outcome, except in two cases where the
+   * The answer to the send is the outcome, except in three cases where the
    * command is still open on the server: the answer says another request
-   * under the same key is running, or the send failed with the id of the
-   * command it started. Then the command record is read until it settles, and
-   * the store stays sending until then, because the command may still run.
+   * under the same key is running, the answer says the printer took the
+   * command and still runs it, or the send failed with the id of the command
+   * it started. Then the command record is read until it settles, and the
+   * answer here waits for that.
+   *
+   * The store stays sending while it reads, because the command may still
+   * run. A command the printer took and still runs is the exception. Such a
+   * command, a filament load for one, may take hours, so the store stops
+   * sending once the printer took it and other verbs go out meanwhile.
    */
   async send(
     verb: string,
@@ -262,6 +331,11 @@ export class DeviceCommands {
     this.#pending = verb;
     this.#error = undefined;
     const started = performance.now();
+    // The page that sends is the one that stops the reading, also when it
+    // leaves before the send is answered.
+    const { signal } = this.#leaving;
+    // The command the printer still runs, once this send has let go for it.
+    let running: string | undefined;
     try {
       const result = await sendCommand(
         this.#client,
@@ -269,20 +343,52 @@ export class DeviceCommands {
         verb,
         args,
       );
-      const open =
-        result.duplicate === true ? textOf(result.command_id) : undefined;
-      const record = open === undefined ? undefined : await this.#settle(open);
-      const entry =
-        record === undefined
-          ? answered(result, performance.now() - started)
+      const id = textOf(result.command_id);
+      if (result.pending === true && id !== undefined) {
+        running = id;
+        this.#running = { verb, id };
+        this.#sending = false;
+        this.#pending = undefined;
+      }
+      const open = result.duplicate === true ? id : running;
+      const record =
+        open === undefined
+          ? undefined
+          : await this.#settle(
+              open,
+              signal,
+              running === undefined ? POLL_MS : LONG_POLL_MS,
+              running === undefined ? POLL_FOR_MS : LONG_POLL_FOR_MS,
+            );
+      const entry: Outcome =
+        record === undefined || record === NO_HISTORY
+          ? {
+              ...answered(result, performance.now() - started),
+              // Another request runs the command, and nothing read says how
+              // it ended.
+              ...(result.duplicate === true ? { unknown: true } : {}),
+              // The send answered that the printer still runs the command,
+              // and nothing read says how it ended. A server that keeps no
+              // record leaves that answer to decide.
+              ...(running === undefined
+                ? {}
+                : {
+                    ok: false,
+                    status: undefined,
+                    elapsedMs: undefined,
+                    unknown: true,
+                  }),
+            }
           : recorded(record);
       this.#append({ kind: 'command', sent: verb, quiet, ...entry });
-      if (entry.ok) this.#hold();
+      // A record settles when the printer finished, so nothing is held on.
+      if (entry.ok && running === undefined) this.#hold();
 
       return entry.ok
         ? { kind: 'accepted' }
         : {
             kind: 'refused',
+            ...unseen(entry),
             fault: {
               code: entry.code ?? UNKNOWN_FAULT,
               traceId: undefined,
@@ -294,32 +400,37 @@ export class DeviceCommands {
     } catch (thrown) {
       const fault = faultOf(thrown);
       this.#error = fault;
-      const opened = fault.params.command_id;
+      const opened = textOf(fault.params.command_id);
       const record =
-        typeof opened === 'string' && opened !== ''
-          ? await this.#settle(opened)
-          : undefined;
-      this.#append({
-        kind: 'command',
-        sent: verb,
-        quiet,
-        ...(record === undefined
+        opened === undefined ? undefined : await this.#settle(opened, signal);
+      const entry: Outcome =
+        record === undefined || record === NO_HISTORY
           ? {
               ok: false,
               answer: undefined,
               code: fault.code,
               reason: fault.message,
               ignored: [],
-              // No answer arrived, so the request may have reached the printer.
-              unknown: fault.code === NETWORK_FAULT,
+              // The printer may have run a command nobody answered, and one
+              // whose record a history holds and nobody could read. With no
+              // history the fault decides, and of the faults that name a
+              // command only UNANSWERED leaves the printer free to run it.
+              unknown:
+                (opened !== undefined && record !== NO_HISTORY) ||
+                fault.code === NETWORK_FAULT ||
+                fault.code === UNANSWERED,
             }
-          : recorded(record)),
-      });
+          : recorded(record);
+      this.#append({ kind: 'command', sent: verb, quiet, ...entry });
 
-      return { kind: 'refused', fault };
+      return { kind: 'refused', ...unseen(entry), fault };
     } finally {
-      this.#sending = false;
-      if (this.#held === undefined) this.#pending = undefined;
+      if (running === undefined) {
+        this.#sending = false;
+        if (this.#held === undefined) this.#pending = undefined;
+      } else if (this.#running?.id === running) {
+        this.#running = undefined;
+      }
     }
   }
 
@@ -338,56 +449,78 @@ export class DeviceCommands {
     if (!this.#sending) this.#pending = undefined;
   }
 
-  /** Stops reading an open command, for a page moving to another printer. */
+  /** Stops reading every open command, for a page moving to another printer. */
   abort(): void {
-    this.#watching?.abort();
-    this.#watching = undefined;
+    this.#leaving.abort();
+    this.#leaving = new AbortController();
     this.#release();
   }
 
   /**
-   * Reads one command until its record says how it ended, or until the
-   * reading time runs out. A record the core has not written yet answers not
-   * found and is read again. Any other refusal, such as a server that keeps
-   * no command record, ends the reading. Answers the last record read.
+   * Reads one command every `every` milliseconds until its record says how it
+   * ended, or until `forMs` runs out or `signal` stops it. After
+   * `SLOW_POLL_AFTER_MS` it reads every `SLOW_POLL_MS`. A read that failed in
+   * a way `readAgain` names is read again. Any other refusal ends the reading.
+   * Answers the last record read, or `NO_HISTORY` when none was read and no
+   * history serves one.
    */
-  async #settle(commandId: string): Promise<CommandRecord | undefined> {
-    this.#watching?.abort();
-    const watching = new AbortController();
-    this.#watching = watching;
-    const { signal } = watching;
-
+  async #settle(
+    commandId: string,
+    signal: AbortSignal,
+    every = POLL_MS,
+    forMs = POLL_FOR_MS,
+  ): Promise<CommandRecord | typeof NO_HISTORY | undefined> {
     let last: CommandRecord | undefined;
-    for (let waited = 0; ; waited += POLL_MS) {
+    for (let waited = 0; ;) {
       try {
         last = await readCommand(this.#client, commandId, signal);
         if (last.status !== undefined || last.outcome_unknown === true) {
           return last;
         }
       } catch (thrown) {
-        if (signal.aborted || faultOf(thrown).status !== NOT_FOUND) return last;
+        const fault = faultOf(thrown);
+        if (signal.aborted) return last;
+        if (fault.code === NO_HISTORY) return last ?? NO_HISTORY;
+        if (!readAgain(fault)) return last;
       }
-      if (waited >= POLL_FOR_MS || !(await this.#wait(signal))) return last;
+      const next = waited < SLOW_POLL_AFTER_MS ? every : SLOW_POLL_MS;
+      if (waited >= forMs || !(await this.#wait(signal, next))) return last;
+      waited += next;
     }
   }
 
-  /** Waits one polling interval. Answers false when the wait was stopped. */
-  #wait(signal: AbortSignal): Promise<boolean> {
+  /**
+   * Waits `ms`, and on while the page is hidden: a filament command may run
+   * for hours in a tab nobody looks at. A page shown again reads at once.
+   * Answers false when the wait was stopped.
+   */
+  #wait(signal: AbortSignal, ms: number): Promise<boolean> {
     return new Promise((resolve) => {
       if (signal.aborted) {
         resolve(false);
 
         return;
       }
+      const page = this.#page;
+      const end = (go: boolean): void => {
+        signal.removeEventListener('abort', stop);
+        page?.removeEventListener('visibilitychange', shown);
+        resolve(go);
+      };
       const stop = (): void => {
         this.#timers.clear(handle);
-        resolve(false);
+        end(false);
+      };
+      const shown = (): void => {
+        if (page?.visibilityState !== 'visible') return;
+        this.#timers.clear(handle);
+        end(true);
       };
       const handle = this.#timers.set(() => {
-        signal.removeEventListener('abort', stop);
-        resolve(true);
-      }, POLL_MS);
+        if (page?.visibilityState !== 'hidden') end(true);
+      }, ms);
       signal.addEventListener('abort', stop, { once: true });
+      page?.addEventListener('visibilitychange', shown);
     });
   }
 

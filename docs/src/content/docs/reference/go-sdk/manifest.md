@@ -339,7 +339,7 @@ PlatformCore is the name the core goes by in require, as php does in Composer.
 
 ```go
 var DefaultRequestHeaders = []string{
-    "accept", "accept-language",
+    "accept", "accept-encoding", "accept-language",
     "content-language", "content-type",
     "if-match", "if-modified-since", "if-none-match", "if-range", "if-unmodified-since",
     "range", "user-agent",
@@ -1855,7 +1855,7 @@ SlotDeviceFileAction is an item in the action menu of a file on a printer, on th
 const SlotDeviceUploadAction SlotName = "device-upload-action"
 ```
 
-SlotDeviceUploadAction is a choice in the question a file dropped on a printer's page asks. The file is copied to the printer, and the action runs on it as soon as the copy is on its way.
+SlotDeviceUploadAction is a choice in the question a file dropped on a printer's page asks. The file is copied to the printer, and the action runs on it as soon as the copy is on its way. On a file sent straight, which the browser sends to a printer that reads it once with no copy kept on this server, it runs once the file has landed.
 
 #### `SlotFileView` {#manifest-slotfileview}
 

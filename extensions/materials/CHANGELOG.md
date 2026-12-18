@@ -7,6 +7,80 @@ Write the entry in the same change as the code. One bullet per behaviour a
 person outside this repository can observe: a route, a setting, a screen, a
 refusal. Name the route and the setting key, never a function or a file.
 
+## 0.4.2 - 2026-12-18
+
+### Changed
+
+- The build tools use vite 8.3.7. The page itself does not change.
+
+## 0.4.1 - 2026-12-17
+
+### Fixed
+
+- Materials asks for a memory budget of 256 MiB, up from the 128 MiB default. An update lists it as a new request, and a `memory_mib` the operator set stays. Before, loading the OpenPrintTag catalogue could stop the module with `over-memory` on Windows.
+
+## 0.4.0 - 2026-12-14
+
+### Added
+
+- `PUT /printers/{device}/tools/{tool}` takes `next_load: true` on a printer in standby. Materials keeps the choice, answers 202, and assigns it when the load the printer starts next finishes, by the rules of a choice made during a load.
+- The Filament menu of a printer's page lists the materials and spools in stock. Picking one and pressing Load or Change sends Load filament or Change filament with its type and colour, and Materials assigns the choice when the load ends.
+- Materials exports that picker as the component `filament-picker`, and the next Prusa Connect release after 0.1.0-beta.4 draws it. An older Prusa Connect keeps its list of filament types.
+- When the printer refuses that load, or the menu does not send it, the page cancels the choice with `DELETE /printers/{device}/tools/{tool}/pending` and says that no load started. It also says when that cancel fails, and it keeps the choice when it did not see how the load ended.
+- `GET /materials` and `GET /materials/{uuid}` answer a material's `abbreviation`, and leave it out for a material that has none.
+- A material type longer than seven characters, or with a character other than a letter, a digit, a dash or an underscore, is not sent with the load. The material's abbreviation is sent in its place when it fits.
+- When neither the type nor the abbreviation fits, the load names no type. The printer then reads the spool's NFC tag or asks for the type on its screen. The picker says so once such a material is picked.
+- A choice made with `next_load` has an empty `load_id` until the printer starts the load. A printer that starts none within two minutes, or that disconnects or starts a print first, discards it with the new reason `not-started`.
+
+### Changed
+
+- A choice that waits for a load is no longer lost when Materials reads the printers again after a gap in the core's event stream. It is discarded with the reason `load-interrupted`, so the tool's tile says the printer did not finish.
+
+## 0.3.6 - 2026-12-11
+
+### Fixed
+
+- The page calls the module's routes under the namespace the module is installed under. Before, a copy installed under another namespace, such as a fork, sent them to `com.github.aux.prusa3d.materials`.
+
+## 0.3.5 - 2026-12-10
+
+### Added
+
+- The Materials list sorts by a click on the Name, Brand, Type, Spools or Weight left header, as the Jobs list does, and a second click reverses it. The Sort by menu shows the order a header picked, and gains Brand Z–A, Type Z–A and Fewest spools, with Material type renamed Type A–Z.
+
+### Fixed
+
+- A spool takes a weight left above the filament its package names, up to 100 kg, as cloud Connect allows. Before, Add material, Edit spool, `POST /spools` and `PATCH /spools/{id}` refused a 500 g spool that held 513 g.
+- An empty Materials list with only an order set invites a person to add a material. Before, it showed "Nothing matches", and Clear could not clear the order.
+- A favourite material shows a solid orange star, and any other an outline star, on a button with no fill of its own. Before, a favourite filled the whole button in the list and on the material's page.
+
+## 0.3.4 - 2026-12-10
+
+### Fixed
+
+- A tool that read an NFC tag that no spool in stock carries accepts a material or a spool of the material it reports, as cloud Connect does. Before, `PUT /printers/{device}/tools/{tool}` refused it with the reason `nfc`. So a spool a person added could not go on the tool, and the filament the printer fed was not taken off it.
+- Such a spool stays on the tool while the printer reports the same tag with the same values. A spool of another material is still refused with `reported-loaded`.
+- A tool that read the tag of a spool in stock still refuses another spool or a material with `nfc`. A printer report puts the spool that carries the tag back on a tool that holds another spool.
+- The reason `nfc` now reads "The printer read the spool's NFC tag, so the tool keeps that spool". A choice made during a load still keeps the spool whose tag the printer read in that load.
+
+## 0.3.3 - 2026-12-09
+
+### Added
+
+- On tools that report their material, operators can pick a material or spool while the printer loads filament. Materials assigns it when the printer returns to standby, STOPPED included, by the same rules as any assignment, and only when the tool reported itself empty during the load. An MMU slot is exempt, since a load to the nozzle does not change the slot's filament. A filament change cancelled before the unload keeps the old filament and discards the choice. The picker and the tool's tile show the choice until then, also after the picker closes or the page reloads, and say why a discarded one was dropped. A pick made after the load finished is a normal assign.
+- `GET /printers/{device}/tools` gives `load_finished` once the printer is back in standby. Each tool has the `load_id` of the printer's current load. It has `tag_pending` while a tag the printer read is not yet in the tool's stored assignment. `PUT /printers/{device}/tools/{tool}` takes that `load_id` as `after_load`. While the load runs, it keeps the choice and answers 202. After the load finished, it checks the choice at once by the same rules. The tools route shows the choice as `pending` on the tool, with a `state` of `waiting`, `assigned` or `discarded`. A discarded one has a `reason`. It is a rule's reason, or `load-interrupted` for a load that did not end in standby. It is `not-loaded` for a tool that never reported itself empty. It is `spool-on-another-tool`, `spool-archived` or `not-found` for a spool or material that changed meanwhile.
+- `DELETE /printers/{device}/tools/{tool}/pending` cancels a choice made during a load. An assign answered 200 replaces it too.
+
+### Fixed
+
+- A spool assigned to a tool that reports a custom filament name stays on the tool while the printer reports the same name. Before, the printer's next report took it off within seconds, such as after a stopped print. Another custom name puts the printer's material on the tool, such as after a filament change while the module was not running.
+
+## 0.3.2 - 2026-12-09
+
+### Changed
+
+- Built with Go 1.27.5.
+
 ## 0.3.1 - 2026-12-03
 
 ### Fixed
@@ -114,7 +188,7 @@ refusal. Name the route and the setting key, never a function or a file.
 
 - A printer page has a Tools tab: each tool or MMU slot with its material, its spool and the grams left, and Assign, Change, Unload and Unassign.
 - A spool can be put on a printer tool from its row on the material page. The rules apply: a printing printer refuses, and a printer that reports its material takes only a matching one.
-- A spool whose NFC tag a printer reads is added to stock, and a spool a person added can be merged into it.
+- A spool whose NFC tag a printer reads can be added to stock from the tool, and a spool a person added can be merged into it.
 - A printer removed from the server lets go of its tools, and the spools on them go back to stock.
 - A spool on a tool loses the filament the tool feeds, counted from the printer's odometer, or from the tag's grams while the printer reads it.
 - A spool can be archived with a reason and restored.

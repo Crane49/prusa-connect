@@ -430,6 +430,13 @@
   "app.setupWizard.unloaded.note": "This server may have a newer version than the one this page opened with. Reload the page to get it.",
   "app.setupWizard.unloaded.reload": "Reload the page",
   "app.title": "Prusa Connect",
+  "app.title.addPrinter": "Add a printer",
+  "app.title.job": "Print job",
+  "app.title.notFound": "Page not found",
+  "app.title.pair": "Pair an app",
+  "app.title.person": "Person",
+  "app.title.printer": "Printer",
+  "app.title.printerJobs": "{printer} · Jobs",
   "app.settings.extensions.tab.dependencies": "Dependencies",
   "app.settings.extensions.dependencies.requires": "Cannot run without these extensions:",
   "app.settings.extensions.dependencies.suggests": "Works better with these extensions:",
@@ -500,5 +507,8 @@
   "app.host.waiting.heading": "Waiting for the app",
   "app.host.waiting.note": "The app that shows this page signs you in to this server. The page opens when it has done so.",
   "app.host.stale.heading": "Sign in again from the app",
-  "app.host.stale.note": "This server no longer accepts the sign-in the app holds. In the app, sign out of this server and sign in again."
+  "app.host.stale.note": "This server no longer accepts the sign-in the app holds. In the app, sign out of this server and sign in again.",
+  "app.pairInBrowser.heading": "Approve the pairing in your browser",
+  "app.pairInBrowser.note": "Sign-in to this server cannot finish inside the app. Open the link, sign in and approve the pairing in your browser, then come back to the app.",
+  "app.pairInBrowser.open": "Open in browser"
 }

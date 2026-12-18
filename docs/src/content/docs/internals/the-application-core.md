@@ -173,7 +173,7 @@ sequenceDiagram
 8. `Session.Do` in `internal/printer/capability/session.go` checks the verb and
    the arguments against the capability set, and then calls the driver. For a
    printer that is away, the call waits for the printer until the context of
-   the caller ends.
+   the caller ends. START_PRINT is the exception: it is refused at once.
 9. `publishSettled` runs on a context detached from the request, so the outcome
    is recorded when the caller has left. `settleStatus` chooses `succeeded`,
    `refused`, `failed`, `timed_out` or `abandoned`. The last two mark the
@@ -183,6 +183,10 @@ sequenceDiagram
 10. After a restart, `closeOpenCommands` in `internal/app/commandsweep.go`
     settles every command the last run left open, with the status
     `server_restarted`.
+    The start command of a print from a storage is requested when the print is
+    accepted, before its file moves. So a start the last run never sent is one
+    of them. `internal/app/deviceprintstart.go` says how that record is closed
+    on every other path.
 
 ## The server stops in a fixed order
 
@@ -274,6 +278,7 @@ with code 1. After start-up the log has a `readiness` line for every change, and
 | the session of the printer has ended | refused and recorded | status 409 with the code `SESSION_ENDED` and `command_id` |
 | the caller leaves or the deadline passes while the printer has the command | settled as `abandoned` or `timed_out`, outcome unknown | the command record |
 | the process stops while a command is open | the next start settles it as `server_restarted` | the command record, log `the commands the last run left open were closed as unknown` |
+| a shutdown comes between a print's transfer and its start | waits up to 10 seconds for a start whose file arrived. Settles the rest `failed` | `SESSION_ENDED` on the start's record, log `a print start was dropped by the shutdown and was not sent` |
 | an instance does not stop within `core.shutdown_timeout` | every module process is killed. A requested restart goes on, and any other stop exits with an error | log `a supervised resource did not return; killing every module process and abandoning it` |
 
 The defaults are in `internal/app/config/config.go`. The shutdown limit is 15

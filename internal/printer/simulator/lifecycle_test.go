@@ -118,7 +118,10 @@ func TestAVerbThatNeedsAJobIsRefusedWhenThereIsNone(t *testing.T) {
 		// while a job was on it.
 		expect("ready with the bed free", "SET_PRINTER_READY", nil,
 			"FINISHED", "", "READY")
-		expect("a print from ready", "START_PRINT", job,
+		// With a tool mapping, as a print farm sends one so the printer does
+		// not ask at its screen which tool prints what.
+		mapped := map[string]any{"path": "/usb/tangle.bgcode", "tool_mapping": map[string]any{"1": []any{1}}}
+		expect("a mapped print from ready", "START_PRINT", mapped,
 			"FINISHED", "", "PRINTING")
 
 		t.Logf("observed: the printer refused eight verbs the state does not allow and took six it does")

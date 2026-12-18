@@ -228,14 +228,12 @@ func serve(
 	// plane's own feed. A deployment that declares none opens no file, runs no
 	// migration and holds no subscription, and that needs no branch here.
 	supervision, err := startPlane(
-		ctx,
-		logger,
-		hub,
-		metrics,
+		ctx, logger, hub, metrics,
 		moduleDataRoot(core),
 		!core.ModulesOn(), core.SafeMode, core.ModulesSwitchOff,
 		opts.Reaper,
 		storageGuard{core: core, configPath: opts.ConfigPath, log: logger}.refuse,
+		opts.historySampleDelay,
 	)
 	if err != nil {
 		return err
@@ -363,6 +361,7 @@ func serveOver(
 	// transfer row the last run left open and this run has not closed. The
 	// other choice is a sweep that never runs.
 	supervision.past.whenStoring(ctx, fleet.sweepInterruptedTransfers)
+	supervision.past.leaveOpen(fleet.starts.holds)
 
 	// The mounts are everything this server answers that is not an API
 	// operation, and the printer routes are the whole of that list. It is one
@@ -441,6 +440,7 @@ func serveOver(
 	handles := newFileHandles()
 	storageReader := storagePlane{
 		graph: graph, stores: stores{host: supervision.host}, previews: previews, incoming: incoming,
+		names:    &nameLocks{},
 		analysis: newFileAnalysis(supervision.host, handles, analysisBytes),
 	}
 
@@ -514,6 +514,7 @@ func serveOver(
 
 	first := newFirstRun(core, store, mode, code, who.accounts, opts.version(), logger)
 	first.configPath, first.restart = opts.ConfigPath, opts.restart
+	first.grants = graph
 	first.apiFlag, first.listening = opts.APIAddr, core.API.Addr
 
 	// The decision a confirmed wizard left is recorded first. Then an install
@@ -644,6 +645,8 @@ func serveOver(
 		return err
 	}
 
+	sweepStaleRehearsals(ctx, core, logger)
+
 	maintenance, err := newMaintenance(
 		ctx, core, opts.ConfigPath, opts.version(), fleet, supervision.host, hub, host.instance,
 		entitlement, opts.upgradeApply, opts.backupRestore,
@@ -652,8 +655,7 @@ func serveOver(
 		return fmt.Errorf("build upgrade service: %w", err)
 	}
 
-	installer := newModuleInstaller(
-		core, opts.ConfigPath, graph, supervision.host, store, graph, logger, entitlement)
+	installer := newModuleInstaller(core, opts.ConfigPath, graph, supervision.host, store, graph, logger, entitlement)
 	maintenance.requestRestart, maintenance.logger = opts.restart, logger
 	// A core upgrade's module plan reads the same index an install does.
 	maintenance.catalog = installer
@@ -685,6 +687,7 @@ func serveOver(
 		ModulesOff:      !core.ModulesOn(),
 		Discovery:       nearby,
 		TimeServer:      clock,
+		PrinterAddress:  newPrinterAddress(ctx, core, opts.ConfigPath, store, built.listeners, logger),
 		Links:           newLinkStore(store, supervision.host, graph, instanceEmitter(hub, metrics.meters())),
 		Endpoints:       store,
 		Grants:          graph,
@@ -707,6 +710,7 @@ func serveOver(
 		Heartbeat:       core.Events.Heartbeat,
 		Retry:           core.Events.Retry,
 		InsecureCookies: !who.secureCookies,
+		SignInOrigin:    core.Auth.Origin(),
 		Origins:         origins,
 		RequestBudget:   core.API.RequestTimeout,
 		StreamBudget:    core.API.StreamTimeout,
@@ -1066,19 +1070,4 @@ func holdsAResourceKind(ctx context.Context, graph *authz.Store, owner authz.Sub
 	}
 
 	return false, nil
-}
-
-// logOverCommit warns when the enabled modules' budgets add up to more than
-// the pool. The start never refuses one, so this is where an operator learns
-// that the machine was promised more than it holds.
-func logOverCommit(ctx context.Context, logger *slog.Logger, store *resource.Store) {
-	const mib = 1 << 20
-
-	promised, pool := store.PoolUse()
-	if !pool.Known || promised.Bytes <= pool.Bytes {
-		return
-	}
-
-	logger.WarnContext(ctx, "modules promise more memory than the pool holds",
-		"promised_mib", promised.Bytes/mib, "pool_mib", pool.Bytes/mib)
 }

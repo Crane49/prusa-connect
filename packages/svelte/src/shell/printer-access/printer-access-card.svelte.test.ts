@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
@@ -15,7 +15,10 @@ import PrinterAccessCard from './printer-access-card.svelte';
 
 const ADMINISTER = ['observe', 'operate', 'configure', 'administer'];
 
-const card = (grants = fakeGrants(grantsOnPrinter)) =>
+const card = (
+  grants = fakeGrants(grantsOnPrinter),
+  extra: { self?: string; onOwned?: () => void } = {},
+) =>
   render(PrinterAccessCard, {
     props: {
       deviceId: PRINTER,
@@ -24,8 +27,12 @@ const card = (grants = fakeGrants(grantsOnPrinter)) =>
       grants,
       self: SUBJECT,
       store: fakeListingStore(),
+      ...extra,
     },
   });
+
+const OWNER_HEADING = 'This printer has no owner';
+const CLAIM = 'Make me the owner';
 
 describe('PrinterAccessCard', () => {
   it('locks an organization administrator with the reason, not a dead switch', async () => {
@@ -130,6 +137,77 @@ describe('PrinterAccessCard', () => {
     const name = page.getByText('workshop@printfarm.example').element();
     expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(150);
     expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+  });
+
+  it('offers an organization administrator the claim on a printer with no owner', async () => {
+    const onOwned = vi.fn();
+    const grants = fakeGrants(grantsOnPrinter);
+    await card(grants, { onOwned });
+
+    await expect.element(page.getByText(OWNER_HEADING)).toBeVisible();
+    await page.getByRole('button', { name: CLAIM }).click();
+
+    await vi.waitFor(() => {
+      expect(onOwned).toHaveBeenCalledTimes(1);
+    });
+    expect(grants.asked).toEqual([`${PRINTER} ${SUBJECT} owner`]);
+  });
+
+  it('offers no claim when the printer has an owner', async () => {
+    await card(fakeGrants({ ...grantsOnPrinter, 'user:jana': ['owner'] }));
+
+    await expect
+      .element(page.getByText('jana@printfarm.example'))
+      .toBeVisible();
+    expect(page.getByText(OWNER_HEADING).query()).toBe(null);
+  });
+
+  it('keeps the role of an administrator who owns the printer, said once', async () => {
+    await card(fakeGrants({ ...grantsOnPrinter, 'user:jana': ['owner'] }));
+
+    await expect.element(page.getByText('Owns this printer')).toBeVisible();
+    const row = page
+      .getByText('jana@printfarm.example')
+      .element()
+      .closest('[data-part="access-row"]');
+    const text = row?.textContent ?? '';
+    expect(text.split('Owns this printer')).toHaveLength(2);
+    expect(text).toContain('Administrator');
+  });
+
+  it('offers no claim to a caller who is not an organization administrator', async () => {
+    await card(fakeGrants(grantsOnPrinter), { self: 'user:workshop' });
+
+    await expect
+      .element(page.getByText('jana@printfarm.example'))
+      .toBeVisible();
+    expect(page.getByText(OWNER_HEADING).query()).toBe(null);
+  });
+
+  it('keeps the notice and skips the callback when the claim is refused', async () => {
+    const onOwned = vi.fn();
+    const claimOwnership = vi.fn(() => Promise.resolve(false));
+    await card(fakeGrants(grantsOnPrinter, { claimOwnership }), { onOwned });
+
+    await page.getByRole('button', { name: CLAIM }).click();
+
+    await vi.waitFor(() => {
+      expect(claimOwnership).toHaveBeenCalledTimes(1);
+    });
+    expect(onOwned).not.toHaveBeenCalled();
+    await expect.element(page.getByText(OWNER_HEADING)).toBeVisible();
+  });
+
+  it('holds the claim button while the write is in flight', async () => {
+    await card(
+      fakeGrants(grantsOnPrinter, {
+        busy: (_device, subject) => subject === SUBJECT,
+      }),
+    );
+
+    await expect
+      .element(page.getByRole('button', { name: CLAIM }))
+      .toBeDisabled();
   });
 
   it('passes axe', async () => {

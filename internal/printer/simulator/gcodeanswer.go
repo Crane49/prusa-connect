@@ -26,6 +26,8 @@ const (
 	gcodeTemperatureReport = "M105"
 	gcodePositionReport    = "M114"
 	gcodeLoadFilament      = "M701"
+	gcodeUnloadFilament    = "M702"
+	gcodeChangeFilament    = "M1600"
 	gcodeFlash             = "M997"
 )
 

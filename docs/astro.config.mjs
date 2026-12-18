@@ -214,6 +214,120 @@ function rehypeTableScrollRegion() {
 }
 
 /**
+ * Mark a table of keys, and let a long name in it wrap.
+ *
+ * A key table is a table whose first header cell reads `key`. Its first column
+ * names a key, such as `core.modules`, and its last column says in a sentence
+ * what the key does. The configuration pages and the extension pages have one
+ * for every block of keys.
+ *
+ * The browser makes a table column at least as wide as the longest word in it,
+ * and to the browser a whole key or a whole URL is one word. A key can be 56
+ * characters long, such as
+ * `resources.<kind>.<name>.module.asked.check_absent_people`. On the Extensions
+ * configuration page at 1440 px, the table was 793 px wide in a 720 px box. The
+ * sentence column got 105 px, so its text stood one word per line, cut off at
+ * the right edge.
+ *
+ * This plugin gives such a table the `key-table` class, which
+ * docs/src/styles/tables.css styles. It puts a `<wbr>` after each dot, slash
+ * and underscore inside a name. A `<wbr>` is a place where the browser may
+ * break a line when the column is too narrow. It adds no character, so a copied
+ * key stays whole. A dot before a digit gets none, so a version such as `1.5`
+ * stays whole.
+ *
+ * In the last cell only a name longer than 20 characters gets them, such as a
+ * key named in the sentence. A shorter name, such as `/api/v1/health`, then
+ * moves to the next line whole.
+ */
+function rehypeKeyTables() {
+  const nameJoin = /(?<=[^\s_][./_])(?=[A-Za-z<])/;
+  const longestWholeInSentence = 20;
+
+  const elementsOf = (node, tagName) =>
+    (node.children || []).filter((child) => child.type === 'element' && child.tagName === tagName);
+
+  const textOf = (node) => {
+    if (node.type === 'text') return node.value;
+
+    return (node.children || []).map(textOf).join('');
+  };
+
+  const firstHeaderOf = (table) => {
+    for (const section of elementsOf(table, 'thead')) {
+      for (const row of elementsOf(section, 'tr')) {
+        const [first] = elementsOf(row, 'th');
+
+        if (first) return textOf(first).trim();
+      }
+    }
+
+    return null;
+  };
+
+  // breakNames puts a <wbr> into every name under node that is longer than
+  // longestWhole characters. A name is a run of text with no space in it.
+  const breakNames = (node, longestWhole) => {
+    const children = node.children || [];
+
+    for (let index = 0; index < children.length; index++) {
+      const child = children[index];
+
+      if (child.type !== 'text') {
+        breakNames(child, longestWhole);
+
+        continue;
+      }
+
+      const parts = [''];
+
+      for (const run of child.value.split(/(\s+)/)) {
+        const pieces = run.length > longestWhole ? run.split(nameJoin) : [run];
+
+        parts[parts.length - 1] += pieces[0];
+        parts.push(...pieces.slice(1));
+      }
+
+      if (parts.length === 1) continue;
+
+      const replaced = parts.flatMap((value, at) =>
+        at === 0
+          ? [{ type: 'text', value }]
+          : [{ type: 'element', tagName: 'wbr', properties: {}, children: [] }, { type: 'text', value }],
+      );
+
+      children.splice(index, 1, ...replaced);
+      index += replaced.length - 1;
+    }
+  };
+
+  return (tree) => {
+    const walk = (node) => {
+      if (node.type === 'element' && node.tagName === 'table') {
+        if (firstHeaderOf(node) !== 'key') return;
+
+        node.properties = node.properties || {};
+        node.properties.className = [].concat(node.properties.className || [], 'key-table');
+
+        for (const section of elementsOf(node, 'tbody')) {
+          for (const row of elementsOf(section, 'tr')) {
+            const cells = elementsOf(row, 'td');
+
+            cells.forEach((cell, at) => breakNames(cell, at === cells.length - 1 ? longestWholeInSentence : 0));
+          }
+        }
+
+        return;
+      }
+
+      for (const child of node.children || []) walk(child);
+    };
+
+    walk(tree);
+  };
+}
+
+/**
  * Turn a mermaid code block into the figure the client renderer draws into.
  *
  * Starlight hands every code block to Expressive Code, which highlights the
@@ -276,6 +390,7 @@ export default defineConfig({
     rehypePlugins: [
       rehypeExplicitHeadingIds,
       rehypeMermaidFigure,
+      rehypeKeyTables,
       rehypeTableScrollRegion,
       rehypeRelativeMarkdownLinks,
     ],

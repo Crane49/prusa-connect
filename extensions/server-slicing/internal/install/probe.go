@@ -25,8 +25,12 @@ const probeTimeout = 2 * time.Minute
 const maxProbeOutput = 64 << 10
 
 // banner is the first line of the help of every PrusaSlicer release this module
-// supports, such as "PrusaSlicer-2.9.6 based on Slic3r".
-var banner = regexp.MustCompile(`PrusaSlicer-(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)`)
+// supports, such as "PrusaSlicer-2.9.6 based on Slic3r". It is read at the
+// start of a line. A build that cannot start is reported by the shell in a
+// message that names the unpacked directory, and that name carries the very
+// version the manifest asked for, so a banner read anywhere in the output
+// accepts a build that never ran.
+var banner = regexp.MustCompile(`(?m)^PrusaSlicer-(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)`)
 
 // Probe runs the executable with --help and answers the version it names. It
 // is how a binary an operator names in local_binaries is told apart, and how an
@@ -59,11 +63,18 @@ func Probe(ctx context.Context, binary string, args []string) (catalog.Version, 
 
 	found := banner.FindSubmatch(output.Bytes())
 	if found == nil {
+		refused := ErrProbe
 		if runErr != nil {
-			return catalog.Version{}, fmt.Errorf("%w: %w", ErrProbe, runErr)
+			refused = fmt.Errorf("%w: %w", ErrProbe, runErr)
 		}
 
-		return catalog.Version{}, ErrProbe
+		// What the build wrote says why it did not start, such as a loader the
+		// kernel could not find. Without it a refusal names only the status.
+		if said := tail(output.Bytes()); said != "" {
+			refused = fmt.Errorf("%w: %s", refused, said)
+		}
+
+		return catalog.Version{}, refused
 	}
 
 	version, err := catalog.ParseVersion(string(found[1]))

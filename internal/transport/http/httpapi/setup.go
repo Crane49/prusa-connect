@@ -234,6 +234,9 @@ type SetupMQTT struct {
 	URL      string
 	Username string
 	Password string
+	// ReadPrinters is the person's own yes to the sink reading every printer.
+	// Without it the sink is declared and holds no grant.
+	ReadPrinters bool
 }
 
 // SetupModuleChoice is one module the decision switches.
@@ -280,6 +283,8 @@ type setupMQTTBody struct {
 	URL      string `json:"url"                doc:"The broker, such as tcp://broker.local:1883. ssl:// or mqtts:// connects over TLS." maxLength:"2048" minLength:"1"`
 	Username string `json:"username,omitempty" doc:"The user the server signs in to the broker as."                                     maxLength:"256"`
 	Password string `json:"password,omitempty" doc:"That user's password."                                                              maxLength:"1024"`
+
+	ReadPrinters bool `json:"read_printers,omitempty" doc:"Whether the person allowed the sink to read every printer, which is what lets it send their state. Without it the sink is declared and is granted nothing."`
 }
 
 // setupPrintersBody is the printers' own listener.
@@ -513,7 +518,10 @@ func setupDecisionOf(body setupBody) (SetupDecision, error) {
 				"nothing, or configuration beside it", "a sink is declared by the restart the wizard asks for")
 		}
 
-		decision.MQTT = &SetupMQTT{URL: body.MQTT.URL, Username: body.MQTT.Username, Password: body.MQTT.Password}
+		decision.MQTT = &SetupMQTT{
+			URL: body.MQTT.URL, Username: body.MQTT.Username, Password: body.MQTT.Password,
+			ReadPrinters: body.MQTT.ReadPrinters,
+		}
 	}
 
 	if body.Printers != nil {

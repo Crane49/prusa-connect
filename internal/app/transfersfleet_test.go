@@ -221,8 +221,10 @@ func TestTransferFramesReachOnlyThoseWhoReadThePrinter(t *testing.T) {
 		upload := httpapi.DeviceUpload{Storage: "local", Source: "part.bgcode", Path: "usb/part.bgcode"}
 
 		for _, device := range []string{first, second} {
-			entry, err := plane.beginTransferRecord(t.Context(), operator, device, upload, 4096, func() {})
+			entry, err := plane.openTransferRecord(operator, device, upload, 4096, func() {})
 			require.NoError(t, err)
+
+			plane.announceTransfer(t.Context(), entry)
 			plane.settleTransferRecord(t.Context(), entry, nil, time.Millisecond)
 		}
 

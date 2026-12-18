@@ -44,7 +44,7 @@
 <!-- Every control but the home page is the library's own singleton. -->
 <Story name="Default" args={{ home: holding('all-printers') }} />
 
-<Story name="Opens On The Printer" args={{ home: holding('my-printer') }} />
+<Story name="Dashboard Chosen" args={{ home: holding('dashboard') }} />
 
 <Story name="Opens By The Count" args={{ home: holding('auto') }} />
 

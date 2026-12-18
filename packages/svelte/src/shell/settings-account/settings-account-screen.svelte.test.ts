@@ -59,6 +59,40 @@ describe('SettingsAccountScreen', () => {
     expect(container.textContent).not.toContain('Not built yet');
   });
 
+  // The subject is the id the grants hang on. On an install that kept the
+  // default it reads `user:operator`, which looks like a lower role.
+  it.each([
+    { username: 'alice', displayName: undefined },
+    { username: undefined, displayName: 'Alice Doe' },
+  ])(
+    'leaves the subject out once the account has a name (%j)',
+    async (named) => {
+      const { container } = await render(SettingsAccountScreen, {
+        props: {
+          source: signedIn,
+          identity: { ...named, role: 'admin' },
+          onChangePassword: () => undefined,
+        },
+      });
+
+      await expect.element(page.getByText('Administrator')).toBeVisible();
+      expect(container.textContent).not.toContain('Signed in as');
+      expect(container.textContent).not.toContain('user:alice');
+    },
+  );
+
+  it('keeps the subject when the names are blank', async () => {
+    await render(SettingsAccountScreen, {
+      props: {
+        source: signedIn,
+        identity: { username: ' ', displayName: '', role: 'admin' },
+        onChangePassword: () => undefined,
+      },
+    });
+
+    await expect.element(page.getByText('user:alice')).toBeVisible();
+  });
+
   it('draws the subject alone for a reader the listing refuses', async () => {
     const { container } = await render(SettingsAccountScreen, {
       props: { source: signedIn, onChangePassword: () => undefined },

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -478,5 +480,108 @@ func writeFile(t *testing.T, path string, content []byte, mode os.FileMode) {
 	}
 	if err := os.WriteFile(path, content, mode); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestBackupTakesADeclaredDatabaseWithNoFileAsEmpty backs up a database the
+// configuration declares and nothing has created yet. It holds nothing to
+// copy, so the backup records it as absent, and a restore removes what was
+// created at its path since, with the files SQLite keeps beside a database.
+func TestBackupTakesADeclaredDatabaseWithNoFileAsEmpty(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		// inData puts the absent database below a protected directory, as a
+		// module database is below the module data root.
+		inData bool
+		// noData leaves that directory absent too, as the module data root is
+		// before the first module has written to it.
+		noData bool
+	}{
+		{name: "beside the configuration"},
+		{name: "below a protected directory", inData: true},
+		{name: "below a protected directory that does not exist", inData: true, noData: true},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			root := t.TempDir()
+			host := filepath.Join(root, "config.d", "authz.db")
+			data := filepath.Join(root, "data")
+			history := filepath.Join(root, "stale", "history.db")
+			if test.inData {
+				history = filepath.Join(data, "spools", "state.db")
+			}
+			writeSQLite(t, host, "before")
+			if !test.noData {
+				writeFile(t, filepath.Join(data, "kept"), []byte("kept"), 0o600)
+			}
+
+			manager := BackupManager{Root: filepath.Join(root, "backups")}
+			manifest, err := manager.Create(t.Context(), BackupPlan{
+				ID: "absent-database",
+				SQLite: []SQLiteSource{
+					{Name: "host", Path: host},
+					{Name: "resource-history", Path: history, Optional: true},
+				},
+				Files: []FileSource{{Name: "data", Path: data, Directory: true}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range manifest.Files {
+				if file.Name == "resource-history" {
+					t.Fatalf("the backup holds a copy of a database that does not exist: %#v", file)
+				}
+			}
+			recorded := slices.ContainsFunc(manifest.Protected, func(protected ProtectedPath) bool {
+				return protected.Source == history && protected.Kind == protectedKindMissing
+			})
+			if recorded == test.inData {
+				t.Fatalf("absent database recorded on its own is %v, protected paths are %#v",
+					recorded, manifest.Protected)
+			}
+
+			writeSQLite(t, history, "created by a later version")
+			writeFile(t, history+"-wal", []byte("wal"), 0o600)
+			writeFile(t, history+"-shm", []byte("shm"), 0o600)
+
+			if err = manager.Restore(t.Context(), manifest.ID, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{history, history + "-wal", history + "-shm"} {
+				if _, err = os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("%s was absent from the backup and survived the restore: %v", path, err)
+				}
+			}
+			if got := readSQLite(t, host); got != "before" {
+				t.Fatalf("restored host value is %q", got)
+			}
+		})
+	}
+}
+
+// TestBackupRefusesARequiredDatabaseWithNoFile keeps the refusal for the host
+// database, and the refusal names the database and the path.
+func TestBackupRefusesARequiredDatabaseWithNoFile(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	host := filepath.Join(root, "config.d", "authz.db")
+
+	_, err := BackupManager{Root: filepath.Join(root, "backups")}.Create(t.Context(), BackupPlan{
+		ID: "absent-host", SQLite: []SQLiteSource{{Name: "host", Path: host}},
+	})
+	if !errors.Is(err, os.ErrNotExist) ||
+		!strings.Contains(err.Error(), "host") || !strings.Contains(err.Error(), host) {
+		t.Fatalf("a backup with no host database answered %v", err)
+	}
+
+	left, globErr := filepath.Glob(filepath.Join(root, "backups", "*"))
+	if globErr != nil || len(left) != 0 {
+		t.Fatalf("the refused backup left %q behind (%v)", left, globErr)
 	}
 }

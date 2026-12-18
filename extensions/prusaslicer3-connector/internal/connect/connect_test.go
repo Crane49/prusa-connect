@@ -94,6 +94,8 @@ type fakeFleet struct {
 	// numbered is the name the printer prints, when it held another file at
 	// the target.
 	numbered string
+	// accepts is the time each print was given to be accepted.
+	accepts []time.Duration
 }
 
 // MayPrint answers as access.check answers for operate: a viewer may not.
@@ -129,7 +131,11 @@ func serviceOf(fleet *fakeFleet, data string, now func() time.Time) *Service {
 	return New(Options{Fleet: fleet, Access: fleet, Data: data, MaxSize: 1 << 20, Staged: true, Now: now})
 }
 
-func (f *fakeFleet) Print(_ context.Context, principal, id, source, target string) (string, error) {
+func (f *fakeFleet) Print(
+	_ context.Context, principal, id, source, target string, accept time.Duration,
+) (string, error) {
+	f.accepts = append(f.accepts, accept)
+
 	if f.viewers[principal] {
 		return "", ErrDenied
 	}
@@ -251,7 +257,7 @@ func TestAnUploadedFileIsPrintedThroughTheHost(t *testing.T) {
 
 // send registers benchy.bgcode for alice, stages its five bytes and sends
 // them, and answers the reply to the file and the upload's id.
-func send(t *testing.T, s *Service, data, principal string) (*httptest.ResponseRecorder, string) {
+func send(t *testing.T, s *Service, data string) (*httptest.ResponseRecorder, string) {
 	t.Helper()
 
 	recorder := register(s, `{"filename":"benchy.bgcode","size":5,"printer_uuid":"printer-1","set_ready":true}`)
@@ -263,7 +269,7 @@ func send(t *testing.T, s *Service, data, principal string) (*httptest.ResponseR
 	_ = json.Unmarshal(recorder.Body.Bytes(), &upload)
 	id := jsonNumber(upload["id"].(float64))
 
-	return put(t, s, data, principal, id), id
+	return put(t, s, data, "user:alice", id), id
 }
 
 // put stages five bytes and sends them as the file of upload id.
@@ -290,7 +296,7 @@ func TestAFileSentAgainIsPrintedUnderAFreeName(t *testing.T) {
 	data := t.TempDir()
 	s := serviceOf(&fakeFleet{numbered: "/usb/benchy[1].bgcode"}, data, nil)
 
-	recorder, _ := send(t, s, data, "user:alice")
+	recorder, _ := send(t, s, data)
 
 	var body map[string]any
 	_ = json.Unmarshal(recorder.Body.Bytes(), &body)
@@ -301,23 +307,24 @@ func TestAFileSentAgainIsPrintedUnderAFreeName(t *testing.T) {
 	}
 }
 
-// A failed print ends its upload and keeps no file, whatever the reason.
-// PrusaSlicer registers a new upload to try again, so a person whose prints
+// A failed print ends its upload, whatever the reason. A refusal keeps no file,
+// and any other failure leaves it to the sweep. PrusaSlicer registers a new upload to try again, so a person whose prints
 // keep failing is never locked out by uploads that wait for nothing.
 func TestAFailedPrintEndsItsUpload(t *testing.T) {
 	for _, tc := range []struct {
 		err    error
 		status int
+		kept   int
 	}{
-		{errors.New("wirerpc: the call timed out"), http.StatusServiceUnavailable},
-		{ErrNotReady, http.StatusBadRequest},
+		{errors.New("wirerpc: the call timed out"), http.StatusServiceUnavailable, maxPendingPerPerson + 1},
+		{ErrNotReady, http.StatusBadRequest, 0},
 	} {
 		data := t.TempDir()
 		fleet := &fakeFleet{printErr: tc.err}
 		s := serviceOf(fleet, data, nil)
 
 		for range maxPendingPerPerson + 1 {
-			recorder, id := send(t, s, data, "user:alice")
+			recorder, id := send(t, s, data)
 			if recorder.Code != tc.status {
 				t.Fatalf("%v answered %d: %s", tc.err, recorder.Code, recorder.Body)
 			}
@@ -327,8 +334,8 @@ func TestAFailedPrintEndsItsUpload(t *testing.T) {
 			}
 		}
 
-		if entries, _ := os.ReadDir(filepath.Join(data, "print")); len(entries) != 0 {
-			t.Errorf("%v kept %d files", tc.err, len(entries))
+		if entries, _ := os.ReadDir(filepath.Join(data, "print")); len(entries) != tc.kept {
+			t.Errorf("%v kept %d files, want %d", tc.err, len(entries), tc.kept)
 		}
 	}
 }
@@ -492,6 +499,7 @@ func TestAPrintTheHostRefusesSaysWhy(t *testing.T) {
 	}{
 		{ErrNotReady, http.StatusBadRequest, "BAD_REQUEST"},
 		{ErrPrintRefused, http.StatusBadRequest, "BAD_REQUEST"},
+		{ErrBusy, http.StatusBadRequest, "BAD_REQUEST"},
 		{errors.New("wirerpc: the call timed out"), http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"},
 	} {
 		refusal := fleetRefusal(tc.err)
@@ -555,5 +563,90 @@ func TestAPrintedFileIsRemovedAfterADay(t *testing.T) {
 
 	if _, err := os.Stat(recent); err != nil {
 		t.Errorf("a print of today was removed: %v", err)
+	}
+}
+
+// A printer that did not answer in time is told to the slicer as a refusal
+// with a text, and not as a server that failed.
+func TestAPrinterThatDidNotAnswerIsBusyForTheSlicer(t *testing.T) {
+	data := t.TempDir()
+	s := serviceOf(&fakeFleet{printErr: ErrBusy}, data, nil)
+
+	recorder, _ := send(t, s, data)
+
+	var body map[string]any
+	_ = json.Unmarshal(recorder.Body.Bytes(), &body)
+
+	reason, _ := body["reason"].(string)
+	if recorder.Code != http.StatusBadRequest || !strings.Contains(reason, "busy, try again in a moment") {
+		t.Fatalf("answered %d: %s", recorder.Code, recorder.Body)
+	}
+}
+
+// The printer is given what is left of 55 s since the request began, and never
+// less than 10 s.
+func TestThePrinterIsGivenTheTimeTheRequestHasLeft(t *testing.T) {
+	var elapsed time.Duration
+
+	begun := time.Unix(1_800_000_000, 0)
+	s := serviceOf(&fakeFleet{}, t.TempDir(), func() time.Time { return begun.Add(elapsed) })
+
+	for _, tc := range []struct{ elapsed, want time.Duration }{
+		{0, 55 * time.Second},
+		{20 * time.Second, 35 * time.Second},
+		{45 * time.Second, 10 * time.Second},
+		{50 * time.Second, 10 * time.Second},
+		{10 * time.Minute, 10 * time.Second},
+	} {
+		elapsed = tc.elapsed
+
+		if got := s.acceptLeft(begun); got != tc.want {
+			t.Errorf("after %v the printer was given %v, want %v", tc.elapsed, got, tc.want)
+		}
+	}
+
+	data := t.TempDir()
+	fleet := &fakeFleet{}
+	elapsed = 0
+	s = serviceOf(fleet, data, func() time.Time { return begun })
+
+	if recorder, _ := send(t, s, data); recorder.Code != http.StatusOK {
+		t.Fatalf("answered %d: %s", recorder.Code, recorder.Body)
+	}
+
+	if len(fleet.accepts) != 1 || fleet.accepts[0] != 55*time.Second {
+		t.Fatalf("the print was given %v, want 55s", fleet.accepts)
+	}
+}
+
+// A refusal of the print removes the staged file at once. A call that ended for
+// another reason, such as the slicer going away, may leave the printer reading
+// it, so it stays for the sweep.
+func TestAFileIsKeptWhenThePrintEndedForAnotherReasonThanARefusal(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		kept bool
+	}{
+		{"no such printer", ErrNoPrinter, false},
+		{"not allowed", ErrDenied, false},
+		{"name taken", ErrNameTaken, false},
+		{"not ready", ErrNotReady, false},
+		{"refused", ErrPrintRefused, false},
+		{"busy", ErrBusy, false},
+		{"slicer gone", context.Canceled, true},
+		{"unknown", errors.New("the wire broke"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := t.TempDir()
+			s := serviceOf(&fakeFleet{printErr: tc.err}, data, nil)
+
+			send(t, s, data)
+
+			files, _ := filepath.Glob(filepath.Join(data, "print", "*"))
+			if kept := len(files) == 1; kept != tc.kept {
+				t.Errorf("after %v the print folder holds %v, want kept %v", tc.err, files, tc.kept)
+			}
+		})
 	}
 }

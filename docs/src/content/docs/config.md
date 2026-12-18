@@ -42,12 +42,23 @@ key by key, and a list or a single value is replaced whole. The wizard's file
 holds only `core` and `persistence`, and a key it does not read is refused
 with the file and the line, as in yours.
 
+A key you write wins even when its value is empty or is the default, and the
+wizard shows it as fixed and cannot change it. So leave a key out, or comment
+it out, when you want the wizard to ask it. The `config/config.yaml` a release
+ships does that for the sign-in and HTTPS keys: their defaults are in
+comments.
+
 The server also writes. Beside your file it creates a directory named
 `config.d/` and keeps these there:
 
 - `setup.yaml`, the setup wizard's answers
 - `resources.json`, what the resource API writes when somebody adds a printer
-  or a camera through the interface, and the first run's choices
+  or a camera through the interface, and the first run's choices. It also holds
+  the settings a person changes in the web app, such as the time server switch
+  and the address printers dial. A build older than the one that wrote a
+  setting refuses to start and names the member it does not read, such as
+  `printer_address`. Remove that member from `resources.json` to start the
+  older build
 - `authz.db`, the whole database, when `persistence.type` is `sqlite`
 - `certs/`, the certificates the setup wizard made, when it made any
 - `history.db`, each printer's history, when the setup wizard keeps it
@@ -138,7 +149,8 @@ A few keys need more than a sentence.
 
 `core.api.stream_timeout` is the ceiling over a response that is a stream or a
 file. It covers the event stream, the camera stream, the printer transfers, the
-storage content routes and staging a core release. Every other route gets
+storage content routes, staging or preparing a core release and creating a
+backup. Every other route gets
 `core.api.request_timeout` instead, and over that budget the server stops
 waiting for its own handler and answers 504. The stream budget may not be
 shorter than the request budget, and a file saying otherwise is refused.
@@ -159,8 +171,9 @@ counted under the proxy's own address, so one person getting a password wrong
 slows down everybody.
 
 `core.api.max_upload_size` is the largest file, in bytes, one upload to a
-storage may be. The default is 200 MiB. The Storage page and the Parts page
-read the number from the server and refuse a larger file before sending it.
+storage or straight to a printer may be. The default is 200 MiB. The Storage
+page, the Parts page and a printer's page read the number from the server and
+refuse a larger file before sending it.
 The server refuses one that declares a larger size before reading it. An
 offline upgrade bundle keeps its own bound of 200 MiB, so lowering the key
 never blocks an upgrade. A reverse proxy in front of the server has a body

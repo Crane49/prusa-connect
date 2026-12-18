@@ -25,6 +25,7 @@ import type { CommandPort, TelemetrySource } from '../types';
 export const VERBS = {
   beep: 'core.command.beep',
   cancelPrinterReady: 'core.command.cancel_printer_ready',
+  changeFilament: 'core.command.change_filament',
   chamberFan: 'core.command.set_chamber_fan_target',
   chamberLight: 'core.command.set_chamber_led_intensity',
   chamberTemp: 'core.command.set_chamber_target_temp',
@@ -150,6 +151,16 @@ export const bedTravelsOnZ = (model: string): boolean => {
   return known.startsWith('core_one') || known.startsWith('xl');
 };
 
+/**
+ * The part a Z handle stands for, or `undefined` for a model the app does not
+ * know, where a guess could draw the wrong icon.
+ */
+export const movingPartOf = (model: string): 'bed' | 'nozzle' | undefined => {
+  if (printerModelOf(model) === 'unknown') return undefined;
+
+  return bedTravelsOnZ(model) ? 'bed' : 'nozzle';
+};
+
 /** One reading, on the surface a section states it on. */
 export const READING_TILE = 'rounded-sm bg-surface px-3 py-2';
 
@@ -183,21 +194,38 @@ const MOTION_STATES: ReadonlySet<string> = new Set([
   'STOPPED',
 ]);
 
+/**
+ * The states each verb that moves filament is sent in. A load and an unload
+ * take the ones Prusa Connect allows, as a busy printer would run one as
+ * soon as it is free. A change takes no paused print: the printer's change
+ * is not meant for a print and cannot resume one.
+ */
+const IDLE_FILAMENT_STATES: readonly string[] = [
+  'IDLE',
+  'READY',
+  'STOPPED',
+  'FINISHED',
+];
+const FILAMENT_STATES: Readonly<Record<string, readonly string[]>> = {
+  [VERBS.loadFilament]: [...IDLE_FILAMENT_STATES, 'PAUSED'],
+  [VERBS.unloadFilament]: [...IDLE_FILAMENT_STATES, 'PAUSED'],
+  [VERBS.changeFilament]: IDLE_FILAMENT_STATES,
+};
+
 /** The verbs a print holds while it runs. */
 const PRINT_HOLDS: Readonly<Record<string, string>> = {
   [VERBS.beep]: 'printerDetailControls.refused.printing',
   [VERBS.cancelPrinterReady]: 'printerDetailControls.refused.cleared',
-  [VERBS.loadFilament]: 'printerDetailControls.refused.printing',
   [VERBS.meshBedLevelling]: 'printerDetailControls.refused.cleared',
   'core.command.move_e': 'printerDetailControls.refused.printing',
   [VERBS.setIdle]: 'printerDetailControls.refused.cleared',
   [VERBS.setPrinterReady]: 'printerDetailControls.refused.cleared',
-  [VERBS.unloadFilament]: 'printerDetailControls.refused.printing',
 };
 
 /**
  * A projection with the page's own holds applied: the machine moves only
- * in `MOTION_STATES`, and a running print holds the verbs above. The
+ * in `MOTION_STATES`, filament moves only in `FILAMENT_STATES`, and a
+ * running print holds the verbs above. The
  * coordinate plate, the step pad and the Advanced catalogue all read it, so
  * they agree on the one page they share.
  */
@@ -215,6 +243,12 @@ export const withHolds = (
           kind: 'disabled',
           reason: { key: 'printerDetailControls.coordinates.idleRequired' },
         };
+  const filamentStates = FILAMENT_STATES[verb];
+  if (filamentStates !== undefined && !filamentStates.includes(observed))
+    return {
+      kind: 'disabled',
+      reason: { key: 'command.refused.states', states: [...filamentStates] },
+    };
   const held = PRINT_HOLDS[verb];
   return held !== undefined && observed === 'PRINTING'
     ? { kind: 'disabled', reason: { key: held } }
@@ -234,6 +268,7 @@ export const resolverFor =
       state,
       locked: commands.locked === true,
       permitted: device.verbs,
+      actions: device.actions,
     });
 
     return withHolds(verb, projection, state);

@@ -18,4 +18,13 @@ describe('the How to tab of the module', () => {
       .element(page.getByText(/under the Connection card/))
       .toBeInTheDocument();
   });
+
+  it('names the PEM file PrusaSlicer takes as its HTTPS CA file', async () => {
+    holdHost(stubHost().host);
+    await render(HowTo);
+
+    await expect
+      .element(page.getByText(/set HTTPS CA file to prusa-connect-ca\.crt/))
+      .toBeInTheDocument();
+  });
 });

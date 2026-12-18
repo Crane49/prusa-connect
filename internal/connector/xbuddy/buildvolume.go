@@ -25,7 +25,12 @@ type buildVolume struct {
 // Configuration_COREONEL.h. An INDX bed differs from the plain model's, and
 // the firmware keeps a strip of it for the nozzle cleaner and the tool dock,
 // so those rows are an upper bound rather than the area a slicer would use.
-// A model with no row reports no volume.
+// The Prusa Pro HT90's bed is round, 150.1 mm in radius in its public slicer
+// profile, and 405 mm high: its row is the square around that circle, so a
+// part the circle holds is never refused, and a part in a corner of the square
+// is one the slicer refuses before a file exists. A model with no row reports
+// no volume, and a model an alias row files under another (the XL+ under the
+// XL) reports that model's.
 //
 //nolint:gochecknoglobals,mnd // a fixed table, transcribed and read-only.
 var buildVolumes = map[string]buildVolume{
@@ -40,6 +45,7 @@ var buildVolumes = map[string]buildVolume{
 	"CoreOne":  {x: 250, y: 220, z: 270},
 	"CoreOneL": {x: 300, y: 300, z: 330},
 	"IX":       {x: 260, y: 260, z: 175},
+	"HT90":     {x: 300, y: 300, z: 405},
 
 	"CoreOne_INDX":  {x: 250, y: 205.5, z: 275},
 	"CoreOneL_INDX": {x: 301, y: 270, z: 330},
@@ -48,7 +54,27 @@ var buildVolumes = map[string]buildVolume{
 // byModel is the entry of a table keyed by model whose key names the same
 // model, matched as the host matches one (connectorapi.FoldModel). A model that
 // folds to nothing matches no entry.
+//
+// A spelling no key folds to is then resolved the way the profile lookup
+// resolves it (profile.Registry.Canonical), so a model the alias table files
+// under another one reads that model's row: an XLP is an XL that runs the XL's
+// firmware image, and it has the XL's bed and the XL's heads.
 func byModel[T any](table map[string]T, model string) (T, bool) {
+	if value, found := byFoldedName(table, model); found {
+		return value, true
+	}
+
+	if canonical, known := transferProfiles().Canonical(model); known {
+		return byFoldedName(table, canonical)
+	}
+
+	var none T
+
+	return none, false
+}
+
+// byFoldedName is the entry whose key folds to the same spelling as model.
+func byFoldedName[T any](table map[string]T, model string) (T, bool) {
 	if folded := connectorapi.FoldModel(model); folded != "" {
 		for name, value := range table {
 			if connectorapi.FoldModel(name) == folded {

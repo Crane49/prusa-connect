@@ -4,6 +4,8 @@ import {
   type AccessState,
   accessStateOf,
   callerLevelOf,
+  hasOwner,
+  offersClaim,
   planAccessChoice,
   planAccessOn,
 } from './printer-access';
@@ -73,6 +75,21 @@ describe('accessStateOf', () => {
     });
   });
 
+  it('draws an owner as the owner even when an administrator or the caller', () => {
+    expect(accessStateOf('admin', ['owner'], false, ADMIN)).toEqual({
+      kind: 'locked',
+      lock: 'owner',
+    });
+    expect(accessStateOf('admin', ['owner'], true, ADMIN)).toEqual({
+      kind: 'locked',
+      lock: 'owner',
+    });
+    expect(accessStateOf('viewer', ['owner'], true, ADMIN)).toEqual({
+      kind: 'locked',
+      lock: 'owner',
+    });
+  });
+
   it('refuses what the caller does not hold on this printer', () => {
     const state = accessStateOf('viewer', ['manager'], false, 2);
 
@@ -135,5 +152,50 @@ describe('planAccessChoice', () => {
 
   it('does nothing for the role already held', () => {
     expect(planAccessChoice(['operator'], 'operator')).toEqual([]);
+  });
+});
+
+describe('hasOwner', () => {
+  const row = (relation: string, subject: string, device = 'p1') => ({
+    object: `device:${device}`,
+    relation,
+    subject,
+  });
+
+  it('is false with no grants', () => {
+    expect(hasOwner([], 'p1')).toBe(false);
+  });
+
+  it('is false when only viewer and manager rows exist', () => {
+    expect(
+      hasOwner([row('viewer', 'user:a'), row('manager', 'user:b')], 'p1'),
+    ).toBe(false);
+  });
+
+  it('is true for an owner person', () => {
+    expect(hasOwner([row('owner', 'user:x')], 'p1')).toBe(true);
+  });
+
+  it('is true for an owner group', () => {
+    expect(hasOwner([row('owner', 'group:g#member')], 'p1')).toBe(true);
+  });
+
+  it('ignores an owner row on another printer', () => {
+    expect(hasOwner([row('owner', 'user:x', 'p2')], 'p1')).toBe(false);
+  });
+});
+
+describe('offersClaim', () => {
+  it('offers it to an organization administrator on an ownerless printer', () => {
+    expect(offersClaim('admin', false)).toBe(true);
+  });
+
+  it('offers nothing when the printer has an owner', () => {
+    expect(offersClaim('admin', true)).toBe(false);
+  });
+
+  it('offers nothing to a caller below organization administrator', () => {
+    expect(offersClaim('operator', false)).toBe(false);
+    expect(offersClaim('', false)).toBe(false);
   });
 });

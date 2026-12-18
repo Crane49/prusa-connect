@@ -367,6 +367,26 @@ Start print:
 }
 ```
 
+A multi-tool printer also reads `tool_mapping`, which says which of its tools
+prints each tool of the file, so it starts without asking at its screen. It is
+an object whose key is a tool of the file and whose value lists the printer's
+tools that print it. The first tool in the list prints first, and each next one
+takes over when the one before it runs out of filament. The firmware counts
+tools from 1 on both sides, as the printer's screen does. The start argument of
+`core.command.start_print` is written the same way, and the driver sends it to
+the printer as it was given. So `{"1":[2,5]}` prints the file's
+first tool, its `T0`, with the printer's second tool, and the fifth takes over
+when that spool runs out. This count differs from the tool indexes the rest of
+the API counts from 0.
+
+The driver checks the shape before it sends the frame. The mapping is an
+object, so `null` is refused and `{}` is sent as it is. Tools are 1 to 16 on
+both sides, each tool of the file has at least one printer tool, and no printer
+tool appears twice in one list. A mapping out of that shape never reaches the
+printer. It is refused with `core.validation/ARGUMENT_MALFORMED`, an HTTP 400
+that names the argument, and a module reads it as `deviceapi.ErrArgument`. A
+print from a storage is refused this way before its file is sent.
+
 Send job info:
 
 ```json
@@ -692,6 +712,28 @@ T00000315
 
 Followed by raw binary bytes of the requested chunk.
 
+### HTTP download for SDK printers
+
+A printer on Prusa-Connect-SDK-Printer (its `User-Agent` starts with
+`Prusa-Connect-SDK-Printer/`, for example the HT90) does not take inline
+transfers. The server sends it `START_CONNECT_DOWNLOAD` with the same `path`,
+`hash` and `team_id`, and the printer fetches the file over HTTP, or HTTPS when
+its `tls` setting is on:
+
+```text
+GET /p/teams/{team_id}/files/{hash}/raw
+Fingerprint: <fingerprint>
+Token: <token>
+```
+
+The route takes the same credentials as `/p/ws` and serves only the file the
+running transfer holds. It answers `404` for another hash or team and once the
+transfer has ended, and `405` for any method but `GET`, `HEAD` included. A
+write that waits more than 60 seconds for the printer ends the answer. The
+answer carries `Content-Length`, `Content-Disposition`
+and `Content-Type` `text/x.gcode` for `.gcode` or `application/octet-stream`
+for anything else. The transfer then ends with `TRANSFER_FINISHED` as above.
+
 ## Command lifecycle and acknowledgements
 
 At the application level, command completion is driven by `command_id`.
@@ -726,7 +768,81 @@ other command with a `REJECTED` that carries no reason
 the server answers the caller on `ACCEPTED` and sends nothing else until the
 G-code ends, for at most the command deadline.
 
-A query command is answered by its data event alone. `SEND_INFO` is answered by `INFO`, `SEND_FILE_INFO` by `FILE_INFO`, `SEND_JOB_INFO` by `JOB_INFO`, `SEND_STATE_INFO` by `STATE_CHANGED`, and `SEND_TRANSFER_INFO` by `TRANSFER_INFO`. An `ACCEPTED` answers only a G-code command. For any other command the server skips it and takes the next event that carries the `command_id` as the answer. Buddy firmware sends no `ACCEPTED` before a data event, and a printer on the Prusa Connect SDK, such as the HT90, sends one before every answer. A command answered by `ACCEPTED` alone waits until the command deadline and fails as unanswered.
+A filament load, unload or change, `M701`, `M702` or `M1600`, settles on
+`FINISHED`, `FAILED` or `REJECTED` instead. It runs for minutes, and `ACCEPTED` says nothing
+about whether the filament moved. An unload heats the nozzle first, and a load
+waits for a person at the printer, for as long as that person takes. The
+printer reports `BUSY` for all of it. A load, unload or change sent while the
+screen of a print is open is the exception. That is a paused print, and a print
+that ended and still shows its last screen. The firmware source reports it then
+as `PRINTING` with the MMU on, and also while the printer asks for the filament
+type. Without the MMU it is `ATTENTION` otherwise, and some questions of the MMU
+are `ATTENTION` too. This was read from the source and not measured on a
+printer.
+
+The server gives the printer ten minutes, or the command deadline if that is
+longer, to answer `ACCEPTED` and report such a state. From then on it waits for
+as long as the printer stays in that state, up to twelve hours. A printer that
+goes back to its earlier state has the rest of that first time, and at least
+one command deadline, to send the answer. A
+wait that ends without an answer settles the command as `timed_out` with
+`core.printer/COMMAND_UNANSWERED`. A connection that drops during the wait ends
+it too, so a load the printer finishes after it reconnects is recorded as
+outcome unknown.
+
+The wait ends in the same way, and at once, when the printer goes on to print.
+A print would otherwise find its queue held and its pause and stop refused.
+For a command sent to a printer that reported `IDLE`, any `PRINTING` report is
+a print. For a command sent in another state, a `PRINTING` report counts only
+after the printer left the states the command is sent in and reported one of
+them again.
+
+The printer refuses every other command until the filament command ends. So a
+command a person sends meanwhile is not sent. The server answers it at once as
+refused, with `core.printer/COMMAND_REFUSED_WITHOUT_REASON`, as the printer
+would. A command that waited when the printer answered `ACCEPTED` is refused
+then. A file listing, an upload or a file change a person asks for is refused
+with its own code, and the reason says the printer is busy with filament. A
+background read, such as a file listing the server reads ahead, waits in the
+queue, unless a person starts to wait for it. The server's own `STOP_TRANSFER`
+waits there too.
+
+The HTTP caller of `POST /api/v1/devices/{id}/commands` does
+not wait for the filament command to end. It is answered on `ACCEPTED` with `"ok": true`,
+`"pending": true` and the `command_id`, and reads how the load ended from
+`GET /api/v1/commands/{command_id}` once its `status` is set.
+
+The server sends a load as `M701 [S"<filament>"] [O<color>] [T<tool>] [P<slot>] W2`
+and an unload as `M702 [T<tool>] W2`. `T` is the head on a tool changer, from the
+`tool` argument. `P` is the MMU slot, from the `slot` argument, counted from 0.
+With an MMU on, the firmware loads only the slot `P` names and ignores an
+`M701` without it, so the server refuses such a load with
+`core.validation/ARGUMENT_MISSING`. A load with no `S` lets the printer read
+the tag of the spool on its holder, or ask for the type on its screen. Each
+part is left out when its argument is. The server sends both only in IDLE,
+READY, PAUSED, STOPPED and FINISHED, as Prusa Connect does.
+
+A change, `core.command.change_filament`, is this server's own command, and
+Prusa Connect has none. It is `M1600 [T<tool>] [S"<filament>"] [O<color>] U1`,
+the G-code of the printer's own Change filament menu: it unloads the filament
+in the head and loads the new one in one run. `U1` makes the printer ask for
+the type to unload when it thinks the head is empty. With the default `U0` it
+would end at once and move nothing. `M1600` has no MMU slot, so the server
+refuses a change with `core.printer/CAPABILITY_NOT_SUPPORTED` while the MMU is
+on. It sends a change only in IDLE, READY, STOPPED and FINISHED. The firmware
+says `M1600` is not meant for use during a print, and it cannot resume one as
+`M701 R` does.
+
+The `color` argument of a load or a change is `#RRGGBB`, in either case. A
+value longer than seven characters is refused with
+`core.validation/ARGUMENT_OUT_OF_RANGE`, and any other form with
+`core.validation/ARGUMENT_MALFORMED`. It leaves
+as `O` and the decimal number of `0xRRGGBB`, so `#FF8000` is `O16744448`. The
+firmware reads `O` with `Color::from_string`, and an unquoted value there holds
+only digits and `+-.,`. The printer then reports the colour as the
+`primary_color` of the loaded material.
+
+A query command is answered by its data event alone. `SEND_INFO` is answered by `INFO`, `SEND_FILE_INFO` by `FILE_INFO`, `SEND_JOB_INFO` by `JOB_INFO`, `SEND_STATE_INFO` by `STATE_CHANGED`, and `SEND_TRANSFER_INFO` by `TRANSFER_INFO`. An `ACCEPTED` answers only a G-code command. For any other command the server skips it and takes the next event that carries the `command_id` as the answer. Buddy firmware sends no `ACCEPTED` before a data event, and a printer on the Prusa Connect SDK, such as the HT90, sends one before every answer. A command answered by `ACCEPTED` alone waits until the command deadline and fails as unanswered. The firmware sends the `FILE_INFO` of a large folder in fragments while it reads the folder. The server does not end a query command at its deadline while a message is still arriving. It settles the command when that message has been read. A G-code command ends at its deadline.
 
 Transfers similarly use `transfer_id` and transfer-specific events.
 

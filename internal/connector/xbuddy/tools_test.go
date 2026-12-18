@@ -95,6 +95,19 @@ func TestTheNumberedInfoBecomesTheTree(t *testing.T) {
 			layout: layoutHeads, heads: 5,
 		},
 		{
+			name:  "an XLP with heads 1 and 3 of 5 fitted is read as an XL",
+			model: "XLP",
+			info: `{"tools":{"1":` + numberedEntry("0.40", false, false, "PLA") +
+				`,"3":` + numberedEntry("0.40", false, false, "PETG") + `},"slots":2}`,
+			want: map[string]string{
+				connectorapi.ToolCountPath:                   "5",
+				tool("1", connectorapi.ToolEnabled):          "false",
+				tool("2", connectorapi.MaterialAbbreviation): `"PETG"`,
+				tool("4", connectorapi.ToolEnabled):          "false",
+			},
+			layout: layoutHeads, heads: 5,
+		},
+		{
 			name:  "an INDX with eight heads",
 			model: "CoreOne_INDX",
 			info: `{"tools":{"1":` + numberedEntry("0.40", false, false, "PLA") +

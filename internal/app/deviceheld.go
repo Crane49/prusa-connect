@@ -8,12 +8,15 @@ package app
 // decides there what the transfer would otherwise fail on.
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"path"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
@@ -29,8 +32,9 @@ var errHeldSame = errors.New("the printer already holds this file")
 const machineFileExists = "FILE_EXISTS"
 
 // destination decides what happens to the file the printer holds where an
-// upload lands, and answers the path to delete before the send and the path
-// the file lands at. It only asks: nothing is deleted here.
+// upload lands, and answers the path to delete before the send, the path the
+// file lands at and the number that path carries, which is 0 for the name asked
+// for. It only asks: nothing is deleted here.
 //
 // Nothing there, or a printer that does not answer, decides nothing, and the
 // transfer answers for itself. A file there is the one this upload would send
@@ -39,35 +43,58 @@ const machineFileExists = "FILE_EXISTS"
 // says keep_both lands at the first free name instead, as freeName finds it.
 // Anything else is refused with FILE_NAME_TAKEN unless the upload says
 // replace, and then the path to delete is the printer's file. A folder is
-// never deleted to make room.
+// never deleted to make room, with or without replace, and the refusal says a
+// folder holds the name.
+//
+// renamable says the transfer can still move to another name after the printer
+// refuses its own, which is what a question may be given up on. A caller that
+// was answered at the open cannot be offered another name, so its questions
+// wait for the printer as long as the caller does.
 func (d *devices) destination(
 	ctx context.Context, entry *device, id string, upload httpapi.DeviceUpload,
-	content connectorapi.Content, reuse bool,
-) (string, string, error) {
-	held, found := heldAt(ctx, entry, upload.Path)
+	content connectorapi.Content, reuse, renamable bool,
+) (replacing, at string, number int, err error) {
+	asking := ctx
+	if renamable {
+		var done context.CancelFunc
+
+		asking, done = context.WithTimeout(ctx, cmp.Or(d.nameAsk, nameAskBudget))
+		defer done()
+	}
+
+	held, found, unanswered := heldAt(asking, entry, upload.Path)
 	if !found {
-		return "", upload.Path, nil
+		if unanswered != nil && renamable {
+			d.logUnanswered(ctx, id, upload.Path, unanswered)
+		}
+
+		return "", upload.Path, 0, nil
 	}
 
 	if reuse && !upload.Replace && !held.Folder && d.copies.holds(id, upload, identityOfContent(content), held) {
-		return "", upload.Path, errHeldSame
+		return "", upload.Path, 0, errHeldSame
 	}
 
 	if upload.KeepBoth {
-		at, free := freeName(ctx, entry, upload.Path)
+		name, taken, free := d.freeName(ctx, entry, upload.Path, 1, renamable)
 		if !free {
-			return "", "", nameTaken(id, upload.Path, false)
+			return "", "", 0, nameTaken(id, upload.Path, false, false)
 		}
 
-		return "", at, nil
+		return "", name, taken, nil
 	}
 
 	if !upload.Replace || held.Folder {
-		return "", "", nameTaken(id, upload.Path, held.ReadOnly)
+		return "", "", 0, nameTaken(id, upload.Path, held.ReadOnly, held.Folder)
 	}
 
-	return held.Path, upload.Path, nil
+	return held.Path, upload.Path, 0, nil
 }
+
+// nameAskBudget bounds one question about a name keep_both may land on. A
+// printer that has not answered by then is taken to hold nothing there, and
+// its own answer to the offer decides.
+const nameAskBudget = 5 * time.Second
 
 // freeNameTries bounds how many numbered names keep_both asks the printer
 // about. Each one is a listing of one path.
@@ -76,18 +103,54 @@ func (d *devices) destination(
 // one of them is refused after the last.
 const freeNameTries = 99
 
-// freeName finds the first name the printer holds nothing at, numbering the
-// file: part.bgcode becomes part[1].bgcode, then part[2].bgcode. The printer fetches one file at a time, so no transfer of
-// this server can take the name between the probe and the send.
-func freeName(ctx context.Context, entry *device, at string) (string, bool) {
-	for n := 1; n <= freeNameTries; n++ {
+// freeName finds the first name from number from on that the printer holds
+// nothing at, numbering the file: part.bgcode becomes part[1].bgcode, then
+// part[2].bgcode. It answers the name and its number. The printer fetches one
+// file at a time, so no transfer of this server can take the name between the
+// probe and the send.
+//
+// A question the printer leaves unanswered ends the asking and its name is
+// offered, because the printer decides when it is sent. renamable is that of
+// destination: a question about a transfer that cannot be renamed later is
+// not given up on at nameAskBudget.
+func (d *devices) freeName(
+	ctx context.Context, entry *device, at string, from int, renamable bool,
+) (string, int, bool) {
+	for n := from; n <= freeNameTries; n++ {
 		candidate := numberedName(at, n)
-		if _, held := heldAt(ctx, entry, candidate); !held {
-			return candidate, true
+
+		asking := ctx
+		done := func() {}
+
+		if renamable {
+			asking, done = context.WithTimeout(ctx, cmp.Or(d.nameAsk, nameAskBudget))
+		}
+
+		_, held, unanswered := heldAt(asking, entry, candidate)
+
+		done()
+
+		if unanswered != nil {
+			if renamable {
+				d.logUnanswered(ctx, entry.id, candidate, unanswered)
+			}
+
+			return candidate, n, true
+		}
+
+		if !held {
+			return candidate, n, true
 		}
 	}
 
-	return "", false
+	return "", 0, false
+}
+
+// logUnanswered says a question about a name went unanswered, which sends the
+// name to the printer as it is.
+func (d *devices) logUnanswered(ctx context.Context, device, at string, err error) {
+	d.log.DebugContext(ctx, "the printer did not answer the question about a name, so it is offered as it is",
+		slog.String("device", device), slog.String("path", at), slog.String("error", err.Error()))
 }
 
 // numberedName puts [n] before the file's extension, keeping a two-part
@@ -104,20 +167,32 @@ func numberedName(at string, n int) string {
 }
 
 // nameTaken refuses a send onto a name the printer holds. readOnly is the
-// printer listing its file read-only, which it refuses to delete.
-func nameTaken(id, at string, readOnly bool) error {
+// printer listing its file read-only, which it refuses to delete. folder is a
+// folder holding the name, which is never deleted either. Callers that did not
+// see what holds the name pass false for both.
+func nameTaken(id, at string, readOnly, folder bool) error {
+	message := "a file of that name is already on the printer"
+	if folder {
+		message = "a folder of that name is already on the printer"
+	}
+
 	return fault.PrinterFileNameTaken.
-		New("a file of that name is already on the printer").
+		New(message).
 		With(
 			fault.StringParam("device_id", id), fault.StringParam("path", at),
 			fault.BoolParam("read_only", readOnly),
+			fault.BoolParam("folder", folder),
 		)
 }
 
 // refusedAsHeld reports whether a failed transfer is the printer refusing a
 // name it holds, which the probe before the send could not see.
+//
+// It reads the fault code and the machine's reason, and not the error a driver
+// wrapped: a driver in a module process loses what a fault wrapped, and the
+// code and the params are what its wire carries.
 func refusedAsHeld(err error) bool {
-	if !errors.Is(err, connectorapi.ErrTransferRefused) {
+	if !fault.HasCode(err, connectorapi.TransferRefused.Code()) {
 		return false
 	}
 
@@ -135,23 +210,30 @@ func refusedAsHeld(err error) bool {
 	return false
 }
 
-// heldAt asks the printer about the one path a file lands on, and reports
-// false when it holds nothing there or does not answer.
+// heldAt asks the printer about the one path a file lands on. It reports the
+// entry and true when the printer holds one there, and false when it holds
+// nothing there or does not answer. unanswered is nil for a printer that says
+// it holds nothing at the path, and the printer's error for one that does not
+// say.
 //
 // It asks about that path and not about its folder. A folder on a full USB
 // stick takes seconds to list, and one entry is all this needs.
-func heldAt(ctx context.Context, entry *device, at string) (connectorapi.File, bool) {
+func heldAt(ctx context.Context, entry *device, at string) (held connectorapi.File, found bool, unanswered error) {
 	listing, err := entry.session.List(ctx, at)
 	if err != nil {
-		return connectorapi.File{}, false
+		if errors.Is(err, connectorapi.ErrNothingAtPath) {
+			return connectorapi.File{}, false, nil
+		}
+
+		return connectorapi.File{}, false, err
 	}
 
-	held := listing.Directory
+	held = listing.Directory
 	if !namesFile(held, path.Base(at)) {
-		return connectorapi.File{}, false
+		return connectorapi.File{}, false, nil
 	}
 
-	return held, true
+	return held, true, nil
 }
 
 // namesFile reports whether an entry is the file a name addresses. The storage

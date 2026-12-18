@@ -176,20 +176,30 @@ const listingGrace = time.Second
 const landedAskBudget = 2 * time.Second
 
 // listingFault is the fault a failed read of folder is answered with. A read
-// that ended in no fault of its own, a dropped connection or the read's bound,
-// is LISTING_UNFINISHED.
+// that ran out of time is LISTING_UNFINISHED, which a caller may ask again for:
+// one that ended in no fault of its own, and one that carries a deadline, be it
+// the driver's command deadline or the read's own bound. Any other fault keeps
+// its code: a refused listing, a connection that went and an answer that could
+// not be read are not a read that ran out of time.
 func listingFault(folder string, err error) *httpapi.ListingFault {
 	carried, ok := errors.AsType[*fault.Fault](err)
-	if !ok {
+	if !ok || ranOutOfTime(err) {
 		carried = httpfault.ListingUnfinished(folder).Wrap(err)
 	}
 
 	return &httpapi.ListingFault{Payload: carried.Payload(), TraceID: carried.TraceID()}
 }
 
+// ranOutOfTime is whether err carries a deadline, be it the driver's command
+// deadline or the read's own bound. A page and a module both answer such a read
+// as LISTING_UNFINISHED.
+func ranOutOfTime(err error) bool { return errors.Is(err, context.DeadlineExceeded) }
+
 // FilesNow returns one directory as the printer answers it now, waiting for
 // the printer. It is Files for the module wire, which carries no reading state
-// a module could wait on.
+// a module could wait on. A read that ran out of time fails as
+// LISTING_UNFINISHED, the code Files answers it with, which the module wire
+// carries as deviceapi.ErrListingUnfinished.
 func (d *devices) FilesNow(
 	ctx context.Context, principal string, id string, path string,
 ) (httpapi.DeviceListing, error) {
@@ -206,6 +216,10 @@ func (d *devices) FilesNow(
 
 	select {
 	case <-read.done:
+		if ranOutOfTime(read.err) {
+			return httpapi.DeviceListing{}, httpfault.ListingUnfinished(path).Wrap(read.err)
+		}
+
 		return read.listing, read.err
 	case <-ctx.Done():
 		return httpapi.DeviceListing{}, fmt.Errorf("wait for the printer's listing: %w", ctx.Err())
@@ -213,9 +227,12 @@ func (d *devices) FilesNow(
 }
 
 // listingReadBound bounds a listing read that every caller has stopped waiting
-// for. The connector bounds its own command, and this is the bound for one
-// that does not. It is longer than the 60s xBuddy command deadline.
-const listingReadBound = 2 * time.Minute
+// for. It is the bound for a driver that does not bound its own command, and
+// for an xBuddy read whose answer keeps arriving, which the driver does not end
+// at its command deadline. A Buddy printer lists 550 files with long names in
+// about two minutes, and the read also waits in the queue for the printer's one
+// command slot, so the bound leaves room for several times that.
+const listingReadBound = 10 * time.Minute
 
 // startListing asks the printer for one directory and files the answer, on a
 // goroutine that outlives the request.
@@ -342,7 +359,18 @@ func (d *devices) fileChanged(
 	case verb == connectorapi.VerbCreateFolder:
 		d.listings.invalidate(entry.id, at)
 		patch(func(listing httpapi.DeviceListing) httpapi.DeviceListing {
-			return withFile(listing, httpapi.DeviceFile{Path: at, Name: name, Folder: true})
+			row := httpapi.DeviceFile{Path: at, Name: name, Folder: true}
+
+			// The printer's FILE_CHANGED for this create can land first. A name
+			// already taken is refused, so a matching folder row is that report,
+			// with the short name, the long one and the time: it stays as it is.
+			if slices.ContainsFunc(listing.Items, func(item httpapi.DeviceFile) bool {
+				return item.Folder && sameEntry(item, row)
+			}) {
+				return listing
+			}
+
+			return withFile(listing, row)
 		})
 	case verb == verbSend:
 		file := fileOf(*landed)
@@ -352,7 +380,7 @@ func (d *devices) fileChanged(
 			file.Name = name
 		}
 
-		patch(func(listing httpapi.DeviceListing) httpapi.DeviceListing { return withFile(listing, file) })
+		patch(func(listing httpapi.DeviceListing) httpapi.DeviceListing { return withWritten(listing, file) })
 	default:
 		patch(func(listing httpapi.DeviceListing) httpapi.DeviceListing { return withoutFile(listing, at) })
 
@@ -376,8 +404,8 @@ func (d *devices) printerChangedFile(entry *device, change connectorapi.FileChan
 	at := strings.Trim(change.File.Path, "/")
 	parent, segment := "", at
 
-	if cut := strings.LastIndex(at, "/"); cut >= 0 {
-		parent, segment = at[:cut], at[cut+1:]
+	if before, after, ok := strings.CutLast(at, "/"); ok {
+		parent, segment = before, after
 	}
 
 	if change.Rescan {
@@ -387,12 +415,17 @@ func (d *devices) printerChangedFile(entry *device, change connectorapi.FileChan
 	}
 
 	folder, held := d.listings.resolve(entry.id, parent)
-	if !held {
-		return
+
+	var listing httpapi.DeviceListing
+	if held {
+		listing, held = d.listings.get(entry.id, folder)
 	}
 
-	listing, held := d.listings.get(entry.id, folder)
 	if !held {
+		if change.Removed && change.File.Folder {
+			d.forgetBelowResolved(entry, parent)
+		}
+
 		return
 	}
 
@@ -404,8 +437,8 @@ func (d *devices) printerChangedFile(entry *device, change connectorapi.FileChan
 	row := fileOf(change.File)
 	row.Path = folder + "/" + name
 
-	// A FILE_INFO names the file by its path alone, so the held row keeps the
-	// names the folder listing gave it.
+	// A held row stays under its long path, and keeps each name the change does
+	// not carry.
 	if at := slices.IndexFunc(listing.Items, func(item httpapi.DeviceFile) bool {
 		return sameEntry(item, row)
 	}); at >= 0 && !change.Removed {
@@ -448,6 +481,28 @@ func (d *devices) printerChangedFile(entry *device, change connectorapi.FileChan
 	d.filesChanged(entry, folder, false, false)
 }
 
+// forgetBelowResolved forgets the listings held under the deepest folder of
+// parent that the held rows name, and keeps that folder's own listing. It is
+// for a folder the printer removed when the rows that would give its long name
+// are not held: the listings under it are keyed by long names this server
+// cannot work out from the short path. The storage is the last folder tried,
+// so the storage's own listing stays, and with it the root, whose read takes
+// seconds on a large drive.
+func (d *devices) forgetBelowResolved(entry *device, parent string) {
+	for ancestor := parent; ancestor != ""; {
+		if key, ok := d.listings.resolve(entry.id, ancestor); ok {
+			d.listings.forget(entry.id, func(at string) bool { return strings.HasPrefix(at, key+"/") })
+
+			return
+		}
+
+		var cut bool
+		if ancestor, _, cut = strings.CutLast(ancestor, "/"); !cut {
+			return
+		}
+	}
+}
+
 // rescan reads again, in the background, a held folder the printer said
 // changed in more ways than one event names. Its rows answer until the read
 // lands.
@@ -472,7 +527,8 @@ func sameRow(a, b httpapi.DeviceFile) bool {
 	sameTime := a.Modified == nil && b.Modified == nil ||
 		a.Modified != nil && b.Modified != nil && a.Modified.Sub(*b.Modified).Abs() <= time.Second
 
-	return sameEntry(a, b) && a.Folder == b.Folder && a.Size == b.Size && sameTime
+	return sameEntry(a, b) && strings.EqualFold(a.Name, b.Name) && a.Folder == b.Folder &&
+		a.ReadOnly == b.ReadOnly && a.Size == b.Size && sameTime
 }
 
 // Thumbnail returns the picture a printer reads out of one print file on its
@@ -483,6 +539,10 @@ func sameRow(a, b httpapi.DeviceFile) bool {
 // reported for the file, and a picture already held for that version answers
 // without asking the printer again. A zero size takes the version from the
 // held listing of the file's folder, and asks when no listing names the file.
+//
+// A size names the file too, as a print's record names it: a file of another
+// size is not served. A size with no time takes the time from the held listing.
+//
 // What the printer answers is held under the version the printer reported and
 // never under the one the caller named, so a caller cannot file a picture
 // under a version the file never had.
@@ -494,7 +554,17 @@ func (d *devices) Thumbnail(
 		return httpapi.StorageThumbnail{}, err
 	}
 
+	want := size
+
 	listed := d.listedVersion(id, path)
+	if want > 0 && modified == 0 && listed.size > 0 {
+		if listed.size != want {
+			return httpapi.StorageThumbnail{}, noDeviceThumbnail(path)
+		}
+
+		path, modified = listed.path, listed.modified
+	}
+
 	if size <= 0 && listed.size > 0 {
 		path, size, modified = listed.path, listed.size, listed.modified
 	}
@@ -515,7 +585,7 @@ func (d *devices) Thumbnail(
 		return httpapi.StorageThumbnail{}, err
 	}
 
-	if picture == nil {
+	if picture == nil || want > 0 && file.Size != want {
 		return httpapi.StorageThumbnail{}, noDeviceThumbnail(path)
 	}
 
@@ -600,25 +670,26 @@ func (d *devices) arriving(id string, path string) bool {
 }
 
 // listedVersion names a file as the held listing of its folder does: by the
-// path it was listed under and the version it was listed at. A print names its
-// file by the printer's short name, such as /usb/MODULA~1.GCO, and a picture is
-// held under the listed path, so without this every visit to Jobs would ask
-// the printer again. A file no held listing names comes back as nothing.
+// path it was listed under and the version it was listed at. A print can name
+// its file by the printer's short file name (for example /usb/MODULA~1.GCO), and
+// a picture is held under the listed path, so without this every visit to Jobs
+// would ask the printer again. A file no held listing names comes back as
+// nothing.
 func (d *devices) listedVersion(id string, path string) previewKey {
 	asked := strings.TrimPrefix(path, "/")
 
-	cut := strings.LastIndexByte(asked, '/')
-	if cut < 0 {
+	folder, name, found := strings.CutLast(asked, "/")
+	if !found {
 		return previewKey{}
 	}
 
-	listing, ok := d.listings.get(id, asked[:cut])
+	listing, ok := d.listings.get(id, folder)
 	if !ok {
 		return previewKey{}
 	}
 
 	for _, file := range listing.Items {
-		if file.Folder || (file.Path != asked && !strings.EqualFold(file.Name, asked[cut+1:])) {
+		if file.Folder || (file.Path != asked && !strings.EqualFold(file.Name, name)) {
 			continue
 		}
 
@@ -703,16 +774,16 @@ func (d *devices) Send(
 	}
 
 	return outliveCaller(ctx, d, id, upload.Path, func(relaying context.Context) (httpapi.DeviceTransfer, error) {
-		return d.send(relaying, principal, id, upload, nil, false)
+		return d.send(relaying, principal, id, upload, offer{}, false)
 	})
 }
 
-// send is Send, telling opened the transfer's id as soon as the record is
-// written and before the first byte leaves.
+// send is Send, telling the caller what told says and when.
 //
-// The hook is how a print started over the module wire answers while the file
-// is still on its way: that caller is given the transfer id here and this call
-// goes on relaying the file. opened is nil for every other caller.
+// The hooks are how a print started over the module wire answers while the
+// file is still on its way: that caller is given the transfer here and this
+// call goes on relaying the file. The zero offer is a caller that waits for the
+// whole send.
 //
 // reuse lets a copy this server already sent to the path stand in for the
 // file, which a print wants and a plain send does not: see clearDestination.
@@ -722,11 +793,11 @@ func (d *devices) Send(
 // deletes it or keeps it for another try.
 func (d *devices) send(
 	ctx context.Context, principal string, id string, upload httpapi.DeviceUpload,
-	opened func(httpapi.DeviceTransfer), reuse bool,
+	told offer, reuse bool,
 ) (httpapi.DeviceTransfer, error) {
 	folder := copyFolder(upload.Source)
 	if folder == "" || d.incoming == nil {
-		return d.relay(ctx, principal, id, upload, opened, reuse)
+		return d.relay(ctx, principal, id, upload, told, reuse)
 	}
 
 	// Deferred as well, so a driver that panics does not leave the copy held
@@ -740,7 +811,7 @@ func (d *devices) send(
 		}
 	}()
 
-	transfer, err := d.relay(ctx, principal, id, upload, opened, reuse)
+	transfer, err := d.relay(ctx, principal, id, upload, told, reuse)
 	released = true
 	release()
 
@@ -752,7 +823,7 @@ func (d *devices) send(
 // relay is send for any source, with nothing held.
 func (d *devices) relay(
 	ctx context.Context, principal string, id string, upload httpapi.DeviceUpload,
-	opened func(httpapi.DeviceTransfer), reuse bool,
+	told offer, reuse bool,
 ) (httpapi.DeviceTransfer, error) {
 	entry, err := d.reachLive(ctx, principal, id, authz.ActionOperate)
 	if err != nil {
@@ -770,109 +841,11 @@ func (d *devices) relay(
 		return httpapi.DeviceTransfer{}, err
 	}
 
-	// Only asked here. A replace deletes the printer's file below, once every
-	// check that can still refuse the send has passed.
-	replacing, at, err := d.destination(ctx, entry, id, upload, content, reuse)
-	if err != nil {
+	if err = refuseNotPrintContent(ctx, upload, content); err != nil {
 		return httpapi.DeviceTransfer{}, err
 	}
 
-	// keep_both may have moved the file to a free name. Every step below, the
-	// record and the event stream included, names the path it lands at.
-	upload.Path = at
-
-	// The transfer runs under a context of this plane's own, derived from the
-	// caller's. Cancelling it is how another request stops a transfer: the
-	// goroutine that is blocked in Send is the only one that can end it, and
-	// this is the handle the stop route pulls.
-	sending, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	record, err := d.beginTransferRecord(ctx, principal, id, upload, content.Size(), cancel)
-	if err != nil {
-		return httpapi.DeviceTransfer{}, err
-	}
-
-	if opened != nil {
-		opened(transferOf(record.snapshot()))
-	}
-
-	began := time.Now()
-
-	// The register holds one transfer per machine, so a record left behind by
-	// a driver that panics refuses every later transfer to that printer for as
-	// long as the process runs. Closing it here is what keeps the printer free.
-	// The panic then goes on to the goroutine the relay runs on, whose own
-	// recovery writes it down: outliveCaller's for a caller over HTTP, and
-	// StartPrint's for a print nobody is waiting for.
-	defer func() {
-		recovered := recover()
-		if recovered == nil {
-			return
-		}
-
-		d.settleAfterPanic(ctx, record, upload.Path, time.Since(began))
-
-		panic(recovered)
-	}()
-
-	entry.stopPrefetch()
-
-	// The last step before the bytes leave, with the printer's slot already
-	// held, so nothing this server decides can refuse the send after the
-	// printer's file is gone.
-	if replacing != "" {
-		d.copies.forget(id, upload.Path)
-
-		if deleteErr := entry.session.DeleteFile(sending, replacing); deleteErr != nil {
-			err = fmt.Errorf("replace %s on the printer: %w", replacing, deleteErr)
-		} else if replacing != upload.Path {
-			d.fileChanged(entry, connectorapi.VerbDeleteFile, replacing, nil, nil)
-		}
-	}
-
-	if err == nil {
-		err = entry.session.Send(sending, connectorapi.Upload{
-			Path:     upload.Path,
-			Content:  content,
-			Progress: d.reportProgress(ctx, record),
-		})
-	}
-
-	d.settleTransferRecord(ctx, record, err, time.Since(began))
-
-	if err != nil {
-		d.fileChanged(entry, verbSend, upload.Path, nil, err)
-	}
-
-	if refusedAsHeld(err) {
-		return httpapi.DeviceTransfer{}, nameTaken(id, upload.Path, false)
-	}
-
-	if err != nil {
-		d.copies.forget(id, upload.Path)
-
-		return httpapi.DeviceTransfer{}, sendFailure(upload, record, err)
-	}
-
-	// The copy as the printer reports it now is what a later print of the same
-	// file is held to, and what its folder's held listing gains. A printer
-	// that does not say has still reported the transfer finished, so the
-	// folder gains the file as sent rather than being read whole again.
-	asked, done := context.WithTimeout(ctx, landedAskBudget)
-	landed, found := heldAt(asked, entry, upload.Path)
-
-	done()
-
-	if found {
-		d.copies.remember(id, upload, identityOfContent(content), landed)
-	} else {
-		landed = connectorapi.File{Size: content.Size()}
-	}
-
-	d.fileChanged(entry, verbSend, upload.Path, &landed, nil)
-
-	return transferOf(record.snapshot()), nil
+	return d.deliver(ctx, principal, entry, id, upload, content, told, reuse, entry.session.Send)
 }
 
 // CreateFolder makes one folder on a printer's storage.

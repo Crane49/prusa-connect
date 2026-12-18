@@ -36,15 +36,17 @@ type ListQuery struct {
 
 // Row is one material of the list, whatever its origin, with its live spools.
 type Row struct {
-	UUID        string `json:"uuid"`
-	Name        string `json:"name"`
-	BrandName   string `json:"brand_name"`
-	Class       string `json:"class"`
-	Type        string `json:"type"`
-	ColorRGBA   string `json:"color_rgba"`
-	IsFavourite bool   `json:"is_favourite"`
-	IsCustom    bool   `json:"is_custom"`
-	Spools      int    `json:"spools"`
+	UUID      string `json:"uuid"`
+	Name      string `json:"name"`
+	BrandName string `json:"brand_name"`
+	Class     string `json:"class"`
+	Type      string `json:"type"`
+	// Abbreviation is the material's short name, and empty when it has none.
+	Abbreviation string `json:"abbreviation,omitempty"`
+	ColorRGBA    string `json:"color_rgba"`
+	IsFavourite  bool   `json:"is_favourite"`
+	IsCustom     bool   `json:"is_custom"`
+	Spools       int    `json:"spools"`
 	// AssignedSpools is how many of those spools are on a printer tool.
 	AssignedSpools int     `json:"assigned_spools"`
 	RemainingG     float64 `json:"remaining_g"`
@@ -277,8 +279,9 @@ func (s *Store) lower(t string) string {
 // counted by the same query.
 func (s *Store) rows(ctx context.Context, from, tail string, args ...any) ([]Row, int, error) {
 	//nolint:gosec // from and tail are built by this package, and the search words are arguments.
-	rows, err := s.db.QueryContext(ctx, `SELECT r.uuid, r.name, r.brand_name, r.class, r.type, r.color_rgba, r.fav,
-		r.src = 'custom', r.spools, r.on_tools, r.grams, r.free_g, r.capacity, COUNT(*) OVER ()`+from+` `+tail, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT r.uuid, r.name, r.brand_name, r.class, r.type, r.abbreviation,
+		r.color_rgba, r.fav, r.src = 'custom', r.spools, r.on_tools, r.grams, r.free_g, r.capacity,
+		COUNT(*) OVER ()`+from+` `+tail, args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list materials: %w", err)
 	}
@@ -296,6 +299,7 @@ func (s *Store) rows(ctx context.Context, from, tail string, args ...any) ([]Row
 			&r.BrandName,
 			&r.Class,
 			&r.Type,
+			&r.Abbreviation,
 			&r.ColorRGBA,
 			&r.IsFavourite,
 			&r.IsCustom,

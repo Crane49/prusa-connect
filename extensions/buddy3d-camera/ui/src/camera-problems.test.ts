@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import type { PairedCamera, Status } from './api';
 import { cameraProblems, setupBlocked, setupChecks } from './camera-problems';
+const status = (): Status => ({
+  ready: true,
+  listening: true,
+  address: '',
+  port: 0,
+  srv_cfg: '',
+  data_granted: true,
+  port_granted: true,
+  address_guessed: false,
+  address_bridged: false,
+  snapshot_interval: 30,
+});
 const camera = (): PairedCamera => ({
   name: 'one',
   printer: 'printer',
   bound: true,
+  pairing_closed: false,
   connected: true,
   created: '2026-11-24T00:00:00Z',
   settings: { snapshot_interval: 30 },
@@ -89,19 +102,57 @@ describe('camera problem summary', () => {
       cameraProblems(
         undefined,
         {
+          ...status(),
           ready: false,
           listening: false,
-          address: '',
-          port: 0,
-          srv_cfg: '',
           data_granted: false,
           port_granted: false,
-          address_guessed: false,
-          snapshot_interval: 30,
         },
         true,
       ).map((p) => p.id),
     ).toEqual(['buddy-read', 'buddy-module']);
+  });
+  it('says the pairing window closed once the module says it has', () => {
+    const value = camera();
+    value.bound = false;
+    value.pairing_closed = true;
+    expect(cameraProblems(value, status(), false)).toEqual([
+      {
+        id: 'buddy-pairing-expired',
+        severity: 'warning',
+        key: 'buddy3d.problemPairingExpired',
+      },
+    ]);
+  });
+  it('keeps the plainer warning while the window is still open', () => {
+    const value = camera();
+    value.bound = false;
+    expect(cameraProblems(value, status(), false)).toEqual([
+      {
+        id: 'buddy-pairing',
+        severity: 'warning',
+        key: 'buddy3d.problemPairing',
+      },
+    ]);
+  });
+  it('follows the module and not the stamp, so the two clocks cannot disagree', () => {
+    // The module refuses the token by its own clock. A browser minutes ahead
+    // of it would otherwise send a person to pair again while the module still
+    // takes the token, and that pairing throws away a token already on the
+    // card.
+    const stale = camera();
+    stale.bound = false;
+    stale.created = '2020-01-01T00:00:00Z';
+    stale.pairing_closed = false;
+    expect(cameraProblems(stale, status(), false)[0]?.id).toBe('buddy-pairing');
+
+    const fresh = camera();
+    fresh.bound = false;
+    fresh.created = new Date().toISOString();
+    fresh.pairing_closed = true;
+    expect(cameraProblems(fresh, status(), false)[0]?.id).toBe(
+      'buddy-pairing-expired',
+    );
   });
 });
 describe('setupBlocked', () => {
@@ -114,6 +165,7 @@ describe('setupBlocked', () => {
     data_granted: true,
     port_granted: true,
     address_guessed: false,
+    address_bridged: false,
     snapshot_interval: 30,
     ...over,
   });
@@ -143,6 +195,7 @@ describe('setupChecks', () => {
     data_granted: true,
     port_granted: true,
     address_guessed: false,
+    address_bridged: false,
     snapshot_interval: 30,
     ...over,
   });
@@ -177,6 +230,29 @@ describe('setupChecks', () => {
     ).toEqual(['data']);
     expect(failed(status({ listening: false }))).toEqual(['listening']);
     expect(failed(status({ address: '' }))).toEqual(['address']);
+  });
+  it('fails a guessed address only this container reaches', () => {
+    const checks = setupChecks(
+      status({
+        address: '172.19.0.2',
+        address_guessed: true,
+        address_bridged: true,
+        srv_cfg: '',
+      }),
+    );
+    expect(checks.find((check) => check.id === 'address')).toMatchObject({
+      ok: false,
+      fix: 'buddy3d.check.address.bridged',
+      values: { address: '172.19.0.2', port: '9443' },
+    });
+  });
+  it('names the granted port when the address is a bridge one', () => {
+    const checks = setupChecks(
+      status({ address: '172.19.0.2', address_bridged: true, port: 9555 }),
+    );
+    expect(
+      checks.find((check) => check.id === 'address')?.values,
+    ).toEqual({ address: '172.19.0.2', port: '9555' });
   });
   it('hints at a guessed address without failing it', () => {
     const address = setupChecks(status({ address_guessed: true })).find(

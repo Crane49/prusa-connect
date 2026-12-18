@@ -12,7 +12,7 @@ rewrite:
 
 Your printers, accounts and uploaded files are in a few files beside the
 server, and the server is one binary. The Settings → Server → **Updates**
-page can verify a signed release and rehearse its migrations on snapshots. It
+page can verify a signed release and rehearse its migrations on a snapshot. It
 can also create a consistent online backup and apply or schedule the release.
 [Where your data lives](./install-from-a-release.md#where-your-data-lives)
 lists the underlying files.
@@ -58,6 +58,13 @@ checks every database, hashes every file and records the schema ledger in a
 private manifest. `backup list` and `backup restore <id>` inspect and restore
 those snapshots. Stop the server before restore.
 
+A history store or a module may declare a database whose file does not exist
+yet. The backup holds no copy of it and `backup create` names it. A restore
+of that backup removes a database created at that path since.
+A file that was only out of reach during the backup, such as one on a disk
+that was not mounted, is removed the same way. Read what `backup create`
+prints before you rely on the backup.
+
 A backup holds the password hashes of every account, so each command below
 makes an archive that only its owner can read. On Linux and macOS that is
 `umask 077`, which makes a new file private to the user who writes it.
@@ -74,9 +81,11 @@ Read the release notes of the new version first. Their **What changed**
 section lists the changes, and it says so when you have to change something.
 
 Open Settings → Server → **Updates**, choose a stable or beta release, and run
-**Prepare**. Preparation verifies the release's Ed25519 signature and checksum,
-checks the platform, build profile, disk, active prints and installed modules,
-then asks the candidate binary to rehearse migrations on database snapshots.
+**Prepare**. Preparation verifies the release's Ed25519 signature and checksum.
+It checks the platform, build profile, disk, active prints and installed
+modules. Then it asks the candidate binary to rehearse migrations on a snapshot
+of the server's own database. The print history and the module databases are not
+copied for it: each is migrated when the new version starts.
 Apply can run now, when all printers are idle, or at a chosen time.
 
 Immediately before replacement the server drains requests and modules, creates

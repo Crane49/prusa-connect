@@ -1028,7 +1028,7 @@ body {
   --grid-template-columns-account-identity: var(--spacing-profile-avatar)
     minmax(0, 1fr);
   --grid-template-columns-identity-fields: minmax(0, 6.875rem) minmax(0, 1fr);
-  --spacing-settings-header: 2.25rem;
+  --spacing-settings-header: 2.5rem;
   --spacing-settings-header-inset: 0.375rem;
   --spacing-settings-header-inline: 0.875rem;
   --container-form-control: 19.375rem;
@@ -1058,6 +1058,12 @@ body {
   );
   /* The material picker's results list scrolls inside this height. */
   --spacing-picker-list: 420px;
+  /* How wide the popover of a filament picker is: with a form in it, with
+     the list of materials, and each of the two with its details open. */
+  --spacing-picker-popover: 340px;
+  --spacing-picker-popover-list: 420px;
+  --spacing-picker-popover-open: 680px;
+  --spacing-picker-popover-list-open: 740px;
   --container-color-wheel: 240px;
   --grid-template-columns-label-field: auto minmax(0, 1fr);
   --grid-template-columns-content-action: minmax(0, 1fr) auto;
@@ -1073,6 +1079,12 @@ body {
   --text-identity-value--line-height: calc(1.25 / 0.8125);
   --text-base: calc(1.2rem * var(--density) * var(--text-scale));
   --text-base--line-height: calc(1.8 / 1.2);
+  /* A field a person types into, on a touch screen. iOS zooms the page when
+     focus lands in a field under 16px, and the text size a reader picks
+     scales every other step, so this one has a floor. A larger setting
+     still grows it. */
+  --text-field: max(16px, calc(1.2rem * var(--density) * var(--text-scale)));
+  --text-field--line-height: var(--text-base--line-height);
   --text-lg: calc(1.35rem * var(--density) * var(--text-scale));
   --text-lg--line-height: calc(2.1 / 1.35);
   --text-xl: calc(1.5rem * var(--density) * var(--text-scale));
@@ -1243,6 +1255,23 @@ body {
     )
   );
   gap: var(--spacing-section-inline);
+}
+
+/* Clips a box's painting and its hit area to its own border box. A linked
+   table row carries it, so the row's stretched link ends at the row even in
+   a browser that does not position anything against a `<tr>`. The bottom
+   edge sits one pixel out, so a collapsed bottom border does not cut a
+   row's inset focus ring. */
+@utility clip-to-box {
+  clip-path: inset(0 0 -1px);
+}
+
+/* A camera picture turned a quarter, inside an `@container-size` frame: as
+   wide as the frame is tall and as tall as it is wide, so the turned picture
+   fills the frame. */
+@utility quarter-turned {
+  width: 100cqh;
+  height: 100cqw;
 }
 
 :root {

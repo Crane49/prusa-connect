@@ -73,7 +73,14 @@ make changelog-check RANGE="$RANGE"
 echo "pre-push: commit message gates"
 make commit-style-check RANGE="$RANGE"
 
+# Checks 12 to 14 of the writing style gate read the files changed since a base.
+# The base is the start of RANGE, as in CI. Left unset, the script falls back to
+# the upstream or to origin/main.
 echo "pre-push: writing style gates"
+if [ -n "$RANGE" ]; then
+	WRITING_STYLE_BASE="${RANGE%%..*}"
+	export WRITING_STYLE_BASE
+fi
 make style-check
 
 echo "pre-push: Makefile gates"

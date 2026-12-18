@@ -3,6 +3,46 @@
 What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host.
 
+## 0.1.8 - 2026-12-18
+
+### Changed
+
+- The build tools use vite 8.3.7. The page itself does not change.
+
+## 0.1.7 - 2026-12-17
+
+### Changed
+
+- The steps for PrusaSlicer now name the file to set as HTTPS CA file when the setup wizard made the server's certificate. It is `prusa-connect-ca.crt` in PEM on Linux. On Windows and macOS, the file goes into the system's certificates.
+
+## 0.1.6 - 2026-12-16
+
+### Fixed
+
+- An upload from PrusaSlicer into a folder now lands in that folder of the printer's USB drive, at any size. Before, a file over 1 MiB got 413 and a smaller one 404. A folder the printer cannot open is refused with a message that says so, and the printer must already hold the folder. When the printer is still reading the folder after 15 seconds, the upload gets the busy 409 and a retry goes through once the read ends.
+
+### Changed
+
+- PrusaSlicer 2.6 and later now sends the file as a form too. So the limit of the form route applies to every upload from PrusaSlicer, and an upload needs twice its size on this server while it runs. An operator who removed that route has to allow it again. The PUT route stays for other PrusaLink clients and takes no folder.
+
+## 0.1.5 - 2026-12-16
+
+### Fixed
+
+- An upload now answers once the printer has taken the file. When the printer refuses it or does not answer in time, PrusaSlicer gets a 409 that says so, and nothing prints, where it showed the upload as done.
+
+## 0.1.4 - 2026-12-09
+
+### Fixed
+
+- When the printer or the server is busy, an upload now gets a 409 that tells PrusaSlicer to try again in a moment, not a generic server error.
+
+## 0.1.3 - 2026-12-09
+
+### Changed
+
+- Built with Go 1.27.5.
+
 ## 0.1.2 - 2026-11-25
 
 ### Added

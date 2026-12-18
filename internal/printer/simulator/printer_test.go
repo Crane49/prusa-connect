@@ -361,8 +361,9 @@ func TestStorageFaultsAreRefusedOnTheWire(t *testing.T) {
 			}
 		}
 
+		// The firmware answers a folder it made with a FILE_CHANGED, not FINISHED.
 		expect("a folder on a healthy stick", "CREATE_FOLDER",
-			map[string]any{"path": "/usb/models"}, "FINISHED", "")
+			map[string]any{"path": "/usb/models"}, "FILE_CHANGED", "")
 
 		printer.SetFreeSpace("/usb", 0)
 		expect("a folder on a full stick", "CREATE_FOLDER",

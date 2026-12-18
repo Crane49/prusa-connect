@@ -38,13 +38,23 @@ const sweepBudget = 30 * time.Second
 // closed by the next start.
 const sweepPage = 1000
 
-// closeOpenCommands terminates every invocation the store holds open.
+// closeOpenCommands terminates every invocation the last run left open: each
+// one the store holds open that held does not name as this process's. A nil
+// held names none.
 //
 // It is called once, by the history feed, as soon as a provider that folds
 // commands is serving. No earlier moment can ask the question. A reader that
 // connects before the sweep has run sees rows as open that are not.
+//
+// This process may already hold commands of its own by then. A print's start
+// is recorded when the print is accepted and stays open while its file moves,
+// so a print accepted before the sweep would be settled as server_restarted
+// and then settled again by its own outcome. The ids tell the two runs apart
+// and the request times do not: a host with no battery clock starts with its
+// clock behind the times the last run stored.
 func closeOpenCommands(
-	ctx context.Context, hub *stream.Hub, provider historyapi.Provider, log *slog.Logger,
+	ctx context.Context, hub *stream.Hub, provider historyapi.Provider, held func(string) bool,
+	log *slog.Logger,
 ) {
 	if !provider.Caps().Has(historyapi.CapCommands) {
 		// A provider that keeps the facts and no fold cannot say which
@@ -68,13 +78,14 @@ func closeOpenCommands(
 		return
 	}
 
-	if len(open.Commands) == 0 {
+	left := leftByLastRun(open.Commands, held)
+	if len(left) == 0 {
 		return
 	}
 
-	closing := make([]historyapi.Fact, 0, len(open.Commands))
+	closing := make([]historyapi.Fact, 0, len(left))
 
-	for _, one := range open.Commands {
+	for _, one := range left {
 		fact, ok := restartedFact(hub, one, log)
 		if !ok {
 			continue
@@ -100,6 +111,28 @@ func closeOpenCommands(
 		log.WarnContext(ctx, "more commands were left open than one sweep closes; "+
 			"the rest are closed by the next start", "closed", len(closing))
 	}
+}
+
+// leftByLastRun is the open commands held does not name.
+func leftByLastRun(open []historyapi.Command, held func(string) bool) []historyapi.Command {
+	left := make([]historyapi.Command, 0, len(open))
+
+	for _, one := range open {
+		if held == nil || !held(one.ID) {
+			left = append(left, one)
+		}
+	}
+
+	return left
+}
+
+// leaveOpen names the commands this process holds open, which the restart
+// sweep does not close. It is bound before any provider attaches.
+func (f *historyFeed) leaveOpen(held func(commandID string) bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.held = held
 }
 
 // restartedFact publishes one invocation's terminal frame and renders it as the

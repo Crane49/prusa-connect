@@ -19,6 +19,8 @@
    * would be saved here and never reach the drive.
    */
   const UPLOAD_ACCEPT = '.gcode,.bgcode,.bbf';
+  /** The same formats, spaced so the line that names them can wrap. */
+  const UPLOAD_FORMATS = UPLOAD_ACCEPT.split(',').join(', ');
 
   let {
     class: className,
@@ -58,8 +60,12 @@
       <h2 class="text-sm font-medium">
         {t('printerDetailFiles.upload.heading', { name: driveName })}
       </h2>
-      <!-- Its natural height rather than the listing's. -->
-      <FileDropzone accept={UPLOAD_ACCEPT} page {onFiles} />
+      <!-- The compact zone draws no formats line, so this names them. -->
+      <p class="text-xs text-muted-foreground">
+        {t('primitives.dropzone.accepted', { accept: UPLOAD_FORMATS })}
+      </p>
+      <!-- One line over the listing. -->
+      <FileDropzone accept={UPLOAD_ACCEPT} compact page {onFiles} />
       {#if keep}
         <SaveToStorage {...keep} />
       {/if}

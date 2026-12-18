@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf';
+  import { userEvent, within } from 'storybook/test';
 
   import { fakeDevice } from '../../../test/fakes';
   import PrinterFilesPanel from './printer-files-panel.svelte';
@@ -279,7 +280,43 @@
   <PrinterFilesPanel {device} {commands} files={source({ entries })} />
 </Story>
 
-<!-- Too narrow for the Modified column, so the toolbar offers the sort. -->
+<!-- The settings file is read-only, so its Delete is greyed out with why. -->
+<Story
+  name="A Delete The Printer Refuses"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole('button', {
+        name: 'Actions for prusa_printer_settings.ini',
+      }),
+    );
+  }}
+>
+  <PrinterFilesPanel {device} {commands} files={source({ entries })} />
+</Story>
+
+<!-- Ticked rows that cannot go keep the bar's Delete, and its info button is open on why. -->
+<Story
+  name="A Selection Nothing In Can Be Deleted"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole('checkbox', {
+        name: 'Select prusa_printer_settings.ini',
+      }),
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Why can it not be deleted?' }),
+    );
+  }}
+>
+  <PrinterFilesPanel {device} {commands} files={source({ entries })} />
+</Story>
+
+<!-- Too narrow for the Modified column, so the toolbar offers the sort and
+     each file shows its date under its name. -->
 <Story name="Sorted Newest First In A Narrow Pane" asChild>
   <div class="max-w-160">
     <PrinterFilesPanel {device} {commands} files={source({ entries })} />

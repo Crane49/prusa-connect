@@ -26,6 +26,30 @@ describe('the look', () => {
   });
 });
 
+describe('the panes', () => {
+  it('groups the choices under Look, Language and units, Start page and Lists', async () => {
+    await render(SettingsAppearanceScreen, {
+      props: { home: new Preferences(null) },
+    });
+
+    for (const title of ['Look', 'Language and units', 'Start page', 'Lists']) {
+      await expect
+        .element(page.getByText(title, { exact: true }))
+        .toBeVisible();
+    }
+    await expect
+      .element(
+        page
+          .getByRole('region', { name: 'Lists' })
+          .getByRole('group', { name: 'Rows per page' }),
+      )
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('group', { name: 'Time format' }))
+      .toBeVisible();
+  });
+});
+
 describe('the home choice', () => {
   it('offers the dashboard where the server keeps dashboards', async () => {
     await render(SettingsAppearanceScreen, {
@@ -34,6 +58,33 @@ describe('the home choice', () => {
 
     await expect
       .element(page.getByRole('radio', { name: 'Dashboard' }))
+      .toBeChecked();
+  });
+
+  it('offers three choices where the server keeps dashboards', async () => {
+    await render(SettingsAppearanceScreen, {
+      props: { home: new Preferences(null) },
+    });
+
+    await expect
+      .poll(() =>
+        page
+          .getByRole('radiogroup', { name: 'Start page' })
+          .getByRole('radio')
+          .elements(),
+      )
+      .toHaveLength(3);
+  });
+
+  it('shows a stored my-printer as Automatic', async () => {
+    const home = new Preferences({
+      getItem: () => 'my-printer',
+      setItem: () => undefined,
+    });
+    await render(SettingsAppearanceScreen, { props: { home } });
+
+    await expect
+      .element(page.getByRole('radio', { name: 'Automatic' }))
       .toBeChecked();
   });
 

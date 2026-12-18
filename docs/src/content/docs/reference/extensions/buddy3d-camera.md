@@ -13,13 +13,13 @@ Buddy3D camera is the server a Buddy3D camera talks to in place of Prusa's cloud
 
 To use it:
 
-1. Install it and approve the port it listens on: TCP `9443`, where cameras send their pictures. In a container, publish it, for example `9443:9443`.
+1. Install it and approve the port it listens on: TCP `9443`, where cameras send their pictures. In a container, publish it, for example `9443:9443`, and set the extension's `address` to this machine's address on your network. On a bridge network the container's own address is not one a camera reaches, so the page asks for the setting and gives no file until it is set.
 2. On a printer's Cameras tab, add a camera of the type Buddy3D camera, and pair it in the section under the camera.
 3. Type the Wi-Fi the camera joins, unless it keeps the one it has. Download `local_cfg.tar`, copy it to the root of the camera's SD card and start the camera. The camera needs firmware 3.1.7 or later.
 
 Once the camera connects, the section under it has three tabs. Control turns the camera and sets its infrared and video quality. Settings sets how often it sends a picture, the stream it runs, its timelapse and its speaker volume. Information shows its firmware, network and SD card. Changing anything takes a person who may operate the camera.
 
-A camera with the wrong time does not work, and says nothing about it. The extension is the cameras' time server by default, and its settings page says when the time server does not answer.
+A camera with the wrong time does not work, and says nothing about it. `srv_cfg.txt` names no time server, so a camera keeps its own, which needs the internet. On a network with no internet, check **Use a custom time server** when you pair the camera. Name one on your network, such as your router, or this server with `core.time_server.enabled` on.
 
 The README in `extensions/buddy3d-camera` describes the camera's protocol, the settings and the time server.
 
@@ -31,7 +31,7 @@ Takes the pictures of a Buddy3D camera on your network, without Prusa's cloud, a
 
 | | |
 |---|---|
-| version | 0.10.4 |
+| version | 0.11.4 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/buddy3d-camera` |
 | namespace | `com.github.aux.prusa3d.buddy3d-camera` |
@@ -49,7 +49,7 @@ Takes the pictures of a Buddy3D camera on your network, without Prusa's cloud, a
 
 ## What it needs {#what-it-needs}
 
-- a server release `>=0.1.0-beta.3`
+- a server release `>=0.1.0-beta.4`
 - the server methods `access.check`, `camera.accept`
 - the permissions `observe`, `operate`, approved at install
 - the TCP port 9443, `camera`, approved at install, for Buddy3D cameras send their pictures and open their sessions here
@@ -61,7 +61,7 @@ An operator writes them under `config:` in the extension's entry of the configur
 
 | key | type | default | what it sets |
 |---|---|---|---|
-| `address` | string | none | The address of this server that cameras connect to. Empty uses this machine's own address, shown in the field. Change it only when cameras reach this server at another address, then pair each camera again. |
+| `address` | string | none | The address of this server that cameras connect to. Empty uses this machine's own address, shown in the field, except in a container on a bridge network, where that address is the container's and no camera reaches it. Set it to this machine's address on your network there, or when cameras reach this server at another address, then pair each camera again. |
 | `snapshot_interval` | int | `30` | How often a camera sends a picture, in seconds, from 10 to 254. A camera can have its own interval, set over its picture. |
 
 ## Routes {#routes}

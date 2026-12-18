@@ -99,6 +99,16 @@ func (p *Printer) SetAcceptFirst(on bool) {
 	p.acceptFirst = on
 }
 
+// LoseFilamentEnd makes the printer end a load, unload or change without the
+// FINISHED that answers it. The filament still moves and the state still goes
+// back, so a host that waits for the answer alone waits for ever.
+func (p *Printer) LoseFilamentEnd() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.filamentEndLost = true
+}
+
 // ResponseDelay is the delay SetResponseDelay set.
 func (p *Printer) ResponseDelay() time.Duration {
 	p.mu.Lock()

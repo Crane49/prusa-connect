@@ -125,6 +125,14 @@
         <div class="flex flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <ClippedName name={row.nameOf(entry)} class="flex-1" />
           {@render badges()}
+          <!-- The date goes under the name where the pane has no room for
+               the Modified column, at the breakpoint that column uses. -->
+          {#if entry.modified !== undefined}
+            <span
+              class="basis-full text-xs font-normal text-muted-foreground @3xl/printer-file-listing:hidden"
+              >{formatDateTime(entry.modified)}</span
+            >
+          {/if}
         </div>
       {/if}
     </div>

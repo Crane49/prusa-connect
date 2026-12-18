@@ -3,15 +3,17 @@
   print it now, or only copy it to the printer. Confirm closes it, and the
   files go on their way where every other send is followed. Each action a
   module adds in the device-upload-action slot, such as Add to queue, is a
-  choice too: the file is copied, and the action runs while it is on its way.
+  choice too: the file is copied, and the action runs while it is on its way,
+  or once it lands when it goes straight to the printer.
 
   A printer prints one file at a time, so of several files the person picks
   the one to print, and the rest are only copied. Files of which none is a
   print file, such as a firmware image or a model, offer no print. One
-  firmware image alone can be flashed once it lands, on a printer that can
-  flash now, and the flash is picked when the dialog opens. A printer that
-  cannot start a print now says why, in the words the print dialog uses for
-  it. Cancel and closing the dialog send nothing.
+  firmware image, alone or among other files, can be flashed once it lands,
+  on a printer that can flash now. The other files are copied first, and the
+  flash is picked when the dialog opens only for a firmware image alone.
+  A printer that cannot start a print now says why, in the words the print
+  dialog uses for it. Cancel and closing the dialog send nothing.
 
   Files a module sent open it with that module's choice picked, and ask here
   whether to keep a copy in a storage, which the page asks beside its drop
@@ -42,12 +44,12 @@
   import type { DropChoiceProps } from './types';
 
   let {
-    names,
+    names: given,
     printer,
-    printTarget,
-    actions = [],
-    preset,
-    keep,
+    printTarget: givenTarget,
+    actions: givenActions = [],
+    preset: givenPreset,
+    keep: givenKeep,
     onConfirm,
     onFlash,
     onCancel,
@@ -55,6 +57,32 @@
 
   const keyOf = (action: { namespace: string; id: string }): string =>
     `action:${action.namespace}.${action.id}`;
+
+  // What the dialog was last opened with. The page clears `names` when the
+  // dialog closes, and the dialog stays in the page while it fades out, so
+  // what it shows is read from here and not from the props, which would draw
+  // "0 files" for the length of the fade.
+  let shown = $state.raw<
+    | {
+        names: readonly string[];
+        preset: DropChoiceProps['preset'];
+        keep: DropChoiceProps['keep'];
+        canFlash: boolean;
+        actions: NonNullable<DropChoiceProps['actions']>;
+        printTarget: DropChoiceProps['printTarget'];
+      }
+    | undefined
+  >(undefined);
+  const names = $derived(shown?.names);
+  const preset = $derived(shown?.preset);
+  const keep = $derived(shown?.keep);
+  // Whether the page offers the flash, the actions modules add and the
+  // printer to print on. They follow the page while the dialog is open and
+  // are kept as they were when the drop is cleared, which the page does
+  // together with clearing them.
+  const canFlash = $derived(shown?.canFlash ?? false);
+  const actions = $derived(shown?.actions ?? []);
+  const printTarget = $derived(shown?.printTarget);
 
   const count = $derived(names?.length ?? 0);
   const several = $derived(count > 1);
@@ -66,10 +94,13 @@
   const printable = $derived(
     printFiles.length > 0 && printTarget?.ready === true,
   );
-  const firmwareAlone = $derived(
-    count === 1 && isFirmwareName(names?.[0] ?? ''),
+  // The places of the firmware images. One image can be flashed, with the
+  // other files copied beside it; of several, no one is picked for the flash.
+  const firmwares = $derived(
+    (names ?? []).flatMap((name, at) => (isFirmwareName(name) ? [at] : [])),
   );
-  const flashable = $derived(firmwareAlone && onFlash !== undefined);
+  const firmwareOne = $derived(firmwares.length === 1);
+  const flashable = $derived(firmwareOne && canFlash);
 
   // Why Print now is not offered, said under it in place of what it does.
   const blocked = $derived.by((): string | undefined => {
@@ -90,32 +121,70 @@
   // greyed once the printer stops being able to flash, so the choices do not
   // vanish under the person.
   let offeredFlash = $state(false);
+  // Which of several files to print, by its place among the files dropped,
+  // so two files of the same name stay two. The first print file until the
+  // person picks another.
+  let chosen = $state<number | undefined>(undefined);
+  // The drop the pick was made for. A new drop, including one that replaces
+  // another in the same flush, is a new question and starts over.
+  let askedAbout: readonly string[] | undefined;
+  // The one $effect in this file that copies props into state, against the
+  // usual $derived. The page clears every prop when the dialog closes, and
+  // the dialog fades out afterwards, so what it shows must outlive the props
+  // going undefined, which a $derived cannot do.
   $effect.pre(() => {
-    if (names === undefined || picked !== undefined) return;
+    const dropped = given;
+    const preferred = givenPreset;
+    const kept = givenKeep;
+    const flashing = onFlash !== undefined;
+    const offered = givenActions;
+    const target = givenTarget;
+    if (dropped === undefined) {
+      askedAbout = undefined;
+
+      return;
+    }
+    shown = {
+      names: dropped,
+      preset: preferred,
+      keep: kept,
+      canFlash: flashing,
+      actions: offered,
+      printTarget: target,
+    };
+    if (askedAbout === dropped) return;
+    askedAbout = dropped;
+    chosen = undefined;
     picked = untrack(() => {
       if (preset !== undefined) return keyOf(preset);
 
       if (printable) return 'print';
 
-      return flashable ? 'flash' : 'copy';
+      // Flash is picked first only for a firmware image alone: among other
+      // files the person chooses it.
+      return flashable && count === 1 ? 'flash' : 'copy';
     });
     offeredFlash = untrack(() => flashable);
   });
   const choice = $derived(picked ?? 'copy');
-
-  // Which of several files to print, by its place among the files dropped,
-  // so two files of the same name stay two. The first print file until the
-  // person picks another.
-  let chosen = $state<number | undefined>(undefined);
   const printing = $derived(
     chosen !== undefined && printFiles.includes(chosen)
       ? chosen
       : (printFiles[0] ?? 0),
   );
 
+  // What the Flash choice says under it: why it is greyed, or what it does.
+  const flashNoteKey = $derived.by((): string => {
+    if (!flashable) return 'printerDetailFiles.drop.flashBlocked';
+
+    return several
+      ? 'printerDetailFiles.drop.flashRestNote'
+      : 'printerDetailFiles.drop.flashNote';
+  });
+
   // Flash stays in sight, greyed, once offered on a printer that stopped
   // being able to flash, so the person can pick the copy instead.
-  const flashShown = $derived(flashable || (firmwareAlone && offeredFlash));
+  const flashShown = $derived(flashable || (firmwareOne && offeredFlash));
 
   // Nothing to print or flash and no module's choice leaves the copy alone,
   // so there is nothing to pick and the button says what it does.
@@ -132,28 +201,20 @@
   const confirm = (): void => {
     if (stale) return;
     if (choice === 'flash') {
-      picked = undefined;
-      offeredFlash = false;
-      onFlash?.();
+      onFlash?.(firmwares[0] ?? 0);
 
       return;
     }
     const print = choice === 'print' ? printing : undefined;
     const action = actions.find((one) => keyOf(one) === choice);
-    picked = undefined;
-    chosen = undefined;
-    offeredFlash = false;
     onConfirm(print, action);
   };
 </script>
 
 <AlertDialog
-  open={names !== undefined}
+  open={given !== undefined}
   onOpenChange={(open: boolean) => {
     if (open) return;
-    picked = undefined;
-    chosen = undefined;
-    offeredFlash = false;
     onCancel();
   }}
 >
@@ -265,13 +326,15 @@
               class="mt-0.5"
             />
             <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span>{t('printerDetailFiles.drop.flash')}</span>
-              <span class="text-sm text-muted-foreground">
+              <span>
                 {t(
-                  flashable
-                    ? 'printerDetailFiles.drop.flashNote'
-                    : 'printerDetailFiles.drop.flashBlocked',
+                  several
+                    ? 'printerDetailFiles.drop.flashRest'
+                    : 'printerDetailFiles.drop.flash',
                 )}
+              </span>
+              <span class="text-sm text-muted-foreground">
+                {t(flashNoteKey)}
               </span>
             </span>
           </Label>

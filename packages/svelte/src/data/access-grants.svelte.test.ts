@@ -131,6 +131,49 @@ describe('AccessGrants', () => {
     expect(calls.writes).toEqual(['+viewer']);
   });
 
+  it('writes owner for the subject, reads again and reports the write', async () => {
+    const { client, calls } = stubClient([]);
+    const store = deviceStore(client);
+    await store.load();
+
+    const landed = await store.claimOwnership('p1', BOB);
+
+    expect(landed).toBe(true);
+    expect(calls.writes).toEqual(['+owner']);
+    expect(calls.reads).toBe(2);
+    expect(store.direct('p1', BOB)).toEqual(['owner']);
+  });
+
+  it('reports a refused claim and frees the row', async () => {
+    const { client } = stubClient([]);
+    const store = deviceStore({
+      ...client,
+      writeGrant: () =>
+        Promise.reject(new StubApiError('core.authz/ACCESS_DENIED')),
+    });
+    await store.load();
+
+    const landed = await store.claimOwnership('p1', BOB);
+
+    expect(landed).toBe(false);
+    expect(store.error?.code).toBe('core.authz/ACCESS_DENIED');
+    expect(store.busy('p1', BOB)).toBe(false);
+  });
+
+  it('ignores a second claim while the first is in flight', async () => {
+    const { client, calls } = stubClient([]);
+    const store = deviceStore(client);
+    await store.load();
+
+    const [first, second] = await Promise.all([
+      store.claimOwnership('p1', BOB),
+      store.claimOwnership('p1', BOB),
+    ]);
+
+    expect(calls.writes).toEqual(['+owner']);
+    expect([first, second]).toEqual([true, false]);
+  });
+
   it('keeps a refused read as a fault', async () => {
     const client: GrantsClient = {
       ...stubClient([]).client,

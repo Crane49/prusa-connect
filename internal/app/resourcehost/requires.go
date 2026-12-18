@@ -69,6 +69,7 @@ func Capabilities() []string {
 		deviceapi.MethodList, deviceapi.MethodGet, deviceapi.MethodCommand,
 		deviceapi.MethodApprove, deviceapi.MethodJobs, deviceapi.MethodFiles,
 		deviceapi.MethodPrint, deviceapi.MethodSend, deviceapi.MethodJobHistory,
+		deviceapi.MethodCommandUntilEnd, deviceapi.MethodStopTransfer, deviceapi.MethodPrintWithStartArgs,
 		storageapi.MethodStat, storageapi.MethodRead, storageapi.MethodList,
 		storageapi.MethodFetch, storageapi.MethodWrite, storageapi.MethodMove,
 		cameraapi.MethodAccept,

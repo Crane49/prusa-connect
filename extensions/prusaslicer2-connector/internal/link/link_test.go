@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -37,6 +39,13 @@ type fakeFleet struct {
 	printed []printed
 	landed  []printed
 	failed  error
+	// accepts is the time each print and each send was given to be accepted.
+	accepts []time.Duration
+	// folderErr is what Folder answers, and folderSlow makes it wait for its
+	// context to end first. folders records each target asked about.
+	folderErr  error
+	folderSlow bool
+	folders    []string
 }
 
 type printed struct {
@@ -51,9 +60,13 @@ func (f *fakeFleet) Printer(_ context.Context, _, id string) (link.Printer, erro
 	return f.printer, nil
 }
 
-func (f *fakeFleet) Print(_ context.Context, principal, id, storage, source, target string) error {
+func (f *fakeFleet) Print(
+	_ context.Context, principal, id, storage, source, target string, accept time.Duration,
+) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	f.accepts = append(f.accepts, accept)
 
 	if f.failed != nil {
 		return f.failed
@@ -67,9 +80,13 @@ func (f *fakeFleet) Print(_ context.Context, principal, id, storage, source, tar
 	return nil
 }
 
-func (f *fakeFleet) Send(_ context.Context, principal, id, storage, source, target string) error {
+func (f *fakeFleet) Send(
+	_ context.Context, principal, id, storage, source, target string, accept time.Duration,
+) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	f.accepts = append(f.accepts, accept)
 
 	if f.failed != nil {
 		return f.failed
@@ -78,6 +95,21 @@ func (f *fakeFleet) Send(_ context.Context, principal, id, storage, source, targ
 	f.landed = append(f.landed, printed{principal: principal, id: id, storage: storage, source: source, target: target})
 
 	return nil
+}
+
+func (f *fakeFleet) Folder(ctx context.Context, _, _, target string) error {
+	f.mu.Lock()
+	f.folders = append(f.folders, target)
+	err, slow := f.folderErr, f.folderSlow
+	f.mu.Unlock()
+
+	if slow {
+		<-ctx.Done()
+
+		return ctx.Err()
+	}
+
+	return err
 }
 
 type fakeAccess struct {
@@ -156,7 +188,7 @@ func newRig(t *testing.T) *rig {
 
 	service := link.New(link.Options{
 		Fleet: r.fleet, Access: fakeAccess{allowed: true}, Files: r.files,
-		Data: r.data, Version: "0.1.0",
+		Data: r.data, Version: "0.1.0", FolderWait: 50 * time.Millisecond,
 	})
 
 	r.handler = routes.New(routes.Host{
@@ -219,8 +251,8 @@ func TestTheVersionIsWhatPrusaSlicerTakesForPrusaLink(t *testing.T) {
 		t.Fatalf("version %v: PrusaSlicer needs api and a text that starts with PrusaLink", body)
 	}
 
-	if caps, _ := body["capabilities"].(map[string]any); caps["upload-by-put"] != true {
-		t.Fatalf("capabilities %v, want upload-by-put", body["capabilities"])
+	if caps, _ := body["capabilities"].(map[string]any); caps["upload-by-put"] != false {
+		t.Fatalf("capabilities %v, want upload-by-put false", body["capabilities"])
 	}
 
 	if body["hostname"] != "Workshop MK4" {
@@ -384,6 +416,7 @@ func TestOnlyARefusedPrintLeavesThePrintFolderAtOnce(t *testing.T) {
 	}{
 		{"taken name", link.ErrNameTaken, 0},
 		{"not ready", link.ErrNotReady, 0},
+		{"busy", link.ErrBusy, 0},
 		{"slicer gone", context.Canceled, 1},
 		{"wire failed", errors.New("wire: the session ended"), 1},
 	} {
@@ -525,7 +558,7 @@ func TestAStorageOtherThanLocalIsNotFound(t *testing.T) {
 }
 
 // formBody is the form PrusaSlicer 2.5 sends.
-func formBody(t *testing.T, startPrint, folder, name, content string) ([]byte, string) {
+func formBody(t *testing.T, startPrint, folder, name string) ([]byte, string) {
 	t.Helper()
 
 	var buf bytes.Buffer
@@ -539,7 +572,7 @@ func formBody(t *testing.T, startPrint, folder, name, content string) ([]byte, s
 		t.Fatal(err)
 	}
 
-	_, _ = part.Write([]byte(content))
+	_, _ = part.Write([]byte("G28\n"))
 	_ = writer.Close()
 
 	return buf.Bytes(), writer.FormDataContentType()
@@ -547,7 +580,7 @@ func formBody(t *testing.T, startPrint, folder, name, content string) ([]byte, s
 
 func TestAFormWithPrintTrueStartsThePrint(t *testing.T) {
 	r := newRig(t)
-	body, contentType := formBody(t, "true", "", "benchy.gcode", "G28\n")
+	body, contentType := formBody(t, "true", "", "benchy.gcode")
 	r.stage(body)
 
 	rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
@@ -571,7 +604,7 @@ func TestAFormWithPrintTrueStartsThePrint(t *testing.T) {
 
 func TestAFormWithPrintFalseLandsTheFile(t *testing.T) {
 	r := newRig(t)
-	body, contentType := formBody(t, "false", "", "benchy.gcode", "G28\n")
+	body, contentType := formBody(t, "false", "", "benchy.gcode")
 	r.stage(body)
 
 	rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
@@ -584,14 +617,178 @@ func TestAFormWithPrintFalseLandsTheFile(t *testing.T) {
 	}
 }
 
-func TestAFormWithAFolderIsRefused(t *testing.T) {
+// A form goes into the folder it names, with or without a print, and a
+// folder a Windows slicer writes with backslashes or one with a space and an
+// accent lands as written.
+func TestAFormLandsInItsFolder(t *testing.T) {
+	for _, tc := range []struct{ field, want string }{
+		{"plast/petg", "/usb/plast/petg/benchy.gcode"},
+		{"plast\\petg", "/usb/plast/petg/benchy.gcode"},
+		{"/plast/petg/", "/usb/plast/petg/benchy.gcode"},
+		{"Můj plast", "/usb/Můj plast/benchy.gcode"},
+	} {
+		for _, start := range []string{"true", "false"} {
+			t.Run(tc.field+" "+start, func(t *testing.T) {
+				r := newRig(t)
+				body, contentType := formBody(t, start, tc.field, "benchy.gcode")
+				r.stage(body)
+
+				rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+				if rec.Code != http.StatusCreated {
+					t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+				}
+
+				sent := slices.Concat(r.fleet.printed, r.fleet.landed)
+				if len(sent) != 1 || sent[0].target != tc.want || (start == "true") != (len(r.fleet.printed) == 1) {
+					t.Fatalf("printed %v, landed %v, want %s", r.fleet.printed, r.fleet.landed, tc.want)
+				}
+
+				if len(r.fleet.folders) != 1 || r.fleet.folders[0] != path.Dir(tc.want) {
+					t.Fatalf("asked about %v, want %s", r.fleet.folders, path.Dir(tc.want))
+				}
+			})
+		}
+	}
+}
+
+// A folder the printer cannot hold is refused before anything is read.
+func TestAFormWithABadFolderIsRefused(t *testing.T) {
+	for _, folder := range []string{
+		"a//b", ".", "..", "a/../b", "a:b", "a.", "a ", "a\x07b",
+		strings.Repeat("a", 249), strings.Repeat("a/", 520),
+	} {
+		t.Run(folder, func(t *testing.T) {
+			r := newRig(t)
+			body, contentType := formBody(t, "true", folder, "benchy.gcode")
+			r.stage(body)
+
+			rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+			if rec.Code != http.StatusBadRequest || len(r.fleet.printed) != 0 || len(r.fleet.folders) != 0 {
+				t.Fatalf("status %d, printed %v, asked %v", rec.Code, r.fleet.printed, r.fleet.folders)
+			}
+		})
+	}
+}
+
+func TestATargetOverTheCoresLimitIsRefused(t *testing.T) {
 	r := newRig(t)
-	body, contentType := formBody(t, "true", "parts", "benchy.gcode", "G28\n")
+	// Each segment is within its bound and the whole target is not.
+	folder := strings.Repeat(strings.Repeat("a", 200)+"/", 4) + strings.Repeat("b", 200)
+	body, contentType := formBody(t, "true", folder, strings.Repeat("n", 100)+".gcode")
 	r.stage(body)
 
 	rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
-	if rec.Code != http.StatusBadRequest || len(r.fleet.printed) != 0 {
-		t.Fatalf("status %d, printed %v", rec.Code, r.fleet.printed)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+	}
+}
+
+// A folder the printer did not open is a conflict that names it, and leaves
+// nothing behind: nothing sent, nothing in the print folder, incoming/ or the
+// Save to storage folder.
+func TestAFolderThatDidNotOpenIsAConflictAndLeavesNothing(t *testing.T) {
+	r := newRig(t)
+	r.keep(`{"storage": "local", "folder": "prints"}`)
+	r.fleet.folderErr = link.ErrNoFolder
+
+	for _, start := range []string{"true", "false"} {
+		body, contentType := formBody(t, start, "plast", "benchy.gcode")
+		r.stage(body)
+
+		rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+		}
+
+		want := "The printer could not open the folder plast on its USB drive. " +
+			"Create it there first, or leave the folder empty."
+		if got, _ := decode(t, rec)["message"].(string); got != want {
+			t.Fatalf("message %q, want %q", got, want)
+		}
+	}
+
+	if len(r.fleet.printed)+len(r.fleet.landed) != 0 || len(r.files.written) != 0 {
+		t.Fatalf("printed %v, landed %v, written %v", r.fleet.printed, r.fleet.landed, r.files.written)
+	}
+
+	for _, folder := range []string{"print", "incoming"} {
+		if entries, _ := os.ReadDir(filepath.Join(r.data, folder)); len(entries) != 0 {
+			t.Fatalf("%s/ keeps %d entries", folder, len(entries))
+		}
+	}
+}
+
+// A read the printer did not finish, or one that outlasts the wait, says
+// nothing about the folder and still holds the printer's command slot, so a
+// send would wait behind it. The upload gets the busy reply and nothing is
+// sent.
+func TestAFolderReadThatDoesNotFinishIsBusy(t *testing.T) {
+	for name, set := range map[string]func(*fakeFleet){
+		"unread": func(f *fakeFleet) { f.folderErr = link.ErrFolderUnread },
+		"slow":   func(f *fakeFleet) { f.folderSlow = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			set(r.fleet)
+
+			body, contentType := formBody(t, "false", "plast", "benchy.gcode")
+			r.stage(body)
+
+			rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+			if rec.Code != http.StatusConflict ||
+				decode(t, rec)["message"] != "The printer or the server is busy. Try again in a moment." {
+				t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+			}
+
+			if len(r.fleet.printed)+len(r.fleet.landed) != 0 || len(r.files.written) != 0 {
+				t.Fatalf("printed %v, landed %v, written %v", r.fleet.printed, r.fleet.landed, r.files.written)
+			}
+
+			for _, folder := range []string{"print", "incoming"} {
+				if entries, _ := os.ReadDir(filepath.Join(r.data, folder)); len(entries) != 0 {
+					t.Fatalf("%s/ keeps %d entries", folder, len(entries))
+				}
+			}
+		})
+	}
+}
+
+// The folder check keeps the answers of the other refusals.
+func TestAFolderCheckKeepsTheRefusalsOfTheDoor(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code int
+	}{
+		{link.ErrBusy, http.StatusConflict},
+		{link.ErrNotReady, http.StatusConflict},
+		{link.ErrDenied, http.StatusForbidden},
+	} {
+		t.Run(tc.err.Error(), func(t *testing.T) {
+			r := newRig(t)
+			r.fleet.folderErr = tc.err
+
+			body, contentType := formBody(t, "false", "plast", "benchy.gcode")
+			r.stage(body)
+
+			rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+			if rec.Code != tc.code || len(r.fleet.landed) != 0 {
+				t.Fatalf("status %d, landed %v", rec.Code, r.fleet.landed)
+			}
+		})
+	}
+}
+
+// An upload with no folder never asks the printer about one.
+func TestAnUploadWithNoFolderAsksNothing(t *testing.T) {
+	r := newRig(t)
+	r.fleet.folderErr = link.ErrNoFolder
+
+	body, contentType := formBody(t, "true", "", "benchy.gcode")
+	r.stage(body)
+
+	rec := r.do(http.MethodPost, formPath, nil, http.Header{"Content-Type": {contentType}})
+	if rec.Code != http.StatusCreated || len(r.fleet.folders) != 0 {
+		t.Fatalf("status %d, asked %v", rec.Code, r.fleet.folders)
 	}
 }
 
@@ -706,5 +903,124 @@ func TestTheSweepKeepsEveryPrintYoungerThanADay(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Join(data, "print"))
 	if err != nil || len(entries) != 3 {
 		t.Fatalf("the print folder holds %d entries, %v, want 3", len(entries), err)
+	}
+}
+
+// A second upload while the printer is still fetching one is a 409, not a
+// generic 503, so PrusaSlicer tells the person the printer is busy.
+func TestAPutToABusyPrinterIsAConflict(t *testing.T) {
+	r := newRig(t)
+	r.stage([]byte("G28\n"))
+	r.fleet.failed = link.ErrBusy
+
+	rec := r.do(http.MethodPut, "/printers/"+printer+"/api/v1/files/local/benchy.bgcode", nil, nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+	}
+
+	if !strings.Contains(rec.Body.String(), "busy") {
+		t.Errorf("body %s, want it to mention the printer is busy", rec.Body)
+	}
+}
+
+// clockedFiles is a storage whose write takes as long as the clock is moved
+// by, as one that is slow to write.
+type clockedFiles struct {
+	fakeFiles
+
+	clock *struct {
+		mu  sync.Mutex
+		now time.Time
+	}
+	takes time.Duration
+}
+
+func (f *clockedFiles) Write(ctx context.Context, principal, storage, file string, size int64, body io.Reader) error {
+	f.clock.mu.Lock()
+	f.clock.now = f.clock.now.Add(f.takes)
+	f.clock.mu.Unlock()
+
+	return f.fakeFiles.Write(ctx, principal, storage, file, size, body)
+}
+
+// serve answers one request and returns the status.
+func serve(handler http.Handler, req *http.Request) int {
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	return rec.Code
+}
+
+// The printer is given what is left of 55 s once the upload's own work is
+// done, and never less than 10 s, so the answer to PrusaSlicer aims to come
+// before a proxy that cuts a request at 60 s.
+func TestAnUploadPassesTheTimeItHasLeft(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		write time.Duration
+		keep  bool
+		want  time.Duration
+	}{
+		"no work before the printer":        {want: 55 * time.Second},
+		"a storage write of 20 s":           {write: 20 * time.Second, keep: true, want: 35 * time.Second},
+		"a storage write that takes 50 s":   {write: 50 * time.Second, keep: true, want: 10 * time.Second},
+		"a storage write that takes 100 s":  {write: 100 * time.Second, keep: true, want: 10 * time.Second},
+		"a write of a second leaves 54 s":   {write: time.Second, keep: true, want: 54 * time.Second},
+		"a kept upload that writes nothing": {keep: true, want: 55 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			clock := &struct {
+				mu  sync.Mutex
+				now time.Time
+			}{now: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+
+			fleet := &fakeFleet{printer: link.Printer{ID: printer, Name: "Workshop MK4", Model: "MK4", State: "IDLE"}}
+			files := &clockedFiles{clock: clock, takes: tc.write}
+			data := t.TempDir()
+
+			service := link.New(link.Options{
+				Fleet: fleet, Access: fakeAccess{allowed: true}, Files: files, Data: data, Version: "0.1.0",
+				Now: func() time.Time {
+					clock.mu.Lock()
+					defer clock.mu.Unlock()
+
+					return clock.now
+				},
+			})
+
+			handler := routes.New(routes.Host{
+				Principal: func(*http.Request) string { return alice },
+				BodyFile:  func(*http.Request) string { return "staged/BODY" },
+			}, func() *link.Service { return service })
+
+			if err := os.MkdirAll(filepath.Join(data, "staged"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(data, "staged", "BODY"), []byte("G28\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if tc.keep {
+				keep := httptest.NewRequest(http.MethodPut, keepPath, strings.NewReader(`{"storage": "local"}`))
+				if code := serve(handler, keep); code != http.StatusOK {
+					t.Fatalf("Save to storage was refused with %d", code)
+				}
+			}
+
+			req := httptest.NewRequest(http.MethodPut, "/printers/"+printer+"/api/v1/files/local/a.gcode", nil)
+			req.Header.Set("Print-After-Upload", "?1")
+
+			if code := serve(handler, req); code != http.StatusCreated {
+				t.Fatalf("the upload answered %d", code)
+			}
+
+			if len(fleet.accepts) != 1 || fleet.accepts[0] != tc.want {
+				t.Fatalf("the printer was given %v, want %v", fleet.accepts, tc.want)
+			}
+		})
 	}
 }

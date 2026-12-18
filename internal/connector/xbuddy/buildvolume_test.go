@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prusa3d/prusa-connect/internal/connector/xbuddy"
-	"github.com/prusa3d/prusa-connect/internal/printer/profile"
 )
 
 // TestEveryBuildVolumeNamesAProfiledModel holds the table to the models this
@@ -15,7 +14,7 @@ import (
 func TestEveryBuildVolumeNamesAProfiledModel(t *testing.T) {
 	t.Parallel()
 
-	registry, err := profile.Builtin()
+	registry, err := xbuddy.NewDriver(xbuddy.ModeNone, 1, 0, "", nil).Profiles()
 	require.NoError(t, err)
 
 	models := registry.Models()

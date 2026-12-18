@@ -4,6 +4,36 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.1.15 - 2026-12-18
+
+### Changed
+
+- The build tools use vite 8.3.7. The page itself does not change.
+
+## 0.1.14 - 2026-12-16
+
+### Changed
+
+- The lint tools use semver 7.8.6, which fixes CVE-2026-137201. The page itself does not change.
+
+## 0.1.13 - 2026-12-11
+
+### Changed
+
+- The tabs of the printer logs page are drawn as one segmented control.
+
+## 0.1.12 - 2026-12-10
+
+### Fixed
+
+- The page calls the module's routes under the namespace the module is installed under. Before, a copy installed under another namespace, such as a fork, sent them to `com.github.aux.prusa3d.buddy-debug-logs`.
+
+## 0.1.11 - 2026-12-09
+
+### Changed
+
+- Built with Go 1.27.5.
+
 ## 0.1.10 - 2026-11-17
 
 ### Changed

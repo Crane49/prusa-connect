@@ -28,7 +28,7 @@ A catalogue of filament materials, and the spools a person has of them.
 
 | | |
 |---|---|
-| version | 0.3.1 |
+| version | 0.4.2 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/materials` |
 | namespace | `com.github.aux.prusa3d.materials` |
@@ -50,6 +50,7 @@ It connects outside Prusa Connect to:
 - **Locations**: a tab on the module's page under Settings, Extensions
 - **Tools**: a tab of its own on each printer's page
 - **`printer-positions`**: a component other modules may draw on their own pages
+- **`filament-picker`**: a component other modules may draw on their own pages
 
 ## What it needs {#what-it-needs}
 
@@ -106,6 +107,7 @@ Every path is under `/api/v1/modules/com.github.aux.prusa3d.materials`. The exte
 | `GET /printers/{device}/tools` | A printer's tools. |
 | `DELETE /printers/{device}/tools/{tool}` | Unassign a tool. |
 | `PUT /printers/{device}/tools/{tool}` | Assign a material or a spool. |
+| `DELETE /printers/{device}/tools/{tool}/pending` | Cancel a choice made during a load. |
 | `POST /printers/{device}/tools/{tool}/spool` | Add the spool a printer read. |
 | `GET /spools` | Every spool in stock. |
 | `POST /spools` | Add spools. |

@@ -351,6 +351,34 @@ func TestAnApprovedInstallSaysExactlyWhatItGave(t *testing.T) {
 	require.Equal(t, []string{"permission observe", "permission operate"}, withheld)
 }
 
+// TestACameraTypeModuleIsNotSaidToHaveOperateWithheld covers the half of this
+// the extensions page reads. The install answer's withheld list is what that
+// page draws, and a non-empty one turns the whole outcome into a warning. A
+// module offering a camera type must name operate, and the camera's type
+// authorizes it with no grant written (ADR-20261106-km2 rule 7), so nothing was
+// withheld from it.
+func TestACameraTypeModuleIsNotSaidToHaveOperateWithheld(t *testing.T) {
+	t.Parallel()
+
+	asking := manifest.Manifest{
+		Permissions: []string{"observe", "operate"},
+		CameraTypes: []manifest.CameraType{{Name: "buddy3d", Title: "Buddy3D camera"}},
+	}
+
+	given, withheld := approvedOf(asking, theNamespace, []authz.Action{authz.ActionObserve})
+
+	require.Empty(t, withheld, "the camera type authorizes operate, so nothing was withheld")
+
+	// Scoped, because the same action gates the fleet, the files and the
+	// commands of a printer, and those still take a grant on that printer. A
+	// module that offers a camera type and also acts on printers would read a
+	// plain "permission operate" as more than it holds.
+	require.Equal(t, []string{
+		"permission observe",
+		"permission operate on the cameras of its own types",
+	}, given)
+}
+
 // A sound release this server cannot write into its modules directory is the
 // server's failure, and says which directory to fix. It is not a request the
 // caller got wrong: a read-only core.modules answered REQUEST_INVALID before.

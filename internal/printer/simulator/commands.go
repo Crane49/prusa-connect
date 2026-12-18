@@ -58,6 +58,7 @@ const (
 	eventInfo         = "INFO"
 	eventJobInfo      = "JOB_INFO"
 	eventFileInfo     = "FILE_INFO"
+	eventFileChanged  = "FILE_CHANGED"
 	eventTransferInfo = "TRANSFER_INFO"
 	// The three ways a transfer ends. FINISHED is the only one that means the
 	// file is on the storage.
@@ -148,6 +149,12 @@ var writingCommands = map[string]bool{
 // delay on the JSON path alone would leave part of the command surface unable
 // to reach a host-side timeout.
 func (p *Printer) serve(ctx context.Context, conn *websocket.Conn, f frame) error {
+	// A load or unload runs as a background G-code, and the firmware refuses
+	// every command until it ends, with no reason (Planner::command).
+	if f.kind != frameTransfer && f.kind != frameDebug && p.filamentRunning() {
+		return p.reject(conn, f.id, "")
+	}
+
 	switch f.kind {
 	case frameJSON:
 		p.waitResponseDelay(ctx)
@@ -155,6 +162,7 @@ func (p *Printer) serve(ctx context.Context, conn *websocket.Conn, f frame) erro
 		return p.serveJSON(ctx, conn, f)
 	case frameGCode, frameForced:
 		p.waitResponseDelay(ctx)
+		p.logGCode(ctx, f.payload)
 
 		return p.serveGCode(conn, f)
 	case frameTransfer:
@@ -333,11 +341,18 @@ func (p *Printer) serveGCode(conn *websocket.Conn, f frame) error {
 	p.noteMetricsConfig(f.payload)
 
 	answer := map[string]any{AnswerKey: p.gcodeAnswer(f.payload)}
+	started := p.beginFilament(f.id, f.payload)
 
 	if err := p.send(conn, event{
 		Event: eventAccepted, CommandID: &f.id, State: p.State(), Data: answer,
 	}); err != nil {
 		return err
+	}
+
+	// The firmware sends FINISHED once the load or unload has run: see
+	// finishFilament.
+	if started {
+		return nil
 	}
 
 	return p.send(conn, event{
@@ -382,6 +397,12 @@ func (p *Printer) dispatch(ctx context.Context, conn *websocket.Conn, id uint32,
 		if !p.createFolder(pathArgument(command.Kwargs)) {
 			return p.reject(conn, id, ReasonFileExists)
 		}
+
+		// The firmware's answer is the FILE_CHANGED, with no FINISHED.
+		return p.send(conn, event{
+			Event: eventFileChanged, CommandID: &id, State: p.State(),
+			Data: p.createdFolderData(pathArgument(command.Kwargs)),
+		})
 	case "DELETE_FILE":
 		if !p.removeEntry(pathArgument(command.Kwargs), false) {
 			return p.reject(conn, id, ReasonFileNotFound)
@@ -562,6 +583,19 @@ func wait(ctx context.Context, delay time.Duration) {
 	case <-ctx.Done():
 	case <-timer.C:
 	}
+}
+
+// logGCode writes the line a G-code frame carried, at the debug level. A
+// person who tests a command wants to see the line the server made of it,
+// and the printer answers the same whatever its words were.
+func (p *Printer) logGCode(ctx context.Context, line []byte) {
+	if p.log == nil {
+		return
+	}
+
+	p.log.DebugContext(ctx, "simulated printer received G-code",
+		slog.String("fingerprint", p.cfg.Fingerprint),
+		slog.String("gcode", string(line)))
 }
 
 func (p *Printer) logRefusal(ctx context.Context, command, reason string) {

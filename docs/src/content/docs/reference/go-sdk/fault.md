@@ -158,8 +158,8 @@ AuthTokenInvalid refuses a token this server did not issue, or one that has been
 ```go
 var AuthLoginRefused = Register(DomainAuth(), "LOGIN_REFUSED", statusUnauthorized, Document(
     "The username or password is wrong",
-    "Type the username and the password again. An administrator sets a new password "+
-        "for an account whose password nobody has.",
+    "Type the username and the password again. If you forgot the password, ask an "+
+        "administrator to set a new one.",
     RetryNever,
     RedactDetail,
 ))
@@ -469,16 +469,18 @@ var PrinterFileNameTaken = Register(DomainPrinter(), "FILE_NAME_TAKEN", statusCo
     "A file of that name is already on the printer",
     "Ask the person whether to replace the file on the printer. If they agree, send the same "+
         "request again with replace set to true, which deletes the printer's file first. Otherwise "+
-        "send the file under another name.",
+        "send the file under another name. When folder is true, a folder has that name and replace "+
+        "does not remove it: send the file under another name, or delete the folder first.",
     RetryNever,
     ShowDetail,
     "device_id",
     "path",
     "read_only",
+    "folder",
 ))
 ```
 
-PrinterFileNameTaken refuses to send a file to a name the printer's storage already holds. The printer refuses such a transfer itself, and replacing its file deletes something the person may want, so the person is asked first and the request carries replace when they agree. read\_only is true for a file the printer refuses to delete now, such as one open on its screen or still arriving, which is not offered to replace.
+PrinterFileNameTaken refuses to send a file to a name the printer's storage already holds. The printer refuses such a transfer itself, and replacing its file deletes something the person may want, so the person is asked first and the request carries replace when they agree. read\_only is true for a file the printer refuses to delete now, such as one open on its screen or still arriving, which is not offered to replace. folder is true when a folder has the name. A folder is never deleted to make room, so replace cannot help.
 
 ### `PrinterJobNotFound` {#fault-printerjobnotfound}
 
@@ -663,6 +665,54 @@ var StorageExtensionNotAllowed = Register(DomainStorage(), "EXTENSION_NOT_ALLOWE
 ```
 
 StorageExtensionNotAllowed rejects an upload whose extension is outside the allow-list the storage was configured with.
+
+### `StorageFileNameTaken` {#fault-storagefilenametaken}
+
+```go
+var StorageFileNameTaken = Register(DomainStorage(), "FILE_NAME_TAKEN", statusConflict, Document(
+    "A file of that name is already in the storage",
+    "Ask the person whether to replace the file. If they agree, send the same request again "+
+        "with replace set to true. Otherwise use another name.",
+    RetryNever,
+    ShowDetail,
+    "storage_id",
+    "path",
+))
+```
+
+StorageFileNameTaken refuses a write to a name the storage already holds. Replacing a file deletes something the person may want, so the person is asked first and the request carries replace when they agree.
+
+### `StorageFolderNameTaken` {#fault-storagefoldernametaken}
+
+```go
+var StorageFolderNameTaken = Register(DomainStorage(), "FOLDER_NAME_TAKEN", statusConflict, Document(
+    "A folder holds that name, or a folder is moved onto a file",
+    "Use another name. A folder is never replaced and never replaces a file, so sending the "+
+        "request again with replace set to true gets the same answer.",
+    RetryNever,
+    ShowDetail,
+    "storage_id",
+    "path",
+))
+```
+
+StorageFolderNameTaken refuses a write or a move onto a name a folder holds, and a move of a folder onto a name a file holds. A folder is never replaced and never replaces a file, so replace does not change the answer.
+
+### `StorageNotAPrintFile` {#fault-storagenotaprintfile}
+
+```go
+var StorageNotAPrintFile = Register(DomainStorage(), "NOT_A_PRINT_FILE", statusBadRequest, Document(
+    "The file is not a print file",
+    "Upload G-code or binary G-code. A file with a print extension must start like one: "+
+        "binary G-code, or text with a G-code comment or command in its first 4 KiB.",
+    RetryNever,
+    ShowDetail,
+    "storage_id",
+    "path",
+))
+```
+
+StorageNotAPrintFile refuses a file with a print extension whose first bytes are neither binary G-code nor G-code text.
 
 ### `StorageNoSpace` {#fault-storagenospace}
 

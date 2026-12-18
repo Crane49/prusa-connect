@@ -44,6 +44,9 @@ const LINKED_PACKAGES = fileURLToPath(
   new URL('../../packages', import.meta.url),
 );
 
+/** The folders of `packages/` that dev reads from `src/`. */
+const SOURCE_PACKAGES = ['svelte', 'typescript'];
+
 /**
  * Where the dev server answers for a file it resolved. The `?v=` a resolver
  * appends is part of the address and is kept: the same file under two query
@@ -77,7 +80,7 @@ const fromSource = (command: 'build' | 'serve'): boolean =>
  * checkout's `packages/` directory, this one's unless another is named.
  */
 export const sourceAliases = (packages = LINKED_PACKAGES): Alias[] =>
-  ['svelte', 'typescript'].flatMap((dir) => {
+  SOURCE_PACKAGES.flatMap((dir) => {
     const root = join(packages, dir);
     const { name, exports } = JSON.parse(
       readFileSync(join(root, 'package.json'), 'utf8'),
@@ -191,6 +194,14 @@ export const importMap = ({ page = 'index.html' } = {}): Plugin => {
 
     configureServer: (dev) => {
       server = dev;
+      // A file outside the app's root is watched only after the server loads
+      // it, and a git checkout, which deletes and recreates a file, ends that
+      // watch. Watching the directory sees the new file.
+      if (fromSource('serve')) {
+        for (const dir of SOURCE_PACKAGES) {
+          dev.watcher.add(join(LINKED_PACKAGES, dir, 'src'));
+        }
+      }
     },
 
     buildStart: {

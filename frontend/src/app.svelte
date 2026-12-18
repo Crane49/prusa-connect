@@ -5,7 +5,6 @@
   import {
     AppSettings,
     DeviceIssues,
-    deviceThumbnailUrlOf,
     DeviceModels,
     DeviceStates,
     downloadDiagnostics,
@@ -47,10 +46,13 @@
   import { isolateModuleTabs } from './lib/isolation';
   import AppWaiting from './lib/app-waiting.svelte';
   import { isEmbedded } from './lib/embed';
+  import { homePrinterIn, homeShapeOf } from './lib/home';
   import { hostOf } from './lib/host';
   import EmbedFrame from './lib/embed-frame.svelte';
   import FirstRun from './lib/first-run.svelte';
+  import PairInBrowser from './lib/pair-in-browser.svelte';
   import { saveBlob } from './lib/download';
+  import { printerThumbnails } from './lib/thumbnail';
   import { entries, log, navigate } from './lib/log';
   import { APP_NAMESPACE, applyDefaultLocale, chooseLocale } from './lib/i18n';
   import {
@@ -62,12 +64,14 @@
     routes,
     settingsRoute,
   } from './lib/routes';
+  import { documentTitle, pageTitle, type TitleNames } from './lib/page-title';
   import PersonScreen from './lib/person-screen.svelte';
   import { readRestartAccess } from './lib/restart-access';
   import { slicerBridge } from './lib/slicer/bridge';
   import SlicerWaiting from './lib/slicer/slicer-waiting.svelte';
   import { AppVersion } from './lib/stores/app-version.svelte';
   import { type AppContext, type AppScreen, screenFor } from './lib/screens';
+  import NotFound from './lib/screens/not-found.svelte';
   import { LiveUpdates } from './lib/stores/live-updates.svelte';
   import { debounced, moduleRefresh } from './lib/stores/module-refresh';
   import {
@@ -102,8 +106,7 @@
   const {
     navigation,
     useServerAppearance = false,
-    deviceThumbnail = (deviceId, path) =>
-      deviceThumbnailUrlOf(client, deviceId, path),
+    deviceThumbnail = printerThumbnails(client),
     startPage = (address) => {
       globalThis.location.replace(address);
     },
@@ -194,12 +197,32 @@
   const preferences = new Preferences();
   // The root draws the dashboard when that is the home page, so the rail
   // marks Dashboards there.
-  const railPath = $derived(
-    router.path === PATHS.home &&
+  // With one or two printers the Printers entry points at the home printer,
+  // so every page of the printers area marks it.
+  const printersEntry = $derived.by(() => {
+    if (
+      homeShapeOf({ fleet: person.fleet, preferences, settings }) !== 'personal'
+    ) {
+      return PATHS.printers;
+    }
+    const id = homePrinterIn({ fleet: person.fleet, preferences });
+
+    return id === undefined ? PATHS.printers : printerHref(id);
+  });
+  const railPath = $derived.by(() => {
+    if (
+      router.path === PATHS.home &&
       homeOn(preferences.home, settings.dashboards) === 'dashboard'
-      ? PATHS.dashboards
-      : router.path,
-  );
+    ) {
+      return PATHS.dashboards;
+    }
+    const inPrinters =
+      router.path === PATHS.printers || router.path.startsWith('/printers/');
+
+    return inPrinters && printersEntry !== PATHS.printers
+      ? printersEntry
+      : router.path;
+  });
   const session = new Session(client);
   // Inside PrusaSlicer the slicer signs the person in, so the page waits for
   // the slicer's page session cookie instead of offering the sign-in form.
@@ -329,8 +352,53 @@
 
   const host = $derived(window.location.host);
 
+  // What the tab names a page by, read from the stores above. Each lookup is
+  // empty until its store has loaded, and the page then shows its generic
+  // label.
+  const firstNamed = (...names: (string | undefined)[]): string | undefined =>
+    names.find((name) => name !== undefined && name !== '');
+  const titleNames: TitleNames = {
+    printer: (id) => person.fleet.device(id)?.name,
+    person: (id) => {
+      const account = person.accounts.items.find((row) => row.id === id);
+
+      return firstNamed(account?.display_name, account?.username);
+    },
+    dashboard: (id) =>
+      person.dashboards.rows.find((row) => row.id === id)?.name,
+    module: (namespace) => {
+      const item = person.modules.items.find(
+        (row) => row.namespace === namespace,
+      );
+
+      return firstNamed(item?.module?.title, item?.name);
+    },
+    modulePage: (namespace, path) =>
+      person.modules.pages.find(
+        (page) => page.namespace === namespace && page.path === path,
+      )?.title,
+    storage: (id) =>
+      person.storage.storages.find((row) => row.name === id)?.display_name,
+    answers: (pattern) => screenFor(pattern) !== NotFound,
+    dashboardsOn: () => settings.dashboards,
+    diagnosticsOn: () => settings.diagnostics,
+    upgradesOn: () => settings.upgrades,
+    homeOnDashboard: () =>
+      settings.asked &&
+      homeOn(preferences.home, settings.dashboards) === 'dashboard',
+    homeDashboard: () =>
+      person.dashboards.dashboardId ?? person.dashboards.defaultId ?? undefined,
+    fleetHome: () =>
+      person.dashboards.listed && person.dashboards.rows.length === 0,
+  };
+
+  // PrusaSlicer holds the account and has a sign-out of its own, and it is
+  // sent no message when the page ends its session. A menu item on the page
+  // would leave the slicer signed in and the page waiting.
+  const offersSignOut = hostOf(window)?.name !== 'slicer';
+
   const ctx: AppContext = {
-    deviceThumbnail: (deviceId, path) => deviceThumbnail(deviceId, path),
+    deviceThumbnail: (...asked) => deviceThumbnail(...asked),
     get fleet() {
       return person.fleet;
     },
@@ -394,6 +462,9 @@
     },
     get allowedOrigins() {
       return person.allowedOrigins;
+    },
+    get printerAddress() {
+      return person.printerAddress;
     },
     get health() {
       return person.health;
@@ -465,6 +536,17 @@
 
   // A server with no decision recorded answers `core.auth/SETUP_PENDING`.
   const firstRun = $derived(session.setupState?.state === 'pending');
+
+  // Only a signed-in person has pages: before that, and during the first run,
+  // the tab carries the server's name alone.
+  const tabTitle = $derived(
+    documentTitle(
+      session.status === 'signed-in' && !firstRun
+        ? pageTitle(router.pattern, router.params, titleNames)
+        : undefined,
+      settings.title,
+    ),
+  );
 
   $effect(() => {
     void session.readSetup().then(() => session.read());
@@ -631,6 +713,10 @@
   });
 </script>
 
+<svelte:head>
+  <title>{tabTitle}</title>
+</svelte:head>
+
 <!-- The screen, inside the app shell or inside the embed frame. -->
 {#snippet screen()}
   <!-- A screen that throws leaves the navigation standing, and going to
@@ -719,6 +805,14 @@
         await session.read();
       }}
     />
+  {:else if session.status === 'signed-out' && embedded && router.pattern === PATHS.pair && hostOf(window)?.name !== 'slicer' && (hostOf(window)?.name === 'app' || session.redirectProvider !== undefined)}
+    <!-- A provider's sign-in cannot finish in an app's web view, and an app still pairing has no session to give the page. -->
+    <EmbedFrame>
+      <PairInBrowser
+        code={new URLSearchParams(router.search).get('code') ?? ''}
+        origin={location.origin}
+      />
+    </EmbedFrame>
   {:else if session.status === 'signed-out' && bridge !== undefined && hostOf(window)?.name === 'app'}
     <EmbedFrame><AppWaiting stale={slicerStale} /></EmbedFrame>
   {:else if session.status === 'signed-out' && bridge !== undefined}
@@ -731,11 +825,12 @@
         ? 'refused'
         : session.ended}
       busy={session.busy}
-      failure={signInFailure}
+      failure={signInFailure ?? (session.cookieLost ? 'cookie' : undefined)}
       error={session.error}
       redirectProvider={session.redirectProvider}
       onRedirect={signInThroughProvider}
       onSignIn={(username: string, password: string) => {
+        signInFailure = undefined;
         void session.signIn(username, password);
       }}
     />
@@ -747,7 +842,7 @@
     <AppShell
       productName={settings.title}
       navItems={withModuleNav(
-        routes(settings.dashboards),
+        routes(settings.dashboards, printersEntry),
         moduleNav(person.modules.pages),
       )}
       navGroups={navGroups()}
@@ -766,12 +861,14 @@
       sends={person.sends}
       principal={session.principal?.name ?? session.principal?.id}
       principalDetail={session.principal?.email}
-      onSignOut={() => {
-        void session.signOut().then(() => {
-          const shownBy = hostOf(window);
-          if (shownBy?.name === 'app') shownBy.post({ action: 'LOGOUT' });
-        });
-      }}
+      onSignOut={offersSignOut
+        ? () => {
+            void session.signOut().then(() => {
+              const shownBy = hostOf(window);
+              if (shownBy?.name === 'app') shownBy.post({ action: 'LOGOUT' });
+            });
+          }
+        : undefined}
     >
       {#snippet banner()}
         {#if settings.safeMode !== undefined}

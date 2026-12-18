@@ -61,7 +61,9 @@ type gcodeFleetStub struct {
 	refuseAt map[string]error
 	notOKAt  map[string]bool
 	reasonAt map[string]string
-	received []PrinterCommand
+	// runningAt is the lines whose end the printer did not report in time.
+	runningAt map[string]bool
+	received  []PrinterCommand
 }
 
 func (f *gcodeFleetStub) Get(_ context.Context, _ string, id string) (Device, error) {
@@ -88,6 +90,10 @@ func (f *gcodeFleetStub) Command(
 
 	if f.notOKAt[line] {
 		return PrinterResult{OK: false, MachineReason: f.reasonAt[line]}, nil
+	}
+
+	if f.runningAt[line] && cmd.AwaitEndMS > 0 {
+		return PrinterResult{OK: true, Running: true}, nil
 	}
 
 	return PrinterResult{OK: true}, nil
@@ -233,6 +239,53 @@ func TestAPrinterRefusalStopsTheSequenceToo(t *testing.T) {
 	require.Equal(t, stepRefused, outcome.Steps[1].Status)
 	require.Equal(t, stepNotAttempted, outcome.Steps[2].Status)
 	require.Len(t, fleet.received, 2)
+}
+
+// A run that waits for each line's end carries the wait to every line, and a
+// line whose end did not come in time is running and stops the run: the
+// printer may still be carrying it out, and the next line is not the caller's
+// to send until it ends.
+func TestALineStillRunningStopsASequenceThatWaitsForEachEnd(t *testing.T) {
+	t.Parallel()
+
+	fleet := &gcodeFleetStub{
+		printer:   devPrinter(),
+		runningAt: map[string]bool{"G1 Z150 F600": true},
+	}
+	server := gcodeServer(t, fleet, gcodeManager())
+
+	rec := call(t, server.Handler(), http.MethodPost, gcodePath(),
+		`{"lines":["G28","G1 Z150 F600","M84"],"await_end_ms":20000}`)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	outcome := decodeOutcome(t, rec.Body.Bytes())
+	require.True(t, outcome.Stopped)
+	require.Equal(t, 1, outcome.Completed)
+	require.Equal(t, stepAccepted, outcome.Steps[0].Status)
+	require.Equal(t, stepRunning, outcome.Steps[1].Status)
+	require.Equal(t, stepNotAttempted, outcome.Steps[2].Status)
+
+	require.Len(t, fleet.received, 2)
+
+	for _, sent := range fleet.received {
+		require.Equal(t, 20000, sent.AwaitEndMS, "a line was sent without the run's wait")
+	}
+}
+
+// A wait over the longest a caller may ask for is refused before any line is
+// sent.
+func TestAWaitOverTheLongestIsRefused(t *testing.T) {
+	t.Parallel()
+
+	fleet := &gcodeFleetStub{printer: devPrinter()}
+	server := gcodeServer(t, fleet, gcodeManager())
+
+	rec := call(t, server.Handler(), http.MethodPost, gcodePath(),
+		`{"lines":["G28"],"await_end_ms":60001}`)
+
+	require.NotEqual(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Empty(t, fleet.received)
 }
 
 // TestARefusedLineCarriesThePrintersOwnWords reads the published gcode

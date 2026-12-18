@@ -718,3 +718,163 @@ test('a load does not tie the effect that calls it to the settings', async () =>
   expect(getServerVersion).toHaveBeenCalledTimes(1);
   cleanup();
 });
+
+test('keeps the error of a failed action when the room is read again', async () => {
+  const failed = {
+    failure: 'upgrade: migration rehearsal: exit status 1',
+    from_version: '1.2.0',
+    id: 'online-1',
+    revision: 4,
+    schema: 1,
+    staged_binary: '/updates/candidate',
+    state: 'failed-before-swap',
+    to_version: '1.3.0',
+    updated_at: '2026-12-14T12:00:00Z',
+  };
+  let refuse = true;
+  const failingClient = {
+    getServerVersion: vi.fn(() => Promise.resolve({ version: '1.2.0' })),
+    getServerUpgrade: vi.fn(() => Promise.resolve(failed)),
+    listServerUpgradeReleases: vi.fn(() => Promise.resolve([])),
+    listServerUpgradeHistory: vi.fn(() => Promise.resolve([])),
+    listServerBackups: vi.fn(() => Promise.resolve([])),
+    prepareServerUpgrade: vi.fn(() =>
+      refuse
+        ? Promise.reject(
+            Object.assign(new Error('prepare the upgrade'), {
+              code: 'core.internal/UNEXPECTED',
+              status: 500,
+              traceId: 'prepare-trace',
+            }),
+          )
+        : Promise.resolve({ ...failed, state: 'rehearsed' }),
+    ),
+  } as unknown as MaintenanceClient;
+  const maintenance = new Maintenance(failingClient, undefined);
+
+  await maintenance.prepare();
+  expect(maintenance.error?.traceId).toBe('prepare-trace');
+  // A refused step is no failed read: what hangs on the read does not see it.
+  expect(maintenance.loadError).toBeUndefined();
+
+  // The server publishes the failed update, and the page reads the room again.
+  await maintenance.load();
+  expect(maintenance.error?.traceId).toBe('prepare-trace');
+  expect(maintenance.upgrade?.state).toBe('failed-before-swap');
+
+  refuse = false;
+  await maintenance.prepare();
+  expect(maintenance.error).toBeUndefined();
+});
+
+test('clears the error of a failed read when the next read answers', async () => {
+  let refuse = true;
+  const readingClient = {
+    getServerVersion: vi.fn(() =>
+      refuse
+        ? Promise.reject(Object.assign(new Error('refused'), { status: 503 }))
+        : Promise.resolve({ version: '1.2.0' }),
+    ),
+    getServerUpgrade: vi.fn(() =>
+      Promise.reject(Object.assign(new Error('none'), { status: 404 })),
+    ),
+    listServerUpgradeReleases: vi.fn(() => Promise.resolve([])),
+    listServerUpgradeHistory: vi.fn(() => Promise.resolve([])),
+    listServerBackups: vi.fn(() => Promise.resolve([])),
+  } as unknown as MaintenanceClient;
+  const maintenance = new Maintenance(readingClient, undefined);
+
+  await maintenance.load();
+  expect(maintenance.error?.status).toBe(503);
+
+  refuse = false;
+  await maintenance.load();
+  expect(maintenance.error).toBeUndefined();
+});
+
+test('drops the error of a prepare request that ended before its rehearsal did', async () => {
+  const update = {
+    from_version: '1.2.0',
+    id: 'online-1',
+    revision: 4,
+    schema: 1,
+    staged_binary: '/updates/candidate',
+    state: 'preflighted',
+    to_version: '1.3.0',
+    updated_at: '2026-12-14T12:00:00Z',
+  };
+  let state = 'preflighted';
+  const slowClient = {
+    getServerVersion: vi.fn(() => Promise.resolve({ version: '1.2.0' })),
+    getServerUpgrade: vi.fn(() => Promise.resolve({ ...update, state })),
+    listServerUpgradeReleases: vi.fn(() => Promise.resolve([])),
+    listServerUpgradeHistory: vi.fn(() => Promise.resolve([])),
+    listServerBackups: vi.fn(() => Promise.resolve([])),
+    prepareServerUpgrade: vi.fn(() =>
+      Promise.reject(Object.assign(new Error('timeout'), { status: 504 })),
+    ),
+  } as unknown as MaintenanceClient;
+  const maintenance = new Maintenance(slowClient, undefined);
+
+  await maintenance.prepare();
+  await maintenance.load();
+  expect(maintenance.error?.status).toBe(504);
+
+  // The rehearsal went on without the request and ended well.
+  state = 'rehearsed';
+  await maintenance.load();
+  expect(maintenance.upgrade?.state).toBe('rehearsed');
+  expect(maintenance.error).toBeUndefined();
+});
+
+test('keeps a refused backup apart from the update and names the backup made next', async () => {
+  let refuse = true;
+  const backupClient = {
+    createServerBackup: vi.fn(() =>
+      refuse
+        ? Promise.reject(
+            Object.assign(new Error('create a backup'), {
+              code: 'core.internal/UNEXPECTED',
+              status: 500,
+              traceId: 'backup-trace',
+            }),
+          )
+        : Promise.resolve({
+            created_at: '2026-12-17T08:00:00Z',
+            files: [],
+            format: 1,
+            id: '20261217T080000Z-1.2.0',
+          }),
+    ),
+  } as unknown as MaintenanceClient;
+  const maintenance = new Maintenance(backupClient, undefined);
+
+  await maintenance.createBackup();
+  expect(maintenance.backupRefusal?.traceId).toBe('backup-trace');
+  expect(maintenance.updateError).toBeUndefined();
+  expect(maintenance.madeBackup).toBeUndefined();
+
+  refuse = false;
+  await maintenance.createBackup();
+  expect(maintenance.backupRefusal).toBeUndefined();
+  expect(maintenance.madeBackup).toBe('20261217T080000Z-1.2.0');
+  expect(maintenance.backups.map((one) => one.id)).toEqual([
+    '20261217T080000Z-1.2.0',
+  ]);
+});
+
+test('shows a refused update step on the update and not as a backup refusal', async () => {
+  const updateClient = {
+    prepareServerUpgrade: vi.fn(() =>
+      Promise.reject(Object.assign(new Error('prepare'), { status: 409 })),
+    ),
+    getServerUpgrade: vi.fn(() =>
+      Promise.reject(Object.assign(new Error('none'), { status: 404 })),
+    ),
+  } as unknown as MaintenanceClient;
+  const maintenance = new Maintenance(updateClient, undefined);
+
+  await maintenance.prepare();
+  expect(maintenance.updateError?.status).toBe(409);
+  expect(maintenance.backupRefusal).toBeUndefined();
+});
