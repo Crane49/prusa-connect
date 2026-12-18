@@ -50,6 +50,7 @@
   import PrintControls from './print-controls.svelte';
   import PrintObjects from './print-objects.svelte';
   import PrinterDialog from './printer-dialog.svelte';
+  import ResinCard from './resin-card.svelte';
   import type { PrinterStatusPanelProps } from './types';
 
   let {
@@ -656,6 +657,8 @@
         {/if}
       </CardContent>
     </Card>
+
+    <ResinCard {device} {telemetry} />
 
     <FileAccess
       {device}

@@ -142,6 +142,12 @@ export {
   textAt,
 } from './state-paths';
 export {
+  cartridgeFill,
+  type Resin,
+  type ResinCartridge,
+  resinOf,
+} from './resin';
+export {
   clampTile,
   freeCell,
   layoutFits,
