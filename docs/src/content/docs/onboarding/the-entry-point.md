@@ -75,11 +75,7 @@ action of the service starts it again
 | `--json` | nothing. It makes `--version` write machine-readable output | off |
 | `--workdir` | nothing. The folder the server runs in, from which relative paths resolve | the current folder |
 
-<<<<<<< HEAD
-`Options.applyTo` (`internal/app/options.go:119`) lays them over the loaded
-=======
-`Options.applyTo` (`internal/app/options.go:111`) lays them over the loaded
->>>>>>> upstream/main
+`Options.applyTo` (`internal/app/options.go:124`) lays them over the loaded
 configuration, and validation runs afterwards, so a flag can no more start a
 broken process than a file key can.
 
