@@ -70,6 +70,7 @@ export class LiveTelemetry {
 
   #values = $state.raw<Readonly<Record<string, TelemetryReading>>>({});
   #series = $state.raw<Readonly<Record<string, readonly TelemetryPoint[]>>>({});
+  #removed = $state.raw<readonly string[]>([]);
   #jobObjects = $state.raw<readonly JobObject[] | null | undefined>(undefined);
   #error = $state<DataFault | undefined>(undefined);
   #frames = $state(0);
@@ -127,6 +128,11 @@ export class LiveTelemetry {
     return this.#values[path]?.value;
   }
 
+  /** Whether the core removed the reading at a path and sent none since. */
+  removed(path: string): boolean {
+    return this.#removed.includes(path);
+  }
+
   /**
    * The newest objects of the print the machine can cancel, null for a print
    * it has said nothing about, and undefined before the first frame. They are
@@ -181,12 +187,17 @@ export class LiveTelemetry {
     // A null is the core removing the reading. The value goes, so nothing
     // reads a figure the printer no longer reports; the chart keeps its points.
     if (sample.value === null) {
+      if (!this.#removed.includes(sample.path))
+        this.#removed = [...this.#removed, sample.path];
       this.#values = Object.fromEntries(
         Object.entries(this.#values).filter(([held]) => held !== sample.path),
       );
       this.#frames += 1;
       return;
     }
+
+    if (this.#removed.includes(sample.path))
+      this.#removed = this.#removed.filter((held) => held !== sample.path);
 
     const at = instantOf(event);
     this.#values = {
@@ -212,6 +223,7 @@ export class LiveTelemetry {
   clear(): void {
     this.#values = {};
     this.#series = {};
+    this.#removed = [];
     this.#jobObjects = undefined;
     this.#frames = 0;
   }

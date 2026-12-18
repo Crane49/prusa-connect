@@ -41,6 +41,11 @@ export interface TelemetrySource {
   value(path: string): TelemetryValue | undefined;
   /** Every path seen so far. A source that cannot list them leaves it out. */
   readonly paths?: readonly string[] | undefined;
+  /**
+   * Whether the stream removed the reading at a path and sent none since, so
+   * the record's older value is stale. A source that cannot say leaves it out.
+   */
+  removed?(path: string): boolean;
   points(path: string): readonly TelemetryPoint[];
   /**
    * The objects of the print the machine can cancel, null for a new print,

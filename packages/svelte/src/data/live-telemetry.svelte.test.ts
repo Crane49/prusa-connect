@@ -113,6 +113,16 @@ describe('LiveTelemetry', () => {
     expect(store.frames).toBe(1);
   });
 
+  it('remembers a removal until the path reports again', () => {
+    const store = createLiveTelemetry(stubClient(), 'printer-1');
+
+    expect(store.removed('/network/lan_ipv4')).toBe(false);
+    store.apply(sampled('printer-1', '/network/lan_ipv4', null));
+    expect(store.removed('/network/lan_ipv4')).toBe(true);
+    store.apply(sampled('printer-1', '/network/lan_ipv4', '10.0.0.2'));
+    expect(store.removed('/network/lan_ipv4')).toBe(false);
+  });
+
   it('reads null objects as a new print and ignores another printer', () => {
     const store = createLiveTelemetry(stubClient(), 'printer-1');
     store.apply(

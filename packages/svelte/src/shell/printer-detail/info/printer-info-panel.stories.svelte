@@ -65,8 +65,20 @@
     model: 'MK4S',
   };
 
+  const ethernet = {
+    '/network/lan_ipv4': '192.168.1.20',
+    '/network/lan_mac': '10:9a:dd:4f:12:01',
+    '/network/hostname': 'prusa-mk4s',
+  };
+  const wifi = {
+    '/network/wifi_ipv4': '192.168.1.37',
+    '/network/wifi_mac': '10:9a:dd:4f:12:02',
+    '/network/hostname': 'prusa-mk4s',
+  };
+
   const healthy = {
     ...toolsUnknown,
+    state: ethernet,
     build_volume: { x_mm: 250, y_mm: 210, z_mm: 220 },
     tools: {
       tool_count: 1,
@@ -319,6 +331,24 @@
     {administration}
     {onPickCommand}
   />
+</Story>
+
+<!-- Only the wireless interface is up: no Ethernet rows. -->
+<Story name="Network Wi-Fi" asChild>
+  <PrinterInfoPanel device={{ ...healthy, state: wifi }} history={loaded} />
+</Story>
+
+<!-- Both interfaces are up. -->
+<Story name="Network Both" asChild>
+  <PrinterInfoPanel
+    device={{ ...healthy, state: { ...ethernet, ...wifi } }}
+    history={loaded}
+  />
+</Story>
+
+<!-- A printer that reports no network data draws no Network card. -->
+<Story name="No Network Data" asChild>
+  <PrinterInfoPanel device={{ ...healthy, state: {} }} history={loaded} />
 </Story>
 
 <!-- The printer this server runs on: an administrator renames and tags it, and

@@ -53,6 +53,17 @@ export const JOB_TIME_REMAINING_PATH = '/job/time_remaining';
 /** The objects of the print the machine can cancel one by one (ADR-20261021-ktp). */
 export const JOB_OBJECTS_PATH = '/job/objects';
 
+/**
+ * The printer's network interfaces. The firmware leaves out an interface that
+ * is down, and the connector then removes its nodes, so a path that is absent
+ * means the interface is not connected.
+ */
+export const NETWORK_LAN_IPV4_PATH = '/network/lan_ipv4';
+export const NETWORK_LAN_MAC_PATH = '/network/lan_mac';
+export const NETWORK_WIFI_IPV4_PATH = '/network/wifi_ipv4';
+export const NETWORK_WIFI_MAC_PATH = '/network/wifi_mac';
+export const NETWORK_HOSTNAME_PATH = '/network/hostname';
+
 /** A reading the printer sent as a word, or `undefined` when it sent none. */
 export const textAt = (device: Device, path: string): string | undefined => {
   const value = device.state[path];
