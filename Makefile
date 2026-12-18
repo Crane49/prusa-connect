@@ -430,13 +430,18 @@ test: test-unit ## (go) the unit suite of both modules
 #
 # The timeout is twenty minutes, because internal/app is large and a slow CI
 # runner needs more than the default ten.
+#
+# The root module's results come from Go's test cache, so a run with no change
+# is fast. The loop over packages/ passes -count=1, because a module test reads
+# a file outside its module, which Go's test cache does not track. CI runs its
+# own `go test -count=1` lines and never reads the cache.
 test-unit: ## (go) the unit suite of every module, tag-gated packages included
 	@echo "Running the unit tests..."
 	go test -short -timeout 20m ./...
 	@echo "Running the tests that need a build tag..."
-	AUTHZ_REQUIRED_ENGINES=sqlite go test -short -count=1 ./internal/authz/... ./adapters/db/...
-	go test -short -count=1 -timeout 20m -tags observability ./internal/app/ ./internal/platform/observability/prom/
-	go test -short -count=1 -timeout 20m -tags diagnostics ./internal/app/ ./internal/app/resource/ ./internal/transport/http/httpapi/
+	AUTHZ_REQUIRED_ENGINES=sqlite go test -short ./internal/authz/... ./adapters/db/...
+	go test -short -timeout 20m -tags observability ./internal/app/ ./internal/platform/observability/prom/
+	go test -short -timeout 20m -tags diagnostics ./internal/app/ ./internal/app/resource/ ./internal/transport/http/httpapi/
 	"$(MAKE)" test-printer
 	@echo "Running the sdk unit tests..."
 	cd sdk && go test -short ./...
@@ -976,12 +981,12 @@ LINT_RUN = REQUIRED_VERSION="$(GOLANGCI_VERSION)"; \
     GOLANGCI_LINT=$$(go env GOPATH)/bin/golangci-lint; \
   fi; \
   RC=0; \
-  $$GOLANGCI_LINT run $(LINT_FLAGS) ./... || RC=1; \
+  $$GOLANGCI_LINT run --allow-serial-runners $(LINT_FLAGS) ./... || RC=1; \
   echo "Running the linters again under the tags of the printer build..."; \
-  $$GOLANGCI_LINT run $(LINT_FLAGS) --build-tags "$$(echo full printer $(PRINTER_TAGS) | tr ' ' ',')" ./... || RC=1; \
-  ( cd sdk && $$GOLANGCI_LINT run $(LINT_FLAGS) ./... ) || RC=1; \
-  ( cd packages/graphql && $$GOLANGCI_LINT run $(LINT_FLAGS) ./... ) || RC=1; \
-  ( cd packages/fractal && $$GOLANGCI_LINT run $(LINT_FLAGS) ./... ) || RC=1; \
+  $$GOLANGCI_LINT run --allow-serial-runners $(LINT_FLAGS) --build-tags "$$(echo full printer $(PRINTER_TAGS) | tr ' ' ',')" ./... || RC=1; \
+  ( cd sdk && $$GOLANGCI_LINT run --allow-serial-runners $(LINT_FLAGS) ./... ) || RC=1; \
+  ( cd packages/graphql && $$GOLANGCI_LINT run --allow-serial-runners $(LINT_FLAGS) ./... ) || RC=1; \
+  ( cd packages/fractal && $$GOLANGCI_LINT run --allow-serial-runners $(LINT_FLAGS) ./... ) || RC=1; \
   exit $$RC
 
 lint: ## (go) golangci-lint over every Go module

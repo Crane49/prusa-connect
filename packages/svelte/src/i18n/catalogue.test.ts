@@ -1,5 +1,5 @@
 // The gate behind `.agents/rules/frontend-i18n.md` rules 6.
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,6 +10,7 @@ import {
   catalogues,
   CATALOGUES_FILE,
   ERRORS_FILE,
+  emitCatalogues,
   errorCatalogue,
   formatted,
   LOCALES_DIR,
@@ -164,6 +165,34 @@ describe('the generated module', () => {
     const written = await readFile(ERRORS_FILE, 'utf8');
 
     expect(JSON.parse(written)).toEqual(await errorCatalogue());
+  });
+});
+
+describe('emitting the catalogues', () => {
+  // The scripts that pack the extensions rebuild when a source file is newer
+  // than their last output, so an emit that rewrites unchanged bytes would
+  // rebuild all of them.
+  it('leaves a file alone when it already holds the content', async () => {
+    const files = [ERRORS_FILE, CATALOGUES_FILE, WIZARD_CATALOGUES_FILE];
+    const original = await Promise.all(files.map((file) => stat(file)));
+    const past = new Date('2020-01-01T00:00:00Z');
+
+    try {
+      await emitCatalogues();
+      await Promise.all(files.map((file) => utimes(file, past, past)));
+      await emitCatalogues();
+
+      const after = await Promise.all(files.map((file) => stat(file)));
+
+      expect(after.map((info) => info.mtimeMs)).toEqual(
+        files.map(() => past.getTime()),
+      );
+    } finally {
+      for (const [index, file] of files.entries()) {
+        const info = original[index];
+        if (info !== undefined) await utimes(file, info.atime, info.mtime);
+      }
+    }
   });
 });
 
