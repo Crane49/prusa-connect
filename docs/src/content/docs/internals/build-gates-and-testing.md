@@ -192,6 +192,59 @@ application and the site. `make build-cross ARCH=aarch64 VARIANT=minimal`
 builds for another processor. `scripts/check-binary-budget.sh` has one size
 limit for each pair of processor and variant.
 
+## The web builds skip when nothing changed
+
+Five make targets build the web side: `client-sdk-build`,
+`client-ui-build` (the component library), `fractal-client-build`,
+`frontend-build` and `embed-app`. Each one runs its build only when a file it
+reads is newer than the stamp its last good build left in `bin/.stamps/`.
+Otherwise it prints `OK    <what> is up to date` and does nothing. A second
+`make demo` or `make embed-app` with no change takes about a second.
+
+`scripts/build-if-stale.sh` does the check. Each target names its inputs in
+the Makefile: the package's own directory, every file outside it that the
+build reads, and nothing the build writes. The component library, for
+example, also reads `packages/standards`, the sources of `packages/typescript`
+and `docs/errors/error-codes.json`. The build runs again in these cases:
+
+- there is no stamp, or a file the build writes is missing, such as a deleted `dist/`
+- an input is newer than the stamp, so an edit to a library component builds
+  the library, then the web app, then the embedded copy
+- the list of input files differs from the list saved with the stamp. This
+  catches a deleted file, a renamed file, and a file with an old modification
+  time
+- `FORCE=1` is set: `make demo FORCE=1`
+- the last build failed, because a failed build removes its stamp
+
+`pnpm install` still runs on every call. A build that starts to read a file
+outside its package needs that file added to its inputs in the Makefile. If
+it is not, an edit to the file gives a stale build with no warning. CI checks
+out a clean tree, so it has no stamps and builds every time.
+
+## The web app gates run as separate jobs
+
+`make frontend-check` runs the gates of the web app one after the other. It
+runs every step even when one fails, and its last line names each step that
+failed. CI does not call it. Each step has a make target, and CI runs the
+targets in jobs that start together:
+
+| CI job | make targets |
+|---|---|
+| `Web / Application lint` | `frontend-lint`, `frontend-svelte-check` and `frontend-rules` |
+| `Web / Application tests` | `frontend-test`, under Node and in Chromium |
+| `Web / Application UX and craft` | `frontend-ux` and `frontend-craft`, in Chromium over a served app |
+| `Web / Application` | `frontend-storybook` and `design-check` |
+
+`frontend-lint` checks lint and formatting. `frontend-rules` refuses a raw
+search box in a listing and runs the tests of the shared lint preset. It runs
+both and names each one that failed.
+
+Every target but `frontend-rules` builds the SDK, the library and the Fractal
+client first. The lint, test and UX jobs each do that in their own checkout.
+A new step in `frontend-check` needs its own target and a place in one of the
+jobs. `internal/arch/ci_gates_test.go` refuses a gate script that no job
+reaches, and `CI OK` waits for all four jobs.
+
 ## What runs here and what only runs in CI
 
 `make ci-local` runs `scripts/ci-local.sh`. Each lane of that script calls the

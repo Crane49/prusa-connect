@@ -4,6 +4,47 @@ The Svelte application that the core serves at `/`. It talks to the core only
 through `@prusa/connect`, and it builds its screens from
 `@prusa/connect-ui` in `packages/svelte`.
 
+## The dev loop
+
+Two commands give a loop with no manual rebuild. Start the demo core with
+`make watch`, then the app with `pnpm --dir frontend run dev`. The app's dev
+server forwards `/api` to `http://127.0.0.1:8080`, where the demo listens. Set
+`PCL_CORE_URL` to point it at another core.
+
+```sh
+make watch                       # the demo core, rebuilt and restarted when a source file changes
+pnpm --dir frontend run dev      # the app at http://localhost:5173, with hot reload
+```
+
+`make watch` builds what `make demo` needs once, then runs the same demo
+binary. Once a second it checks every file under `cmd/`, `internal/`,
+`adapters/`, `sdk/`, `tools/` and `config/`, and `go.mod` and `go.sum`. That
+includes the files the demo embeds, such as the dev tools' scripts and the API
+reference page. It skips `node_modules`, `dist` and the embedded web app. After a
+change it builds the demo again. If the build works, it stops the old demo and
+starts the new one. If the build fails, it prints the compiler output and the old
+demo keeps running. Ctrl+C stops the demo and the loop. It does not watch
+the web app, which the dev server above serves. `make demo` and `make watch`
+accept `DEMO_ARGS`, for example `make watch DEMO_ARGS="-printers 8"`.
+
+An edit in `packages/svelte` reaches the running dev server by itself. In dev,
+`vite/import-map.ts` maps `@prusa/connect-ui` and `@prusa/connect` to their
+`src/` files, so Vite compiles the edited component and sends a hot update to
+the page. Run no library build. Two things still need a command:
+
+- the stylesheets `app.css` and `tokens.css`. After a change to a token, run
+  `make client-ui-build` and reload
+- the message catalogues the library generates from `locales/`. Run
+  `pnpm --dir packages/svelte run catalogues` after a change to a locale file
+
+## Builds that skip
+
+`make embed-app`, `make demo` and `make frontend-build` build the SDK, the
+library, the Fractal client, the app and the embedded copy only when a file
+they read is newer than their last build. `make demo FORCE=1` builds all of
+them. The rules are in [Build, gates and
+testing](../docs/src/content/docs/internals/build-gates-and-testing.md#the-web-builds-skip-when-nothing-changed).
+
 ## Storybook
 
 The Storybook in this directory shows the whole product. It holds the screens

@@ -260,7 +260,7 @@ job_touched() {
 	"Web / Sign-in at"*) need="sign_in" ;;
 	"Documentation (Starlight)") need="go docs changes removed" ;;
 	"Backend / Verify generated code") need="go docs" ;;
-	"Web / Component library"* | "Web / Application") need="web" ;;
+	"Web / Component library"* | "Web / Application"*) need="web" ;;
 	"Web /"* | "Docker /"* | "Backend / Client packages"*) need="go web" ;;
 	"Backend /"*) need="go" ;;
 	*) return 0 ;;
@@ -614,7 +614,12 @@ plan_lanes() {
 	lane journey       full "pnpm curl chromium" 90 js "Web / Journey" '"$MAKE" journey-check'
 	lane oidc-providers full "docker pnpm curl chromium" 150 solo "Web / Sign-in at *" '"$MAKE" oidc-providers-check'
 	lane sdk-install   full "docker pnpm" 95  "compose js" "Backend / Client packages through a registry" '"$MAKE" client-sdk-install-check'
-	lane frontend      full "pnpm frontend-deps" 150 js "Web / Application" '"$MAKE" frontend-check'
+	lane frontend-lint full "pnpm frontend-deps" 40 js "Web / Application lint" '"$MAKE" frontend-lint'
+	lane frontend-types full "pnpm frontend-deps" 25 js "Web / Application lint" '"$MAKE" frontend-svelte-check'
+	lane frontend-rules full pnpm         10  js    "Web / Application lint" '"$MAKE" frontend-rules'
+	lane frontend-test full "pnpm frontend-deps chromium" 60 js "Web / Application tests" '"$MAKE" frontend-test'
+	lane frontend-ux   full "pnpm frontend-deps chromium" 30 js "Web / Application UX and craft" '"$MAKE" frontend-ux'
+	lane frontend-craft full "pnpm frontend-deps chromium" 25 js "Web / Application UX and craft" '"$MAKE" frontend-craft'
 	lane minimal       full none          175 -     "Backend / Unit tests (minimal build, *)" '"$MAKE" test-minimal'
 	lane binary        full none          215 printermodel "Backend / Build"            '"$MAKE" binary-check'
 	lane client-ui-types full pnpm        20  js    "$WEB_CLIENT" '"$MAKE" client-ui-svelte-check'
