@@ -64,12 +64,14 @@
     routes,
     settingsRoute,
   } from './lib/routes';
+  import { documentTitle, pageTitle, type TitleNames } from './lib/page-title';
   import PersonScreen from './lib/person-screen.svelte';
   import { readRestartAccess } from './lib/restart-access';
   import { slicerBridge } from './lib/slicer/bridge';
   import SlicerWaiting from './lib/slicer/slicer-waiting.svelte';
   import { AppVersion } from './lib/stores/app-version.svelte';
   import { type AppContext, type AppScreen, screenFor } from './lib/screens';
+  import NotFound from './lib/screens/not-found.svelte';
   import { LiveUpdates } from './lib/stores/live-updates.svelte';
   import { debounced, moduleRefresh } from './lib/stores/module-refresh';
   import {
@@ -350,6 +352,46 @@
 
   const host = $derived(window.location.host);
 
+  // What the tab names a page by, read from the stores above. Each lookup is
+  // empty until its store has loaded, and the page then shows its generic
+  // label.
+  const firstNamed = (...names: (string | undefined)[]): string | undefined =>
+    names.find((name) => name !== undefined && name !== '');
+  const titleNames: TitleNames = {
+    printer: (id) => person.fleet.device(id)?.name,
+    person: (id) => {
+      const account = person.accounts.items.find((row) => row.id === id);
+
+      return firstNamed(account?.display_name, account?.username);
+    },
+    dashboard: (id) =>
+      person.dashboards.rows.find((row) => row.id === id)?.name,
+    module: (namespace) => {
+      const item = person.modules.items.find(
+        (row) => row.namespace === namespace,
+      );
+
+      return firstNamed(item?.module?.title, item?.name);
+    },
+    modulePage: (namespace, path) =>
+      person.modules.pages.find(
+        (page) => page.namespace === namespace && page.path === path,
+      )?.title,
+    storage: (id) =>
+      person.storage.storages.find((row) => row.name === id)?.display_name,
+    answers: (pattern) => screenFor(pattern) !== NotFound,
+    dashboardsOn: () => settings.dashboards,
+    diagnosticsOn: () => settings.diagnostics,
+    upgradesOn: () => settings.upgrades,
+    homeOnDashboard: () =>
+      settings.asked &&
+      homeOn(preferences.home, settings.dashboards) === 'dashboard',
+    homeDashboard: () =>
+      person.dashboards.dashboardId ?? person.dashboards.defaultId ?? undefined,
+    fleetHome: () =>
+      person.dashboards.listed && person.dashboards.rows.length === 0,
+  };
+
   // PrusaSlicer holds the account and has a sign-out of its own, and it is
   // sent no message when the page ends its session. A menu item on the page
   // would leave the slicer signed in and the page waiting.
@@ -494,6 +536,17 @@
 
   // A server with no decision recorded answers `core.auth/SETUP_PENDING`.
   const firstRun = $derived(session.setupState?.state === 'pending');
+
+  // Only a signed-in person has pages: before that, and during the first run,
+  // the tab carries the server's name alone.
+  const tabTitle = $derived(
+    documentTitle(
+      session.status === 'signed-in' && !firstRun
+        ? pageTitle(router.pattern, router.params, titleNames)
+        : undefined,
+      settings.title,
+    ),
+  );
 
   $effect(() => {
     void session.readSetup().then(() => session.read());
@@ -659,6 +712,10 @@
     if (address !== undefined) router.replace(address);
   });
 </script>
+
+<svelte:head>
+  <title>{tabTitle}</title>
+</svelte:head>
 
 <!-- The screen, inside the app shell or inside the embed frame. -->
 {#snippet screen()}

@@ -12,6 +12,7 @@
   import { translateFor } from '@prusa/connect-ui/i18n';
   import { Alert, Button, EmptyState } from '@prusa/connect-ui/primitives';
 
+  import { dashboardIdOf } from '../dashboard-id';
   import { APP_NAMESPACE } from '../i18n';
   import type { AppContext } from '../screens';
   import DashboardFrame from './dashboard-frame.svelte';
@@ -34,13 +35,7 @@
   const chunk = load();
 
   /** The id the address names, or undefined for the dashboard the home page shows. */
-  const id = $derived.by(() => {
-    const raw = ctx.params.id;
-    if (raw === undefined) return undefined;
-    const parsed = Number(raw);
-
-    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : Number.NaN;
-  });
+  const id = $derived(dashboardIdOf(ctx.params.id));
   const query = $derived(new URLSearchParams(ctx.search));
   const kiosk = $derived(query.get('kiosk') === '1');
   // A dashboard just made opens with the editor started (ADR-20261008-sww).
