@@ -218,6 +218,7 @@ func entraIssuer(t *testing.T, grantStatus, silentStatus int) *httptest.Server {
 			}
 		case "/authorize":
 			query := r.URL.Query()
+			back := entraRegistered[query.Get("redirect_uri")]
 
 			switch {
 			case query.Get("prompt") != "none":
@@ -233,8 +234,8 @@ func entraIssuer(t *testing.T, grantStatus, silentStatus int) *httptest.Server {
 				w.WriteHeader(silentStatus)
 
 				return
-			case query.Get("client_id") == registeredClient && query.Get("redirect_uri") == registeredRedirect:
-				http.Redirect(w, r, registeredRedirect+"?error=login_required", http.StatusFound)
+			case query.Get("client_id") == registeredClient && back != "":
+				http.Redirect(w, r, back+"?error=login_required", http.StatusFound)
 
 				return
 			}
@@ -248,6 +249,14 @@ func entraIssuer(t *testing.T, grantStatus, silentStatus int) *httptest.Server {
 	t.Cleanup(server.Close)
 
 	return server
+}
+
+// entraRegistered maps each address entraIssuer takes to the form it sends the
+// browser back to. Entra lowercases the host and drops a default port.
+var entraRegistered = map[string]string{
+	registeredRedirect:                                 registeredRedirect,
+	"http://LocalHost:8080/api/v1/auth/callback":       registeredRedirect,
+	"https://connect.example:443/api/v1/auth/callback": "https://connect.example/api/v1/auth/callback",
 }
 
 // issuedToken is the access token entraIssuer issues when it is told to.
@@ -298,6 +307,16 @@ func TestProbeRedirectAsksEntraForASilentSignIn(t *testing.T) {
 		detail       string
 	}{
 		"a registered address": {registeredClient, registeredRedirect, 0, VerdictPassed, "sends the browser back"},
+		"a registered address with an upper-case host": {
+			registeredClient, "http://LocalHost:8080/api/v1/auth/callback", 0, VerdictPassed, "sends the browser back",
+		},
+		"a registered address with the default port": {
+			registeredClient,
+			"https://connect.example:443/api/v1/auth/callback",
+			0,
+			VerdictPassed,
+			"sends the browser back",
+		},
 		"another address": {
 			registeredClient, "http://localhost:8080/api/v1/auth/elsewhere", 0,
 			VerdictFailed, "http://localhost:8080/api/v1/auth/elsewhere",

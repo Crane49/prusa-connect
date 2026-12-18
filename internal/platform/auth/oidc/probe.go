@@ -168,7 +168,7 @@ func (c *Client) ProbeRedirect(ctx context.Context) Finding {
 	switch {
 	case response.StatusCode >= http.StatusMultipleChoices && response.StatusCode < http.StatusBadRequest:
 		location := response.Header.Get("Location")
-		if strings.HasPrefix(location, c.config.RedirectURI) {
+		if sameAddress(location, c.config.RedirectURI) {
 			return Finding{
 				Verdict: VerdictPassed,
 				Detail:  "the issuer sends the browser back to " + c.config.RedirectURI,
@@ -215,7 +215,7 @@ func (c *Client) probeEntraRedirect(ctx context.Context) Finding {
 
 	switch {
 	case response.StatusCode >= http.StatusMultipleChoices && response.StatusCode < http.StatusBadRequest &&
-		strings.HasPrefix(location, c.config.RedirectURI):
+		sameAddress(location, c.config.RedirectURI):
 		return Finding{
 			Verdict: VerdictPassed,
 			Detail:  "Microsoft Entra ID sends the browser back to " + c.config.RedirectURI,
@@ -280,6 +280,52 @@ func (c *Client) openAuthorization(ctx context.Context, silent bool) (*http.Resp
 	}
 
 	return response, nil
+}
+
+// sameAddress reports whether a redirect goes back to the redirect address. An
+// issuer may write the address back in its normal form: Microsoft Entra ID
+// lowercases the host and drops a default port. So the scheme, the host, the
+// port and the path are compared, and the query is not.
+func sameAddress(location, redirect string) bool {
+	got, err := url.Parse(location)
+	if err != nil {
+		return false
+	}
+
+	want, err := url.Parse(redirect)
+	if err != nil {
+		return false
+	}
+
+	return strings.EqualFold(got.Scheme, want.Scheme) &&
+		strings.EqualFold(got.Hostname(), want.Hostname()) &&
+		portOf(got) == portOf(want) &&
+		pathOf(got) == pathOf(want)
+}
+
+// portOf is the port an address names, or its scheme's default port.
+func portOf(address *url.URL) string {
+	if port := address.Port(); port != "" {
+		return port
+	}
+
+	switch strings.ToLower(address.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	default:
+		return ""
+	}
+}
+
+// pathOf is the path of an address, where an empty path is the root.
+func pathOf(address *url.URL) string {
+	if address.Path == "" {
+		return "/"
+	}
+
+	return address.Path
 }
 
 // errorPage reports a redirect to the issuer's own error page, which is how
