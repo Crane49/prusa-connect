@@ -162,6 +162,44 @@ Authelia makes a person's subject at their first sign-in. To name the
 administrator in the wizard first, make it with
 `authelia storage user identifiers add <username>`, which prints the subject.
 
+### Moving from local accounts to a provider
+
+A server that ran local accounts and then starts with `core.auth.issuer` ends
+what a local account could still use to call it:
+
+- every session and API token a local account holds
+- every API token a local account minted for another person
+- every pairing that lets an outside account act as a local account
+- every pairing a local account wrote, whatever account it acts as, service
+  accounts included, and every pairing written further down a chain that a
+  local account started
+- every app pairing that no app has collected yet, whoever approved it. An app
+  whose pairing ended asks again
+
+Nobody can sign in with a password any more, so nobody could see these in the
+web app or revoke them there. The start-up log says how many it ended, in the
+line `credentials of local accounts ended, because an identity provider
+answers the login`.
+
+This happens once, on the first start with an issuer after a start without
+one. The server records which login each start served, in its database. Later
+starts with the issuer end nothing, so a pairing or an API token an
+administrator writes under the issuer for a local account's id stays.
+
+A server that ran an issuer on a build that recorded nothing treats its first
+start on this build as that switch. On that one start, a pairing or an API
+token an administrator wrote under the issuer for a local account's id ends
+too. An older build does not record the login. So a server that ran local
+accounts on an older build after this one needs
+`DELETE FROM auth_login_mode` in its database before it starts with the
+issuer again.
+
+The accounts and their roles stay. Set `core.auth.local` again and the people
+sign in with their passwords as before. An API token minted for a service
+account stays, because it belongs to the service account. A person at the
+provider can have the same user id as a local account. That person loses their
+sessions, their API tokens and the pairings onto their id, and signs in again.
+
 For a provider that does not speak OpenID Connect, such as LDAP or SAML, write
 an identity provider of your own; see the next section.
 

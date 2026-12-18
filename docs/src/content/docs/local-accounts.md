@@ -155,7 +155,10 @@ core:
 `core.auth.local` and `core.auth.issuer` cannot both be set. One deployment
 serves one identity provider, and a configuration naming two is refused at
 startup rather than resolved at runtime. A workshop that later buys a
-company login migrates its people across rather than running both.
+company login migrates its people across rather than running both. The first
+start with the issuer ends the sessions and API tokens of the local accounts
+and keeps the accounts. See [Moving from local accounts to a
+provider](./human-auth.md#moving-from-local-accounts-to-a-provider).
 
 The accounts are rows in this server's database, beside the grants, so one
 backup holds both. Each row holds an argon2id password hash and never the

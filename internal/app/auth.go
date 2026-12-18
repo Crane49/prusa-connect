@@ -15,6 +15,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth/dbstore"
+	"github.com/prusa3d/prusa-connect/internal/platform/auth/local"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth/oidc"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth/session"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
@@ -77,6 +78,10 @@ func buildIdentity(
 	plane instanceReader, mode *setupMode, logger *slog.Logger,
 ) (identity, error) {
 	if !core.Auth.Enabled() {
+		if err := recordLocalLogin(ctx, host); err != nil {
+			return identity{}, err
+		}
+
 		return buildLocalOrOpenIdentity(ctx, core, host, plane, mode, logger)
 	}
 
@@ -100,6 +105,10 @@ func buildIdentity(
 	subjects, err := dbstore.NewOIDCSubjects(host.db, host.engine)
 	if err != nil {
 		return identity{}, fmt.Errorf("open the store of people signed in at the provider: %w", err)
+	}
+
+	if err = endLocalCredentials(ctx, host, store, pairings, logger); err != nil {
+		return identity{}, fmt.Errorf("end the credentials of the local accounts: %w", err)
 	}
 
 	logger.InfoContext(ctx, "identity provider ready",
@@ -134,6 +143,175 @@ func buildIdentity(
 		expired:       store,
 		secureCookies: core.SecureCookies(),
 	}, nil
+}
+
+// The login a start records, so the next start with an issuer knows whether it
+// is the first one after a local period.
+const (
+	loginModeLocal  = "local"
+	loginModeIssuer = "issuer"
+)
+
+// recordLocalLogin writes down that this start serves no issuer: its own
+// accounts, or nobody.
+func recordLocalLogin(ctx context.Context, host hostStore) error {
+	modes, err := dbstore.NewLoginMode(host.db, host.engine)
+	if err != nil {
+		return err
+	}
+
+	return modes.Set(ctx, loginModeLocal)
+}
+
+// endLocalCredentials ends what still lets a caller act as a local account
+// once an issuer answers the login: the account's sessions, its api
+// credentials, the pairings that let an outside account act as it, and every
+// app pairing not yet collected. Nobody can sign in with a password here, so
+// nobody could see or revoke them from the web app. The accounts and their
+// grants stay. A switch back to local accounts works, and the people sign in
+// again.
+//
+// It runs on the first start with an issuer after a start without one, and on
+// the first start with an issuer that recorded no mode, which is a server
+// upgraded from a build that kept none. A later start changes nothing, so a
+// pairing or a credential written under the issuer onto a local account's id
+// stays. The mode is written only after everything has ended, so a start that
+// fails here tries again on the next one.
+//
+// The rows are deleted and the generation is not raised. A raised generation
+// would also end every api credential the account minted for a service
+// account, and those are the service account's.
+func endLocalCredentials(
+	ctx context.Context, host hostStore, store *dbstore.Credentials, pairings auth.Pairings, logger *slog.Logger,
+) error {
+	modes, err := dbstore.NewLoginMode(host.db, host.engine)
+	if err != nil {
+		return err
+	}
+
+	last, err := modes.Get(ctx)
+	if err != nil {
+		return err
+	}
+
+	if last == loginModeIssuer {
+		return nil
+	}
+
+	rows, err := accountRows(host)
+	if err != nil {
+		return fmt.Errorf("open the account store: %w", err)
+	}
+
+	accounts, err := rows.List(ctx)
+	if err != nil {
+		return fmt.Errorf("list the local accounts: %w", err)
+	}
+
+	ended, subjects, err := endAccountCredentials(ctx, store, accounts)
+	if err != nil {
+		return err
+	}
+
+	ended.pairings, err = endPairingsTo(ctx, pairings, subjects)
+	if err != nil {
+		return err
+	}
+
+	apps, err := endAppPairings(ctx, host)
+	if err != nil {
+		return err
+	}
+
+	if ended != (endedCredentials{}) || apps > 0 {
+		logger.InfoContext(ctx, "credentials of local accounts ended, because an identity provider answers the login",
+			"sessions", ended.sessions, "api_credentials", ended.apiCredentials,
+			"minted_for_others", ended.mintedForOthers, "pairings", ended.pairings, "app_pairings", apps)
+	}
+
+	return modes.Set(ctx, loginModeIssuer)
+}
+
+// endAccountCredentials deletes what each local account holds, and what it
+// minted for another person, the way a password change ends both. It returns
+// the accounts in the user:<id> spelling. A credential it minted for a
+// service account belongs to the service account and stays.
+func endAccountCredentials(
+	ctx context.Context, store *dbstore.Credentials, accounts []local.Account,
+) (endedCredentials, map[string]bool, error) {
+	var ended endedCredentials
+
+	subjects := make(map[string]bool, len(accounts))
+
+	for _, account := range accounts {
+		// A session is held under the bare id and an api credential under
+		// user:<id>, as revokeAccountCredentials says.
+		sessions, err := store.RevokeSubject(ctx, account.ID)
+		if err != nil {
+			return ended, nil, fmt.Errorf("end the sessions of %s: %w", account.ID, err)
+		}
+
+		keys, err := store.RevokeSubject(ctx, subjectOf(account.ID))
+		if err != nil {
+			return ended, nil, fmt.Errorf("end the api credentials of %s: %w", account.ID, err)
+		}
+
+		minted, err := store.RevokeMintedForUsers(ctx, subjectOf(account.ID))
+		if err != nil {
+			return ended, nil, fmt.Errorf("end the api credentials %s minted for others: %w", account.ID, err)
+		}
+
+		ended.sessions += sessions
+		ended.apiCredentials += keys
+		ended.mintedForOthers += minted
+		subjects[subjectOf(account.ID)] = true
+	}
+
+	return ended, subjects, nil
+}
+
+// endPairingsTo deletes every pairing onto one of the local accounts, and
+// every pairing one of them wrote or is the root of the chain of, whatever its
+// principal. It reports how many it deleted.
+func endPairingsTo(ctx context.Context, pairings auth.Pairings, accounts map[string]bool) (int, error) {
+	paired, err := pairings.List(ctx, "")
+	if err != nil {
+		return 0, fmt.Errorf("list the pairings: %w", err)
+	}
+
+	deleted := 0
+
+	for _, pairing := range paired {
+		if !accounts[pairing.Principal] && !accounts[pairing.CreatedBy] && !accounts[pairing.RootCreator] {
+			continue
+		}
+
+		err = pairings.Delete(ctx, pairing.Provider, pairing.Subject)
+		if errors.Is(err, auth.ErrNoPairing) {
+			continue
+		}
+
+		if err != nil {
+			return deleted, fmt.Errorf("delete a pairing to %s: %w", pairing.Principal, err)
+		}
+
+		deleted++
+	}
+
+	return deleted, nil
+}
+
+// endAppPairings deletes every app pairing not yet collected and reports how
+// many it deleted. One a local account approved would otherwise still mint
+// its credential when the app collects it. A pairing lives minutes, and an app
+// whose pairing ended asks again.
+func endAppPairings(ctx context.Context, host hostStore) (int, error) {
+	apps, err := dbstore.NewAppPairings(host.db, host.engine)
+	if err != nil {
+		return 0, fmt.Errorf("open the app pairing store: %w", err)
+	}
+
+	return apps.DeleteAppPairings(ctx)
 }
 
 // bearerPrincipals is the resolver every deployment with a login runs: this
