@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "generated_by": "written by hand from a Form Studio 1 read on 2026-12-18; see drivers/formlabs/README.md",
+  "profiles": [
+    {
+      "model": "Form Studio 1",
+      "device_type_id": "",
+      "firmware_device_type_id": "",
+      "firmware": {
+        "from": "1.0.0"
+      },
+      "capabilities": {
+        "core.command.send_state_info": {
+          "flag": true
+        }
+      }
+    }
+  ]
+}

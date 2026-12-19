@@ -68,8 +68,9 @@ type Session struct {
 }
 
 var (
-	_ connectorapi.Session  = (*Session)(nil)
-	_ connectorapi.Outbound = (*Driver)(nil)
+	_ connectorapi.Session       = (*Session)(nil)
+	_ connectorapi.Outbound      = (*Driver)(nil)
+	_ connectorapi.ShipsProfiles = (*Driver)(nil)
 )
 
 // newSession starts reading the printer. first is the reading Connect took,

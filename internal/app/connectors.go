@@ -703,17 +703,28 @@ func printerAdmission(tables []admissionTable) string {
 // Each resolver keeps its own per-unit epoch table. A device belongs to the
 // driver that admitted it, so no unit is counted by two of them.
 func resolverFor(driver connectorapi.Driver, log *slog.Logger) (*capability.Resolver, error) {
-	shipped, carries := driver.(profiled)
-	if !carries {
-		return capability.NewResolver(profile.Registry{}, log), nil
+	if shipped, carries := driver.(profiled); carries {
+		profiles, err := shipped.Profiles()
+		if err != nil {
+			return nil, err
+		}
+
+		return capability.NewResolver(profiles, log), nil
 	}
 
-	profiles, err := shipped.Profiles()
-	if err != nil {
-		return nil, err
+	// A driver in another module cannot name profile.Registry, so it ships the
+	// file instead, which is read by the loader and checks the core's own
+	// file passes.
+	if file, carries := driver.(connectorapi.ShipsProfiles); carries {
+		profiles, err := profile.Load(file.ProfileFile())
+		if err != nil {
+			return nil, fmt.Errorf("the profile file this driver ships: %w", err)
+		}
+
+		return capability.NewResolver(profiles, log), nil
 	}
 
-	return capability.NewResolver(profiles, log), nil
+	return capability.NewResolver(profile.Registry{}, log), nil
 }
 
 // mountsFor is where one driver's routes go on this origin.

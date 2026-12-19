@@ -85,6 +85,13 @@ func init() { connectorapi.Register(Type, Doc(), New, dialect()) }
 //go:embed artwork.svg
 var artwork []byte
 
+// profiles is the capability profile file of this driver, in the host's own
+// format. The host reads it with the checks its own profile file passes, so a
+// Form Studio 1 is a covered device and not one the host warns about.
+//
+//go:embed profiles.json
+var profiles []byte
+
 // dialect describes the machines of this driver to the page that adds one.
 func dialect() connectorapi.Dialect {
 	return connectorapi.Dialect{
@@ -248,6 +255,9 @@ func NewDriver(opts Options) *Driver {
 
 	return d
 }
+
+// ProfileFile is this driver's capability profiles, for the host to load.
+func (d *Driver) ProfileFile() []byte { return profiles }
 
 // Baseline is what this driver can do, for any printer: read its state.
 func (d *Driver) Baseline() connectorapi.Set {
