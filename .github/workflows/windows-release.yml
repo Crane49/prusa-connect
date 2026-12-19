@@ -182,8 +182,7 @@ jobs:
         KEYS: -X github.com/prusa3d/prusa-connect/internal/upgrade.officialPublicKeys=${{ vars.UPGRADE_PUBLIC_KEYS }}
       run: |
         if (-not (Test-Path internal/transport/http/httpapi/appdist/index.html)) { throw 'the web app artifact holds no index.html' }
-        go build -trimpath -tags "full diagnostics observability postgres" -ldflags="$env:STAMP=$env:VERSION $env:KEYS" -o build/prusa-connect.exe ./cmd/prusa-connect
-        if ($LASTEXITCODE -ne 0) { throw "go build exited with $LASTEXITCODE" }
+        ./deploy/windows/build-exe.ps1 -TrimPath -Version $env:VERSION -Output build/prusa-connect.exe -LdFlags "$env:STAMP=$env:VERSION $env:KEYS"
 
     # PowerShell goes on after a program fails, so each exit code is checked.
     - name: Install WiX

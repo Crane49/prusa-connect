@@ -98,6 +98,14 @@ jobs:
         go test -count=1 ./internal/kernel/winservice/... ./compose/...
         if ($LASTEXITCODE -ne 0) { throw "go test exited with $LASTEXITCODE" }
 
+    # The drivers deploy/windows/build.yaml composes are modules of their own,
+    # so the core's go test does not reach them.
+    - name: Run the tests of the composed drivers
+      working-directory: drivers/formlabs
+      run: |
+        go test -count=1 ./...
+        if ($LASTEXITCODE -ne 0) { throw "go test exited with $LASTEXITCODE" }
+
     - name: Put the web app in the embed directory
       uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
       with:
@@ -105,7 +113,8 @@ jobs:
         path: internal/transport/http/httpapi/appdist/
 
     # The tags, the version stamp and the trusted release keys of release.yml,
-    # so the MSI holds the binary a release would hold. A repository without
+    # so the MSI holds the binary a release would hold, with the drivers
+    # deploy/windows/build.yaml adds. A repository without
     # the UPGRADE_PUBLIC_KEYS variable builds a binary that trusts no key.
     - name: Build prusa-connect.exe
       env:
@@ -115,8 +124,7 @@ jobs:
       run: |
         if (-not (Test-Path internal/transport/http/httpapi/appdist/index.html)) { throw 'the web app artifact holds no index.html' }
         $version = (Get-Content VERSION -Raw).Trim()
-        go build -tags "full diagnostics observability postgres" -ldflags="$env:STAMP=$version $env:KEYS" -o build/prusa-connect.exe ./cmd/prusa-connect
-        if ($LASTEXITCODE -ne 0) { throw "go build exited with $LASTEXITCODE" }
+        ./deploy/windows/build-exe.ps1 -Version $version -Output build/prusa-connect.exe -LdFlags "$env:STAMP=$version $env:KEYS"
 
     # PowerShell goes on after a program fails, so each exit code is checked.
     - name: Install WiX

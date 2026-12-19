@@ -1,0 +1,306 @@
+{
+ "count": 15,
+ "devices": [
+  {
+   "cartridge_data": {
+    "": {
+     "cartridgeEstimatedVolumeDispensed_mL": 0,
+     "cartridgeMaterialCode": "",
+     "cartridgeOriginalVolume_mL": 0
+    }
+   },
+   "connection_type": "VIRTUAL",
+   "estimated_print_time_remaining_ms": 0,
+   "firmware_version": "virtual-1.2.3-456",
+   "form_auto_status": "",
+   "id": "Form 3/3+",
+   "ip_address": "192.0.2.0",
+   "is_connected": true,
+   "is_remote_print_enabled": false,
+   "product_name": "Form 3",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer",
+   "tank_id": "",
+   "tank_material_code": ""
+  },
+  {
+   "cartridge_data": {
+    "": {
+     "cartridgeEstimatedVolumeDispensed_mL": 0,
+     "cartridgeMaterialCode": "",
+     "cartridgeOriginalVolume_mL": 0
+    }
+   },
+   "connection_type": "VIRTUAL",
+   "estimated_print_time_remaining_ms": 0,
+   "firmware_version": "virtual-1.2.3-456",
+   "form_auto_status": "",
+   "id": "Form 3B/3B+",
+   "ip_address": "192.0.2.1",
+   "is_connected": true,
+   "is_remote_print_enabled": false,
+   "product_name": "Form 3B",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer",
+   "tank_id": "",
+   "tank_material_code": ""
+  },
+  {
+   "cartridge_data": {
+    "": {
+     "cartridgeEstimatedVolumeDispensed_mL": 0,
+     "cartridgeMaterialCode": "",
+     "cartridgeOriginalVolume_mL": 0
+    }
+   },
+   "connection_type": "VIRTUAL",
+   "estimated_print_time_remaining_ms": 0,
+   "firmware_version": "virtual-1.2.3-456",
+   "form_auto_status": "",
+   "id": "Form 3BL",
+   "ip_address": "192.0.2.3",
+   "is_connected": true,
+   "is_remote_print_enabled": false,
+   "product_name": "Form 3BL",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer",
+   "tank_id": "",
+   "tank_material_code": ""
+  },
+  {
+   "cartridge_data": {
+    "": {
+     "cartridgeEstimatedVolumeDispensed_mL": 0,
+     "cartridgeMaterialCode": "",
+     "cartridgeOriginalVolume_mL": 0
+    }
+   },
+   "connection_type": "VIRTUAL",
+   "estimated_print_time_remaining_ms": 0,
+   "firmware_version": "virtual-1.2.3-456",
+   "form_auto_status": "",
+   "id": "Form 3L",
+   "ip_address": "192.0.2.2",
+   "is_connected": true,
+   "is_remote_print_enabled": false,
+   "product_name": "Form 3L",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer",
+   "tank_id": "",
+   "tank_material_code": ""
+  },
+  {
+   "connection_type": "VIRTUAL",
+   "firmware_version": "virtual-1.2.3-456",
+   "id": "Form Cell",
+   "ip_address": "192.0.2.5",
+   "is_connected": true,
+   "product_name": "Form Cell",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer"
+  },
+  {
+   "cartridge_data": {
+    "": {
+     "cartridgeEstimatedVolumeDispensed_mL": 0,
+     "cartridgeMaterialCode": "",
+     "cartridgeOriginalVolume_mL": 0
+    }
+   },
+   "connection_type": "VIRTUAL",
+   "estimated_print_time_remaining_ms": 0,
+   "firmware_version": "virtual-1.2.3-456",
+   "id": "Form 2",
+   "ip_address": "192.0.2.4",
+   "is_connected": true,
+   "product_name": "Form 2",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer",
+   "tank_id": "",
+   "tank_material_code": ""
+  },
+  {
+   "cartridge_data": {
+    "": {
+     "cartridgeEstimatedVolumeDispensed_mL": 0,
+     "cartridgeMaterialCode": "",
+     "cartridgeOriginalVolume_mL": 0
+    }
+   },
+   "connection_type": "VIRTUAL",
+   "estimated_print_time_remaining_ms": 0,
+   "firmware_version": "virtual-1.2.3-456",
+   "id": "Form 4",
+   "ip_address": "192.0.2.6",
+   "is_connected": true,
+   "is_remote_print_enabled": false,
+   "product_name": "Form 4",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer",
+   "tank_id": "",
+   "tank_material_code": ""
+  },
+  {
+   "cartridge_data": {
+    "": {
+     "cartridgeEstimatedVolumeDispensed_mL": 0,
+     "cartridgeMaterialCode": "",
+     "cartridgeOriginalVolume_mL": -1
+    }
+   },
+   "connection_type": "VIRTUAL",
+   "estimated_print_time_remaining_ms": -1,
+   "firmware_version": "0",
+   "id": "Form 4B",
+   "is_connected": true,
+   "is_remote_print_enabled": false,
+   "product_name": "Form 4B",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer",
+   "tank_id": "",
+   "tank_material_code": ""
+  },
+  {
+   "cartridge_data": {
+    "": {
+     "cartridgeEstimatedVolumeDispensed_mL": 0,
+     "cartridgeMaterialCode": "",
+     "cartridgeOriginalVolume_mL": -1
+    }
+   },
+   "connection_type": "VIRTUAL",
+   "estimated_print_time_remaining_ms": -1,
+   "firmware_version": "0",
+   "id": "Form 4BL",
+   "is_connected": true,
+   "is_remote_print_enabled": false,
+   "product_name": "Form 4BL",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer",
+   "tank_id": "",
+   "tank_material_code": ""
+  },
+  {
+   "cartridge_data": {
+    "": {
+     "cartridgeEstimatedVolumeDispensed_mL": 0,
+     "cartridgeMaterialCode": "",
+     "cartridgeOriginalVolume_mL": 0
+    }
+   },
+   "connection_type": "VIRTUAL",
+   "estimated_print_time_remaining_ms": 0,
+   "firmware_version": "virtual-1.2.3-456",
+   "id": "Form 4L",
+   "ip_address": "192.0.2.8",
+   "is_connected": true,
+   "is_remote_print_enabled": false,
+   "product_name": "Form 4L",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer",
+   "tank_id": "",
+   "tank_material_code": ""
+  },
+  {
+   "cartridge_data": {
+    "": {
+     "cartridgeEstimatedVolumeDispensed_mL": 0,
+     "cartridgeMaterialCode": "",
+     "cartridgeOriginalVolume_mL": -1
+    }
+   },
+   "connection_type": "VIRTUAL",
+   "estimated_print_time_remaining_ms": -1,
+   "firmware_version": "0",
+   "id": "Form Studio 1",
+   "is_connected": true,
+   "is_remote_print_enabled": false,
+   "product_name": "Form Studio 1",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer",
+   "tank_id": "",
+   "tank_material_code": ""
+  },
+  {
+   "cartridge_data": {
+    "0400000000c001": {
+     "cartridgeEstimatedVolumeDispensed_mL": 500,
+     "cartridgeMaterialCode": "FLAPCL01",
+     "cartridgeOriginalVolume_mL": 1000
+    }
+   },
+   "connection_type": "WIFI",
+   "estimated_print_time_remaining_ms": 360990.836345,
+   "firmware_version": "1.1.0-3210",
+   "id": "FormStudio1-ExampleDevice",
+   "ip_address": "198.51.100.20",
+   "is_connected": true,
+   "is_remote_print_enabled": true,
+   "product_name": "Form Studio 1",
+   "ready_to_print_now": false,
+   "status": "Printing",
+   "tank_id": "0400000000a001",
+   "tank_material_code": "FLAPCL01"
+  },
+  {
+   "bed_temperature_c": 0,
+   "connection_type": "VIRTUAL",
+   "cylinder_material_code": "",
+   "cylinder_serial": "",
+   "estimated_print_time_remaining_ms": 0,
+   "firmware_version": "virtual-1.2.3-456",
+   "id": "Fuse 1",
+   "ip_address": "192.0.2.12",
+   "is_connected": true,
+   "is_remote_print_enabled": false,
+   "powder_credit_g": -1144676176,
+   "powder_level": "UNKNOWN",
+   "printer_material_code": "UNKNOWN",
+   "printing_guid": "{00000000-0000-0000-0000-000000000000}",
+   "printing_layer": -1,
+   "product_name": "Fuse 1",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer"
+  },
+  {
+   "bed_temperature_c": 0,
+   "connection_type": "VIRTUAL",
+   "cylinder_material_code": "",
+   "cylinder_serial": "",
+   "estimated_print_time_remaining_ms": 0,
+   "firmware_version": "virtual-1.2.3-456",
+   "id": "Fuse 1+",
+   "ip_address": "192.0.2.13",
+   "is_connected": true,
+   "is_remote_print_enabled": false,
+   "powder_credit_g": -1144664240,
+   "powder_level": "UNKNOWN",
+   "printer_material_code": "UNKNOWN",
+   "printing_guid": "{00000000-0000-0000-0000-000000000000}",
+   "printing_layer": -1,
+   "product_name": "Fuse 1+",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer"
+  },
+  {
+   "bed_temperature_c": 0,
+   "connection_type": "VIRTUAL",
+   "cylinder_material_code": "NONE",
+   "cylinder_serial": "",
+   "estimated_print_time_remaining_ms": 0,
+   "firmware_version": "virtual-1.2.3-456",
+   "id": "Fuse X1",
+   "ip_address": "192.0.2.14",
+   "is_connected": true,
+   "is_remote_print_enabled": false,
+   "powder_credit_g": 0,
+   "powder_level": "",
+   "printer_material_code": "UNKNOWN",
+   "printing_guid": "{00000000-0000-0000-0000-000000000000}",
+   "printing_layer": -1,
+   "product_name": "Fuse X1",
+   "ready_to_print_now": false,
+   "status": "Virtual Printer"
+  }
+ ]
+}
