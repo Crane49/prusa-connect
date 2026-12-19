@@ -151,6 +151,11 @@ type Config struct {
 	// Access is asked whether the principal may print before a fractal URL is
 	// fetched. Nil asks nothing, and device.print decides after the fetch.
 	Access Access
+	// Driver is the driver of the devices this module announced to the host,
+	// its own instance ref. The bridge gives such a device no node, because
+	// the printer already has a node below (ADR-20261219-3jt rule 2). Empty
+	// skips nothing.
+	Driver string
 }
 
 // Access asks the host whether one principal may do one action on one
@@ -167,6 +172,7 @@ type Bridge struct {
 	nodes     Nodes
 	mapping   *Mapping
 	principal func(caller fractal.NodePath) string
+	driver    string
 	flush     time.Duration
 	resync    time.Duration
 	now       func() time.Time
@@ -267,6 +273,7 @@ func New(cfg Config) (*Bridge, error) {
 		nodes:     cfg.Nodes,
 		mapping:   cfg.Mapping,
 		principal: cfg.Principal,
+		driver:    cfg.Driver,
 		flush:     cfg.Flush,
 		resync:    cfg.Resync,
 		now:       cfg.Now,
@@ -405,6 +412,11 @@ func (b *Bridge) observe(ctx context.Context, device deviceapi.Device) {
 	// The core holds devices that are no printers, such as a camera. A node of
 	// the tree is a printer.
 	if device.Kind != kindPrinter {
+		return
+	}
+
+	// A printer this module announced has its node below already.
+	if b.driver != "" && device.Driver == b.driver {
 		return
 	}
 

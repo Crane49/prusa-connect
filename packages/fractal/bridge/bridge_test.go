@@ -927,3 +927,32 @@ func TestAPrinterWhoseNodeWasReplacedIsRegisteredAgain(t *testing.T) {
 		t.Fatalf("after the node was replaced: %+v, want %+v", got, want)
 	}
 }
+
+// TestAPrinterThisModuleAnnouncedGetsNoNode: a printer whose driver is this
+// module's own instance came from a server below and has its node there, so
+// the bridge starts no second node for it (ADR-20261219-3jt rule 2). A printer
+// of another driver keeps its node.
+func TestAPrinterThisModuleAnnouncedGetsNoNode(t *testing.T) {
+	t.Parallel()
+
+	below := printer(printerTwo, telemetry())
+	below.Driver = "fractal"
+
+	fleet := newFleet(printer(printerOne, telemetry()), below)
+	node := newNode()
+
+	made, err := bridge.New(bridge.Config{
+		Fleet: fleet, Nodes: node, Mapping: mapping(t), Now: fixed(at()), Driver: "fractal",
+	})
+	if err != nil {
+		t.Fatalf("build the bridge: %v", err)
+	}
+
+	if err := made.Sync(t.Context()); err != nil {
+		t.Fatalf("read the devices: %v", err)
+	}
+
+	if got, want := node.nodes(), []string{printerOne}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the bridge runs the nodes %v, want %v", got, want)
+	}
+}

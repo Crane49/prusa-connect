@@ -376,6 +376,7 @@ func assemble(
 		Nodes:     printers,
 		Mapping:   mapping,
 		Principal: principalOf(cfg, binding.Path),
+		Driver:    sourceDriver,
 		Flush:     flush,
 		Resync:    resync,
 		Logger:    log,
@@ -399,6 +400,11 @@ func assemble(
 		files:    part,
 	}, nil
 }
+
+// sourceDriver is the driver the host records on a printer this module
+// announced: the ref of the module's instance. The install declares the
+// instance under resources.link with the module's own name.
+const sourceDriver = name
 
 // registrar adapts the node to bridge.Registrar. The node's Register returns
 // its own handle type, and the bridge needs only the Report method of it.
