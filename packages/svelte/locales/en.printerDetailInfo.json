@@ -142,5 +142,7 @@
   "printerDetailInfo.tools.mmuToolChange": "Changing filament",
   "printerDetailInfo.tools.mmuCut": "Cutting filament",
   "printerDetailInfo.tools.mmuEject": "Ejecting filament",
-  "printerDetailInfo.tools.mmuHome": "Homing"
+  "printerDetailInfo.tools.mmuHome": "Homing",
+  "printerDetailInfo.danger.sourced": "This printer belongs to the server {path}. Remove it there.",
+  "printerDetailInfo.name.notSent": "Server {server} does not send the name of this printer. Update the server to rename it from here."
 }

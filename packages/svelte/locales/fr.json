@@ -394,5 +394,8 @@
   "printers.sort.source": "Serveur",
   "dashboard.settings.server": "Serveur",
   "dashboard.settings.serverNone": "Tous les serveurs",
-  "dashboard.settings.serverNote": "Un serveur en dessous inclut chaque serveur sous lui."
+  "dashboard.settings.serverNote": "Un serveur en dessous inclut chaque serveur sous lui.",
+  "command.refused.remoteControl": "Le serveur {server} n’autorise pas le contrôle depuis les serveurs au-dessus.",
+  "printerDetailInfo.danger.sourced": "Cette imprimante appartient au serveur {path}. Retire-la là-bas.",
+  "printerDetailInfo.name.notSent": "Le serveur {server} n’envoie pas le nom de cette imprimante. Mets à jour le serveur pour la renommer ici."
 }

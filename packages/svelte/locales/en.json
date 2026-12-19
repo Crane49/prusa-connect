@@ -199,5 +199,6 @@
   "state.notReporting": "Not reporting",
   "table.resizeColumn": "Resize column",
   "primitives.sourcePath.label": "Server",
-  "primitives.sourcePath.title": "A printer of the server {path}"
+  "primitives.sourcePath.title": "A printer of the server {path}",
+  "command.refused.remoteControl": "Server {server} does not allow control from the servers above."
 }

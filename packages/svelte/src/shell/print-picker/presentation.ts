@@ -2,6 +2,7 @@
 import type { RunningTransferRow } from '../../data/running-transfers.svelte';
 import { START_PRINT_VERB } from '../../data/services/print';
 import {
+  controlRefusedByOf,
   isReporting,
   printerStateOf,
   projectCommand,
@@ -95,6 +96,7 @@ const declaresStart = (transitions: readonly StateTransition[]): boolean =>
 interface Reason {
   readonly key: string;
   readonly states?: readonly string[] | undefined;
+  readonly server?: string | undefined;
 }
 
 const reasonOf = (
@@ -116,6 +118,7 @@ const reasonOf = (
     locked: options.locked?.includes(device.id) ?? false,
     permitted: device.verbs,
     actions: device.actions,
+    refusedBy: controlRefusedByOf(device),
   });
 
   if (projection.kind === 'absent') return { key: REASON_KEY.noVerb };
@@ -127,7 +130,11 @@ const reasonOf = (
       return { key: REASON_KEY.locked };
     }
 
-    return { key: projection.reason.key, states: projection.reason.states };
+    return {
+      key: projection.reason.key,
+      states: projection.reason.states,
+      server: projection.reason.server,
+    };
   }
 
   // The kind published moves for the start verb, so its own table decided and
@@ -155,6 +162,7 @@ export const printTargetOf = (
     ready: reason === undefined,
     reasonKey: reason?.key,
     reasonStates: reason?.states,
+    reasonServer: reason?.server,
     state,
   };
 };

@@ -322,6 +322,52 @@
   />
 </Story>
 
+<!-- A printer of a server below: its header names the server that holds it.
+     That server refuses control from above, so no pencil is drawn. -->
+<Story name="Of A Server Below" asChild>
+  <PrinterDetailScreen
+    deviceId={printer.id}
+    device={{
+      ...printer,
+      actions: ['administer'],
+      source: { module: 'fractal', path: ['brno', 'zabovresky'] },
+      state: { ...printer.state, '/remote/control': false },
+    }}
+    {telemetry}
+    {commands}
+    printerCount={1}
+    tab="status"
+    {onTabChange}
+    panels={{ status: statusPanel }}
+    {administration}
+    printersHref="/printers"
+  />
+</Story>
+
+<!-- A printer of a server below that is away from that server: not
+     reporting, since the time that server last heard from it. -->
+<Story name="Of A Server Below Away From It" asChild>
+  <PrinterDetailScreen
+    deviceId={printer.id}
+    device={{
+      ...printer,
+      source: { module: 'fractal', path: ['brno'] },
+      state: {
+        ...printer.state,
+        '/remote/connected': false,
+        '/remote/last_seen': Date.UTC(2026, 11, 19, 8, 30),
+      },
+    }}
+    {telemetry}
+    {commands}
+    printerCount={1}
+    tab="status"
+    {onTabChange}
+    panels={{ status: statusPanel }}
+    printersHref="/printers"
+  />
+</Story>
+
 <!-- The printer's own question sits between the subject block and the tabs,
      because it outranks whichever tab is open. -->
 <Story name="With A Prompt" asChild>

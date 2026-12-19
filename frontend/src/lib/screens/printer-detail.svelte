@@ -25,6 +25,7 @@
   } from '@prusa/connect-ui/data';
   import { t } from '@prusa/connect-ui/i18n';
   import {
+    controlRefusedByOf,
     activeOf,
     projectCommand,
     STATE_PATH,
@@ -721,6 +722,7 @@
       state,
       permitted: device.verbs,
       actions: device.actions,
+      refusedBy: controlRefusedByOf(device),
     });
     if (projection.kind !== 'available') return false;
     const accepting = states.statesAccepting([device.kind], FLASH);

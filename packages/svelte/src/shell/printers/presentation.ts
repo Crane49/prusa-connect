@@ -8,6 +8,7 @@ import {
   isReporting,
   notReportingSinceOf,
   activeToolOf,
+  controlRefusedByOf,
   materialOf,
   toolPath,
   currentHeadOf,
@@ -142,6 +143,7 @@ export const printerRowOf = (
     retired: device.retired,
     removable: mayRemove(device),
     source: sourcePathOf(device),
+    controlRefusedBy: controlRefusedByOf(device),
     notReportingSince: notReportingSinceOf(device),
     detailHref: printerHref(device.id),
   };

@@ -46,7 +46,7 @@
     retiredReasonOf,
     stateBadgeVariant,
   } from '../printers/presentation';
-  import { mayAdminister } from './info/permission';
+  import { mayAdminister, renameRefusalOf } from './info/permission';
   import PrinterRename from './info/printer-rename.svelte';
   import PrinterSwitcher from './printer-switcher.svelte';
   import FilamentPositions from './filament-positions.svelte';
@@ -294,7 +294,12 @@
       </Badge>
     {/if}
     {#if admin}
-      <PrinterRename name={device.name} administration={admin} trigger="icon" />
+      <PrinterRename
+        name={device.name}
+        administration={admin}
+        refusal={renameRefusalOf(device)}
+        trigger="icon"
+      />
     {/if}
   {/if}
 {/snippet}

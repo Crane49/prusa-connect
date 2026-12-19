@@ -394,5 +394,8 @@
   "printers.sort.source": "Server",
   "dashboard.settings.server": "Server",
   "dashboard.settings.serverNone": "Tutti i server",
-  "dashboard.settings.serverNote": "Un server sottostante include ogni server sotto di esso."
+  "dashboard.settings.serverNote": "Un server sottostante include ogni server sotto di esso.",
+  "command.refused.remoteControl": "Il server {server} non consente il controllo dai server superiori.",
+  "printerDetailInfo.danger.sourced": "Questa stampante appartiene al server {path}. Rimuovila lì.",
+  "printerDetailInfo.name.notSent": "Il server {server} non invia il nome di questa stampante. Aggiorna il server per rinominarla da qui."
 }

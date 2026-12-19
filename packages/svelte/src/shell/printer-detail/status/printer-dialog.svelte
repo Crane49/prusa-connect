@@ -23,6 +23,7 @@
   import MessageCircleQuestionIcon from '@lucide/svelte/icons/message-circle-question-mark';
 
   import {
+    controlRefusedByOf,
     isReporting,
     dialogAnswer,
     dialogButtonLabel,
@@ -70,6 +71,7 @@
       locked: commands.locked ?? false,
       permitted: device.verbs,
       actions: device.actions,
+      refusedBy: controlRefusedByOf(device),
     }),
   );
 

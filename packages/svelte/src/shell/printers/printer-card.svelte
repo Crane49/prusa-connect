@@ -64,8 +64,10 @@
   const STOP_PRINT = capabilityFor('stop_print');
 
   // The row carries no capability list, so each verb is offered as if the
-  // printer had it and the state alone decides.
+  // printer had it and the state alone decides, unless the server below that
+  // holds the printer refuses control from here.
   const available = (verb: 'pause_print' | 'stop_print') =>
+    row.controlRefusedBy === undefined &&
     projectLifecycleVerb(verb, {
       capabilities: [capabilityFor(verb)],
       state: row.state,

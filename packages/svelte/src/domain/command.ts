@@ -27,6 +27,8 @@ export interface CommandRefusal {
   key: string;
   /** The states the verb runs from, as the adapter spells them on the wire. */
   states?: readonly string[];
+  /** The server below that refuses control from above. */
+  server?: string;
 }
 
 /**
@@ -63,6 +65,12 @@ export interface CommandContext {
    * the refusal says so. `null` and `undefined` give the general refusal.
    */
   actions?: Device['actions'];
+  /**
+   * The server below that holds the printer and refuses control from the
+   * servers above (ADR-20261219-3jt rule 9). No state makes a verb sendable
+   * then, so it outranks every other refusal.
+   */
+  refusedBy?: string | undefined;
 }
 
 export const projectCommand = (
@@ -74,9 +82,17 @@ export const projectCommand = (
     locked = false,
     permitted,
     actions,
+    refusedBy,
   }: CommandContext,
 ): CommandProjection => {
   if (!(capabilities ?? []).includes(verb)) return { kind: 'absent' };
+
+  if (refusedBy !== undefined) {
+    return {
+      kind: 'disabled',
+      reason: { key: 'command.refused.remoteControl', server: refusedBy },
+    };
+  }
 
   if (permitted != null && !permitted.includes(verb)) {
     return {

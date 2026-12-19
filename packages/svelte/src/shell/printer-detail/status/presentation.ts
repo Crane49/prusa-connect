@@ -1,5 +1,6 @@
 // The printer as the Status panel reads it.
 import {
+  controlRefusedByOf,
   isReporting,
   capabilityFor,
   JOB_DISPLAY_PATH,
@@ -122,6 +123,7 @@ export const commandProjection = (
     locked: commands.locked ?? false,
     permitted: device.verbs,
     actions: device.actions,
+    refusedBy: controlRefusedByOf(device),
   });
 
 /** A verb the domain has answered for, as a control draws it. */

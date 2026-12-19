@@ -1,7 +1,11 @@
 <!-- The objects of the running print on its bed, each one cancellable. It is
      a block of the current print's card, not a card of its own. -->
 <script lang="ts">
-  import { projectCommand, type Device } from '../../../domain';
+  import {
+    controlRefusedByOf,
+    projectCommand,
+    type Device,
+  } from '../../../domain';
   import { formatNumber, t } from '../../../i18n';
   import { Badge, Button, ConfirmDialog } from '../../../primitives';
   import type { CommandPort, TelemetrySource } from '../types';
@@ -59,6 +63,7 @@
       locked: commands.locked ?? false,
       permitted: device.verbs,
       actions: device.actions,
+      refusedBy: controlRefusedByOf(device),
     }).kind === 'available',
   );
 

@@ -281,6 +281,7 @@
       ? ''
       : t(row.reasonKey, {
           states: formatList(row.reasonStates ?? []),
+          server: row.reasonServer ?? '',
         });
 
   /**

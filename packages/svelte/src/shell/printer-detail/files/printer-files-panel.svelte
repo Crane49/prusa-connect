@@ -5,6 +5,7 @@
   import { compareFiles } from '../../../primitives/table/ordering';
   import type { DataFault } from '../../../data';
   import {
+    controlRefusedByOf,
     type CommandProjection,
     LIFECYCLE_TRANSITIONS,
     projectCommand,
@@ -106,6 +107,7 @@
       locked: commands.locked ?? false,
       permitted: device.verbs,
       actions: device.actions,
+      refusedBy: controlRefusedByOf(device),
     });
 
   const allows = (verb: string): boolean =>

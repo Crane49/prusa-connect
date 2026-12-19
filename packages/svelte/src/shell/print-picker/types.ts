@@ -41,6 +41,8 @@ export interface PrintTarget {
   readonly reasonKey: string | undefined;
   /** The states that key names, for the line that lists them. */
   readonly reasonStates?: readonly string[] | undefined;
+  /** The server below that refuses control, which the reason names. */
+  readonly reasonServer?: string | undefined;
 }
 
 export interface PrintDialogProps {

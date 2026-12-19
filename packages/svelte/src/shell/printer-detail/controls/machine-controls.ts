@@ -1,5 +1,6 @@
 // What the sections of the Controls panel share.
 import {
+  controlRefusedByOf,
   numberAt,
   PRINTER_STATE_LABEL_KEY,
   printerStateOf,
@@ -269,6 +270,7 @@ export const resolverFor =
       locked: commands.locked === true,
       permitted: device.verbs,
       actions: device.actions,
+      refusedBy: controlRefusedByOf(device),
     });
 
     return withHolds(verb, projection, state);
@@ -300,7 +302,10 @@ export const textOf = (
 /** Why a verb is refused, in the language on screen. */
 export const refusalText = (reason: CommandRefusal): string =>
   reason.states === undefined
-    ? t(reason.key)
+    ? t(
+        reason.key,
+        reason.server === undefined ? {} : { server: reason.server },
+      )
     : t(reason.key, {
         states: formatList(
           reason.states.map((wire) =>

@@ -8,7 +8,7 @@ import { createLiveTelemetry } from '../../../data/live-telemetry.svelte';
 import { hubEvent, noEvents } from '../../../data/stubs';
 import { FEATURES } from '../../../domain';
 import { expectNoViolations } from '../../../test/axe';
-import { fakeDevice } from '../../../test/fakes';
+import { fakeDevice, fakeRemoteDevice } from '../../../test/fakes';
 import PrinterInfoPanel from './printer-info-panel.svelte';
 import type { PrinterAdministration, PrinterHistorySource } from './types';
 
@@ -649,6 +649,76 @@ describe('PrinterInfoPanel', () => {
     await expect
       .element(page.getByRole('button', { name: 'Remove this printer' }))
       .not.toBeInTheDocument();
+  });
+
+  it('sends a printer of a server below to that server for removal', async () => {
+    await render(PrinterInfoPanel, {
+      props: {
+        device: {
+          ...fakeRemoteDevice('printer-1', ['brno', 'zabovresky'], 'Zab MK4'),
+          actions: device.actions,
+        },
+        history: printed,
+        administration: administration(),
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          'This printer belongs to the server brno › zabovresky. Remove it there.',
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('button', { name: 'Remove this printer' }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole('button', { name: 'Rename printer' }))
+      .toBeEnabled();
+  });
+
+  it('greys the rename of a printer whose server below refuses control, and says why', async () => {
+    const remote = fakeRemoteDevice('printer-1', ['brno', 'zabovresky']);
+    remote.state['/remote/control'] = false;
+    const screen = await render(PrinterInfoPanel, {
+      props: {
+        device: { ...remote, actions: device.actions },
+        history: printed,
+        administration: administration(),
+      },
+    });
+
+    const rename = page.getByRole('button', { name: 'Rename printer' });
+    await expect.element(rename).toBeDisabled();
+    await expect
+      .element(rename)
+      .toHaveAccessibleDescription(
+        'Server zabovresky does not allow control from the servers above.',
+      );
+    await expectNoViolations(screen.container);
+  });
+
+  it('greys the rename of a printer named here because its server sends no name', async () => {
+    await render(PrinterInfoPanel, {
+      props: {
+        device: {
+          ...fakeRemoteDevice('printer-1', ['brno'], 'MK4 …0000'),
+          model: 'MK4',
+          serial: 'SN0000',
+          actions: device.actions,
+        },
+        history: printed,
+        administration: administration(),
+      },
+    });
+
+    await expect
+      .element(page.getByRole('button', { name: 'Rename printer' }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByText(/^Server brno does not send the name/))
+      .toBeVisible();
   });
 
   it('moves on only once the server has retired the printer', async () => {
