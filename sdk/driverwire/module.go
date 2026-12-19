@@ -87,6 +87,7 @@ func Methods() []wirerpc.Method {
 	return []wirerpc.Method{
 		MethodConnect, MethodDo, MethodStorages, MethodList,
 		MethodCreateFolder, MethodDeleteFile, MethodDeleteFolder, MethodSend, MethodClose, MethodRename,
+		MethodHistory,
 	}
 }
 
@@ -107,6 +108,7 @@ func (m *Module) Handlers() wirerpc.Methods {
 		MethodSend:         m.send,
 		MethodClose:        m.close,
 		MethodRename:       m.rename,
+		MethodHistory:      m.history,
 	}
 }
 
@@ -295,6 +297,31 @@ func (m *Module) rename(ctx context.Context, call wirerpc.Call) (any, error) {
 	})
 }
 
+func (m *Module) history(ctx context.Context, call wirerpc.Call) (any, error) {
+	params, err := decode[HistoryParams](call)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(params.After) > MaxPathBytes {
+		return nil, wireError(ErrTooMany)
+	}
+
+	session, err := m.session(params.Session)
+	if err != nil {
+		return nil, err
+	}
+
+	return part[connectorapi.HistorySource](session, func(h connectorapi.HistorySource) (any, error) {
+		page, err := h.History(ctx, params.After)
+		if err == nil {
+			err = checkHistory(page)
+		}
+
+		return page, err
+	})
+}
+
 func (m *Module) send(ctx context.Context, call wirerpc.Call) (any, error) {
 	params, err := decode[SendParams](call)
 	if err != nil {
@@ -369,8 +396,9 @@ func partsOf(s connectorapi.Session) Parts {
 	_, manager := s.(connectorapi.FileManager)
 	_, transfers := s.(connectorapi.Transfers)
 	_, renames := connectorapi.Renames(s)
+	_, histories := connectorapi.Histories(s)
 
-	return Parts{Files: files, Manager: manager, Transfers: transfers, Rename: renames}
+	return Parts{Files: files, Manager: manager, Transfers: transfers, Rename: renames, History: histories}
 }
 
 // remoteContent is an upload's bytes, which stay on the host and are read

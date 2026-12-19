@@ -372,6 +372,49 @@ type (
 	renamer   struct{ s *remoteSession }
 )
 
+// historied is a session with the HistorySource part. It wraps the session
+// expose built and unwraps to it, so the other parts stay where a host finds
+// them.
+type historied struct {
+	connectorapi.Session
+
+	s *remoteSession
+}
+
+func (h historied) History(ctx context.Context, after string) (connectorapi.HistoryPage, error) {
+	var page connectorapi.HistoryPage
+
+	if err := h.s.call(ctx, MethodHistory, HistoryParams{Session: h.s.id, After: after}, &page); err != nil {
+		return connectorapi.HistoryPage{}, err
+	}
+
+	if err := checkHistory(page); err != nil {
+		return connectorapi.HistoryPage{}, err
+	}
+
+	return page, nil
+}
+
+// Unwrap returns the session with the other parts.
+func (h historied) Unwrap() connectorapi.Session { return h.Session }
+
+// checkHistory holds one page of history to the limits of this contract.
+func checkHistory(page connectorapi.HistoryPage) error {
+	if len(page.Jobs) > connectorapi.MaxHistoryPage || len(page.Next) > MaxPathBytes {
+		return ErrTooMany
+	}
+
+	for _, job := range page.Jobs {
+		if job.ID == "" || len(job.ID) > MaxPathBytes || len(job.Path) > MaxPathBytes ||
+			len(job.DisplayName) > MaxPathBytes || len(job.DeviceJobID) > MaxPathBytes ||
+			len(job.State) > MaxPathBytes || len(job.Outcome) > MaxPathBytes || job.Ended.IsZero() {
+			return ErrTooMany
+		}
+	}
+
+	return nil
+}
+
 func (r renamer) Rename(ctx context.Context, name string) error {
 	return r.s.call(ctx, MethodRename, RenameParams{Session: r.s.id, Name: name}, nil)
 }
@@ -427,6 +470,18 @@ func (t transfers) Send(ctx context.Context, up connectorapi.Upload) error {
 }
 
 func expose(s *remoteSession, p Parts) connectorapi.Session {
+	if p.History {
+		p.History = false
+
+		return historied{Session: exposeParts(s, p), s: s}
+	}
+
+	return exposeParts(s, p)
+}
+
+// exposeParts is expose without the HistorySource part, which p must not
+// carry.
+func exposeParts(s *remoteSession, p Parts) connectorapi.Session {
 	if p.Rename {
 		return exposeRenamer(s, p)
 	}

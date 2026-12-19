@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/driverwire"
@@ -293,4 +294,116 @@ func (s *namedSession) Rename(_ context.Context, name string) error {
 	s.renamed <- name
 
 	return nil
+}
+
+// historyDriver is a memDriver whose sessions keep a history of their own.
+type historyDriver struct {
+	memDriver
+
+	pages map[string]connectorapi.HistoryPage
+}
+
+func (d *historyDriver) Connect(
+	ctx context.Context, endpoint connectorapi.Endpoint, profile connectorapi.Set,
+) (connectorapi.Session, error) {
+	session, err := d.memDriver.Connect(ctx, endpoint, profile)
+	if err != nil {
+		return nil, err
+	}
+
+	held, _ := session.(*memSession)
+
+	return &historySession{memSession: held, pages: d.pages}, nil
+}
+
+type historySession struct {
+	*memSession
+
+	pages map[string]connectorapi.HistoryPage
+}
+
+func (s *historySession) History(_ context.Context, after string) (connectorapi.HistoryPage, error) {
+	return s.pages[after], nil
+}
+
+// ADR-20261219-5m2 rule 22: the history of a session crosses the wire page by
+// page, and keeps the other parts of the session where the host finds them.
+func TestTheHistoryOfASessionCrossesTheWire(t *testing.T) {
+	t.Parallel()
+
+	ended := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	first := connectorapi.HistoryPage{
+		Jobs: []connectorapi.EndedJob{{ID: "a", Path: "usb/box.bgcode", Started: ended.Add(-time.Hour), Ended: ended}},
+		Next: "a",
+	}
+	second := connectorapi.HistoryPage{Jobs: []connectorapi.EndedJob{{ID: "b", Ended: ended.Add(-2 * time.Hour)}}}
+
+	s := overTheWireSource(t, &historyDriver{pages: map[string]connectorapi.HistoryPage{"": first, "a": second}})
+
+	session, err := s.client.Connect(t.Context(), s.host, s.host.Done(), connectorapi.Endpoint{Address: keyHere}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = session.Close() })
+
+	source, ok := connectorapi.Histories(session)
+	if !ok {
+		t.Fatal("the session lost its history part on the wire")
+	}
+
+	unwrapped, ok := session.(interface{ Unwrap() connectorapi.Session })
+	if !ok {
+		t.Fatal("the history part does not unwrap to the other parts")
+	}
+
+	if _, files := unwrapped.Unwrap().(connectorapi.Transfers); !files {
+		t.Fatal("the history part hid the transfers part")
+	}
+
+	page, err := source.History(t.Context(), "")
+	if err != nil || len(page.Jobs) != 1 || page.Jobs[0].Path != "usb/box.bgcode" || page.Next != "a" ||
+		!page.Jobs[0].Ended.Equal(ended) {
+		t.Fatalf("the first page is %+v, %v", page, err)
+	}
+
+	page, err = source.History(t.Context(), page.Next)
+	if err != nil || len(page.Jobs) != 1 || page.Jobs[0].ID != "b" || page.Next != "" {
+		t.Fatalf("the second page is %+v, %v", page, err)
+	}
+}
+
+// A page over the limits of the contract does not reach the host.
+func TestAHistoryPageOverTheLimitsIsRefused(t *testing.T) {
+	t.Parallel()
+
+	jobs := make([]connectorapi.EndedJob, connectorapi.MaxHistoryPage+1)
+	for index := range jobs {
+		jobs[index] = connectorapi.EndedJob{ID: strconv.Itoa(index), Ended: time.Now()}
+	}
+
+	for name, page := range map[string]connectorapi.HistoryPage{
+		"too many jobs": {Jobs: jobs},
+		"no end":        {Jobs: []connectorapi.EndedJob{{ID: "a"}}},
+		"no id":         {Jobs: []connectorapi.EndedJob{{Ended: time.Now()}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := overTheWireSource(t, &historyDriver{pages: map[string]connectorapi.HistoryPage{"": page}})
+
+			session, err := s.client.Connect(t.Context(), s.host, s.host.Done(),
+				connectorapi.Endpoint{Address: keyHere}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			t.Cleanup(func() { _ = session.Close() })
+
+			source, _ := connectorapi.Histories(session)
+			if _, err = source.History(t.Context(), ""); err == nil {
+				t.Fatal("the host took a page over the limits")
+			}
+		})
+	}
 }

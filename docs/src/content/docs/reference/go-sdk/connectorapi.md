@@ -570,6 +570,14 @@ const MaxArtworkBytes = 256 << 10
 
 MaxArtworkBytes is the largest size of one drawing. The host keeps every drawing in memory.
 
+### `MaxHistoryPage` {#connectorapi-maxhistorypage}
+
+```go
+const MaxHistoryPage = 100
+```
+
+MaxHistoryPage is how many prints one HistoryPage carries at most. The host refuses a longer page.
+
 ### `MaxModelBytes` {#connectorapi-maxmodelbytes}
 
 ```go
@@ -2131,6 +2139,35 @@ type Driver interface {
 
 Driver is a printer dialect. It is registered at compile time and keeps no per-device state. A driver also implements Outbound, Inbound or both.
 
+### `EndedJob` {#connectorapi-endedjob}
+
+```go
+type EndedJob struct {
+    // ID names the print in the device's history. It stays the same each
+    // time the history is read.
+    ID string `json:"id"`
+    // DeviceJobID is the job number the machine issued, as text.
+    DeviceJobID string `json:"device_job_id,omitempty"`
+    // Path is the file on the machine's own storage, and DisplayName is what
+    // the machine shows for it.
+    Path        string `json:"path,omitempty"`
+    DisplayName string `json:"display_name,omitempty"`
+    // Size is the printed file's length in bytes, and zero when unknown.
+    Size int64 `json:"size,omitempty"`
+    // State is the machine's word for the print when it ended.
+    State string `json:"state,omitempty"`
+    // Progress is whole percent when the print ended.
+    Progress float64 `json:"progress,omitempty"`
+    // Started and Ended bound the print. Ended is never zero.
+    Started time.Time `json:"started"`
+    Ended   time.Time `json:"ended"`
+    // Outcome is how the print ended: finished, failed, cancelled or unknown.
+    Outcome string `json:"outcome,omitempty"`
+}
+```
+
+EndedJob is one print that has ended, as the device's own history holds it.
+
 ### `Endpoint` {#connectorapi-endpoint}
 
 ```go
@@ -2375,6 +2412,38 @@ ForgetsDevices is the half of a driver that can take back the credential it issu
 An operator who removes a device from this server expects it to stay out. The host retires the record, but a driver that still holds the device's token or approved fingerprint lets the same machine dial in again the next minute, and the host then admits it as a new device without anybody deciding. The host calls ForgetDevice when a device is retired, so the machine has to register again, and be approved again where a person approves, before it is let back in.
 
 A driver that issues no credential has nothing to take back and does not implement it. One configured to check no credential may keep what it holds, and take it back when it is called again under a setting that checks one.
+
+### `HistoryPage` {#connectorapi-historypage}
+
+```go
+type HistoryPage struct {
+    Jobs []EndedJob `json:"jobs"`
+    Next string     `json:"next,omitempty"`
+}
+```
+
+HistoryPage is one page of the prints a device ran. A page with no Next is the last one.
+
+### `HistorySource` {#connectorapi-historysource}
+
+```go
+type HistorySource interface {
+    // History returns one page of the prints that have ended, newest first.
+    // after is empty for the first page and the Next of the page before for
+    // every later one.
+    History(ctx context.Context, after string) (HistoryPage, error)
+}
+```
+
+HistorySource is an optional interface of a Session whose device keeps its own history of prints, such as a printer that another server holds (ADR-20261219-5m2 rule 21). The host reads it once, when the device first arrives, and keeps the prints that ended before that in its own history. A host reaches it with Histories.
+
+#### `Histories` {#connectorapi-histories}
+
+```go
+func Histories(s Session) (HistorySource, bool)
+```
+
+Histories returns the HistorySource of a session. It reports false for a session whose device keeps no history of its own.
 
 ### `Identity` {#connectorapi-identity}
 

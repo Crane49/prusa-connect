@@ -120,6 +120,14 @@ const MethodRename wirerpc.Method = "driver.rename"
 
 MethodRename gives a session's device a new name. It is sent only to a session whose Parts has Rename (ADR-20261219-5m2 rule 18).
 
+### `MethodHistory` {#driverwire-methodhistory}
+
+```go
+const MethodHistory wirerpc.Method = "driver.history"
+```
+
+MethodHistory reads one page of the prints a session's device ran. It is sent only to a session whose Parts has History (ADR-20261219-5m2 rule 22).
+
 ### `MethodState` {#driverwire-methodstate}
 
 ```go
@@ -427,6 +435,17 @@ type EndedParams struct {
 
 EndedParams are the params of MethodEnded.
 
+### `HistoryParams` {#driverwire-historyparams}
+
+```go
+type HistoryParams struct {
+    Session SessionID `json:"session"`
+    After   string    `json:"after,omitempty"`
+}
+```
+
+HistoryParams are the params of MethodHistory. After is empty for the first page and the Next of the page before for every later one.
+
 ### `Module` {#driverwire-module}
 
 ```go
@@ -509,6 +528,8 @@ type Parts struct {
     Transfers bool `json:"transfers,omitempty"`
     // Rename is the session's connectorapi.Renamer.
     Rename bool `json:"rename,omitempty"`
+    // History is the session's connectorapi.HistorySource.
+    History bool `json:"history,omitempty"`
 }
 ```
 
