@@ -7,3 +7,4 @@
 - [sdk] `sdk/fractal/prusa` has six new interfaces of a printer on a server below: `DeviceName1`, `Presence1`, `DeviceIssues1`, `RemoteControl1`, `Camera1` and `PrintHistory1`, with the enumeration `IssueSeverity`.
 - The Fractal module keeps a copy of the printer interfaces of every server below, whatever `shadow.patterns` selects.
 - A server with the Fractal module shows the printers of every server below it among its own printers, and sends them commands. The server that holds a printer decides whether a command runs.
+- [sdk] A module can rename a device with the `device.rename` wire call of `sdk/deviceapi`. The server does not answer it yet.
