@@ -290,6 +290,10 @@ type device struct {
 	// for a driver whose session does not say. It is fixed for the life of the
 	// entry and read without the lock above.
 	peer connectorapi.ReportsPeer
+	// renamer takes a rename of a device that keeps its own name, such as a
+	// printer another server holds, and is nil for every other device
+	// (ADR-20261219-5m2 rule 17).
+	renamer connectorapi.Renamer
 	// lastPeer is the address the machine's connection last came from. It
 	// outlives the connection, so a printer that is away is still told apart
 	// from one still to add. It is held under mu.
@@ -367,6 +371,10 @@ type arrivals struct {
 	// therefore the kind their verbs are classified against. The empty value
 	// is printer, so a device registered with no kind is a printer.
 	kind authz.DeviceKind
+	// sourced is set for the devices a link module announces. They are
+	// admitted with no owner (ADR-20261219-5m2 rule 9), and only they may
+	// carry a unit id of a source.
+	sourced bool
 }
 
 var (
@@ -622,16 +630,11 @@ func (d *devices) arrived(
 	// When nobody approved the printer, an open server makes it the
 	// principal's. That principal is the only person such a server has, so
 	// nobody else could have let the printer in.
-	by := d.identities.takeApprover(id)
-	if by == "" && d.openOwner != nil {
-		by = d.openOwner()
-	}
-
-	if by != "" {
-		if err := d.claimOwnership(ctx, id, by); err != nil {
-			d.log.ErrorContext(ctx, "the printer arrived and its owner could not be written",
-				"printer", id, "approved_by", by, "error", err.Error())
-		}
+	//
+	// A device another server holds has no owner here. Who may use it is
+	// decided by grants on it.
+	if !host.sourced {
+		d.ownArrival(ctx, id)
 	}
 
 	// What a person wrote about this machine, taken off the entry this one
@@ -658,6 +661,7 @@ func (d *devices) arrived(
 	// the API reports its link as not counted.
 	entry.link.counters, _ = capability.As[linkCounters](session)
 	entry.peer, _ = capability.As[connectorapi.ReportsPeer](session)
+	entry.renamer, _ = capability.As[connectorapi.Renamer](session)
 	// The address is read once here, so a printer that goes away before
 	// anyone lists the printers nearby is still named by it.
 	entry.address()
@@ -696,6 +700,24 @@ func (d *devices) arrived(
 	go d.pump(entry)
 
 	return nil
+}
+
+// ownArrival writes the owner an approval decided onto a printer that has
+// arrived, or the principal of an open server when nobody approved it.
+func (d *devices) ownArrival(ctx context.Context, id string) {
+	by := d.identities.takeApprover(id)
+	if by == "" && d.openOwner != nil {
+		by = d.openOwner()
+	}
+
+	if by == "" {
+		return
+	}
+
+	if err := d.claimOwnership(ctx, id, by); err != nil {
+		d.log.ErrorContext(ctx, "the printer arrived and its owner could not be written",
+			"printer", id, "approved_by", by, "error", err.Error())
+	}
 }
 
 // storagesChanged publishes the storages a printer reported now and warms the
@@ -1008,6 +1030,12 @@ func (d *devices) publishAt(
 // here rather than inside admit, because this is the layer that knows which
 // driver offered the machine.
 func (a arrivals) Admit(ctx context.Context, identity connectorapi.Identity) (connectorapi.Set, error) {
+	if !a.sourced && (isSourcedUnit(identity.UnitUID) || isSourcedUnit(identity.UnitUIDAlias)) {
+		a.plane.meters.admitted(a.driver.String(), outcomeRefused)
+
+		return nil, fmt.Errorf("%w: the unit id belongs to a device of a link module", connectorapi.ErrDeviceRefused)
+	}
+
 	set, err := a.plane.admit(ctx, a.resolver, a.baseline, identity)
 	if err != nil {
 		a.plane.meters.admitted(a.driver.String(), outcomeRefused)

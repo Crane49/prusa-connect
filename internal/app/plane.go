@@ -68,6 +68,10 @@ type plane struct {
 	// through, filled with the camera plane, which is built after this plane.
 	cameraFrames *moduleCameras
 
+	// sources is the late binding a link module's device.announce is answered
+	// through, filled with the fleet and the store.
+	sources *moduleSources
+
 	// accessors is the late binding a module's access.check is answered
 	// through, filled with the authorization graph.
 	accessors *moduleAccessors
@@ -151,6 +155,7 @@ func startPlane(
 	fleets := &moduleFleets{log: refusals}
 	storages := &moduleStorages{log: refusals}
 	cameraFrames := &moduleCameras{log: refusals}
+	sources := &moduleSources{}
 	accessors := &moduleAccessors{}
 	routes := &moduleRouteAccess{}
 	people := &modulePeople{}
@@ -169,6 +174,7 @@ func startPlane(
 		Fleet:    fleets.forModule,
 		Storage:  storages.forModule,
 		Cameras:  cameraFrames.forModule,
+		Sources:  sources.forModule,
 		Access:   accessors.forModule,
 		// The graph is bound later, as the accessors' is. Until then a call
 		// in a person's name is refused.
@@ -223,6 +229,7 @@ func startPlane(
 		fleets:       fleets,
 		storages:     storages,
 		cameraFrames: cameraFrames,
+		sources:      sources,
 		accessors:    accessors,
 		routes:       routes,
 		people:       people,

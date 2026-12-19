@@ -966,6 +966,16 @@ The printer runs this server, so it cannot be removed from it.
 - **parameters** none
 - **what to do** Keep the printer. Its record says resident: true. To stop using this server, switch it off on the printer.
 
+### `core.printer/DEVICE_SOURCED` {#core-printer-device-sourced}
+
+The printer belongs to another server, so it cannot be removed from this one.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** none
+- **what to do** Remove the printer on the server that holds it. Its record names that server under source.path, and this server retires it when that server says it is gone.
+
 ### `core.printer/FILE_CHANGE_REFUSED` {#core-printer-file-change-refused}
 
 The printer refused that change to its storage.

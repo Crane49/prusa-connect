@@ -24,6 +24,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/busapi"
 	"github.com/prusa3d/prusa-connect/sdk/cameraapi"
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
+	"github.com/prusa3d/prusa-connect/sdk/driverwire"
 	"github.com/prusa3d/prusa-connect/sdk/extension"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
 	"github.com/prusa3d/prusa-connect/sdk/linkapi"
@@ -266,6 +267,15 @@ func (h *Host) servesTo(declared resource.Declaration) (wirerpc.Methods, error) 
 
 		maps.Copy(serves, linkapi.ChangedHandlers(
 			newLinkChanges(h, declared.Ref, h.emitterFor(declared.Ref))))
+
+		// A link that declares devices is a source of them, and each of its
+		// devices is a driver session (ADR-20261219-5m2). The source
+		// handlers are built at each start, so the count of devices one
+		// process announced starts at zero.
+		if h.cfg.Sources != nil && declared.Spec.Module != nil && declared.Spec.Module.Devices != nil {
+			maps.Copy(serves, h.DriverClient(declared.Ref).Handlers())
+			maps.Copy(serves, driverwire.SourceHandlers(h.cfg.Sources(declared.Ref)))
+		}
 	}
 
 	return serves, nil

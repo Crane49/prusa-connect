@@ -566,6 +566,12 @@ func installableUnder(kind ref.Kind, declared manifest.Manifest) error {
 		}
 	}
 
+	if declared.Devices != nil {
+		if _, err := devicesOf(declared.Devices.Baseline); err != nil {
+			return err
+		}
+	}
+
 	offered := ref.KindRuntimes(kind)
 
 	if declared.ContractMajor > 0 {

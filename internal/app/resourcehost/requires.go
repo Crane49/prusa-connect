@@ -79,6 +79,7 @@ func Capabilities() []string {
 		routesapi.MethodCall,
 	}
 	methods = append(methods, driverwire.HostMethods()...)
+	methods = append(methods, driverwire.SourceMethods()...)
 
 	out := make([]string, 0, len(methods))
 	for _, method := range methods {

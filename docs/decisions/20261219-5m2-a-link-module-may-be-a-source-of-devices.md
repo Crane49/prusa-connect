@@ -62,9 +62,15 @@ ADR-20261219-3jt.
 ### identity and placement
 
 7. The host mints the device id as it does for any printer. It binds the id
-   to the unit id `<module instance ref>:<key>`. A device of a module can then
-   never take the unit id of a printer connected here, or of another module's
-   device.
+   to the unit id `<module instance ref>:<key below here>`, which is the key
+   without `here` and the slash after it. On `hq` the printer
+   `hq/brno/zabovresky/<uuid>` of the module `link:fractal` has the unit id
+   `link:fractal:brno/zabovresky/<uuid>`. A server moved under another one
+   keeps the ids of the printers below it, because the key below it does not
+   change. The host refuses a printer connected here whose unit id starts
+   with `link:`. A device of a module can then never take the unit id of such
+   a printer, or of another module's device. What the module reports as the
+   unit id is not used.
 8. A key that moves is a new device. A printer moved to another server below
    has a new key, so it gets a new id, and the old id is withdrawn as rule 11
    says.
@@ -80,15 +86,18 @@ ADR-20261219-3jt.
     as a local printer whose connection ended.
 11. `gone` means the device has left for good, for example because the
     server below was revoked or the printer was removed there. The host closes
-    the session and retires the device. Its history stays readable under
-    Retired printers. Its grants and cameras are removed, and its identity
-    binding is released.
+    the session and retires the device with the reason `removed_at_source`. Its
+    history stays readable under Retired printers. Its grants and cameras
+    are removed, and its identity binding is released. The device stays in
+    the organization. A `gone` for a key the module process did not announce
+    retires the device bound under it too. A restarted module may withdraw a
+    device it announced before the restart.
 12. A module process that exits ends every session it held, as
     ADR-20261123-sat rule 9 says. Its devices are shown as not reporting until the
     module serves again and announces them. A module switched off is the
     same case.
 13. A module that is uninstalled retires every device it announced, as rule
-    11 says.
+    11 says. So does a module whose install no longer has a `devices` block.
 
 ### what a client sees
 
@@ -99,8 +108,9 @@ ADR-20261219-3jt.
     `hq/brno/zabovresky/<uuid>` has the path `["brno", "zabovresky"]`. A
     printer connected to this server has no `source`.
 15. `GET /api/v1/devices` takes a `source` filter. `local` selects the
-    printers with no source. A server name selects the printers of that
-    server and of every server below it. The filter runs inside the listing
+    printers with no source. A server path, such as `brno` or
+    `brno/zabovresky`, selects the printers of that server and of every
+    server below it, and the match ignores case. The filter runs inside the listing
     query, as every filter of that endpoint does. The `sort` parameter takes
     `source`, which orders by the path.
 16. Retire on a device from a source is refused with the fault
@@ -111,13 +121,14 @@ ADR-20261219-3jt.
 
 17. A session may have the optional part `connectorapi.Renamer`. A rename of
     a device whose session has it goes to the session, and the source decides
-    whether it is allowed. The name the device then reports in its state is
-    the name the host shows.
+    whether it is allowed. The name the device then reports in its state at
+    `/name` is the name the host shows. A device from a source has no name of
+    this server's own.
 18. `driver.rename` carries a rename across the wire, and
     `driverwire.Parts.Rename` says a session has the part.
 19. A device from a source that reports no name is shown as its model and
     the last four characters of its serial, such as `MK4 …0000`. Without a
-    serial the host uses the last four characters of the key.
+    serial the host uses the last four characters of the key's last segment.
 
 ### the core and Fractal
 
@@ -129,15 +140,17 @@ ADR-20261219-3jt.
 
 | rule | gate | state |
 |---|---|---|
-| 2, 3, 10 | a round trip of announce, connect and withdraw through `driverwire` over a pipe | owed |
-| 5 | a hostile module case: an announce over `MaxAnnounced` and an oversized key are refused | owed |
-| 7 | a case that a device from a module has the unit id prefix and cannot claim a local unit id | owed |
-| 9 | a case that an announced device has no owner and is in the organization | owed |
-| 11, 13 | a case that `gone` and an uninstall retire the device and remove its grants | owed |
-| 12 | a case that a module exit leaves its devices departed | owed |
-| 15 | a case for the `source` filter and sort, with a caller who sees only part of the fleet | owed |
-| 16 | a case that Retire answers `DEVICE_SOURCED`, and `make error-codes-check` | owed |
-| 17, 19 | a case that a rename goes to the session, and that a device with no name shows the fallback | owed |
+| 2, 3, 10, 18 | `TestAnAnnouncedDeviceCrossesTheWire` in `sdk/driverwire` | exists |
+| 5 | `TestAModuleCannotAnnounceOverTheLimits` and `TestAModuleCannotAnnounceMoreThanItsLimit` | exists |
+| 7 | `TestAPrinterFromASourceHasAUnitIDNoLocalPrinterTakes`, `TestAServerMovedUnderAnotherKeepsItsRemotePrinters` | exists |
+| 9, 14 | `TestAnAnnouncedPrinterArrivesWithNoOwnerInTheOrg` | exists |
+| 10 | `TestALostPrinterDeparts` | exists |
+| 11 | `TestAGonePrinterIsRetiredAndItsGrantsRemoved`, `TestAGonePrinterOfARestartedModuleIsRetired` | exists |
+| 12 | `TestAModuleExitLeavesItsPrintersDeparted` | exists |
+| 13 | `TestAnUninstalledLinkRetiresItsPrinters` | exists |
+| 15 | `TestTheListingFiltersAndOrdersBySource` | exists |
+| 16 | `TestAPrinterFromASourceIsNotRetiredByAPerson`, and `make error-codes-check` | exists |
+| 17, 19 | `TestARenameOfAPrinterFromASourceGoesToItsServer` | exists |
 | 20 | `internal/arch`: the core imports no package under `sdk/fractal` | exists |
 
 ## rejected
@@ -153,7 +166,5 @@ ADR-20261219-3jt.
 
 ## open items
 
-- The manifest `devices` block, the source handlers in the host and the
-  `modulesource` supervisor are to be built.
 - An announce can carry no per-device ceiling. The capability set a session
   reports is held to the module baseline, so no device has needed one.

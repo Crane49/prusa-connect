@@ -19,6 +19,8 @@ import (
 
 	"github.com/prusa3d/prusa-connect/internal/authz"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
+	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
+	"github.com/prusa3d/prusa-connect/sdk/fault"
 )
 
 // maxDeviceNameRunes bounds one name. It is counted in characters and not in
@@ -48,6 +50,10 @@ func (d *devices) SetName(ctx context.Context, principal string, id string, name
 		return "", err
 	}
 
+	if isSourcedUnit(entry.identity.UnitUID) {
+		return d.renameSourced(ctx, entry, trimmed)
+	}
+
 	held := entry.setName(trimmed)
 
 	// Immediately rather than on the next tick, for the reason a tag is
@@ -63,6 +69,33 @@ func (d *devices) SetName(ctx context.Context, principal string, id string, name
 	// is what a listing then shows, so a client that cleared the name renders
 	// the same string the next read gives it.
 	return entry.displayedName(""), nil
+}
+
+// renameSourced sends a rename of a device another server holds to that
+// server, which decides whether it is allowed (ADR-20261219-5m2 rule 17).
+// The device reports the name it then carries in its state, and that is what
+// a listing shows. An empty name asks the server below for none.
+func (d *devices) renameSourced(ctx context.Context, entry *device, name string) (string, error) {
+	if entry.departure() != nil || entry.session == nil {
+		return "", fault.PrinterSessionEnded.
+			New("the printer's session has ended, so its server cannot be asked to rename it").
+			With(fault.StringParam("device_id", entry.id))
+	}
+
+	if entry.renamer == nil {
+		return "", connectorapi.CapabilityNotSupported.
+			New("the server that holds the printer does not take a rename")
+	}
+
+	if err := entry.renamer.Rename(ctx, name); err != nil {
+		return "", err
+	}
+
+	if name == "" {
+		return entry.displayedName(""), nil
+	}
+
+	return name, nil
 }
 
 // setName writes the name onto the entry and marks the record behind it.
@@ -85,7 +118,13 @@ func (e *device) setName(name string) string {
 func (e *device) displayedName(directory string) string {
 	e.mu.Lock()
 	named := e.name
+	sourcedName, sourced := e.sourcedNameLocked()
 	e.mu.Unlock()
+
+	// A device another server holds is called what that server calls it.
+	if sourced {
+		return sourcedName
+	}
 
 	if named != "" {
 		return named

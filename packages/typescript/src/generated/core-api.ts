@@ -847,6 +847,8 @@ export interface paths {
          *     Retiring twice is the same answer as retiring once, and the second call takes the credential back again in case the first one failed partway. It takes administer on the device, which the manager role confers.
          *
          *     A printer that runs this server has `resident: true` on its record, and its retirement is refused with DEVICE_RESIDENT. Its driver would connect again at once, and the machine would come back under a new id.
+         *
+         *     A printer another server holds has `source` on its record, and its retirement is refused with DEVICE_SOURCED. It is removed on the server that holds it, and this server retires it with the reason `removed_at_source` when that server says it is gone.
          */
         delete: operations["retire-device"];
         options?: never;
@@ -4689,7 +4691,7 @@ export interface components {
              * @description The query parameter this filter is sent as.
              * @enum {string}
              */
-            param: "search" | "state" | "model" | "severity" | "tag";
+            param: "search" | "state" | "model" | "severity" | "tag" | "source";
             /** @description For multi: the values present among the printers this caller may see, and every value the request selected. */
             values?: components["schemas"]["DeviceFilterValue"][] | null;
         };
@@ -5022,7 +5024,7 @@ export interface components {
              * @description The value the listing's sort parameter takes to order by this field.
              * @enum {string}
              */
-            field: "urgency" | "name" | "model" | "state" | "last_seen" | "id" | "camera";
+            field: "urgency" | "name" | "model" | "state" | "last_seen" | "id" | "camera" | "source";
         };
         DeviceSource: {
             /** @description The link module instance that shows the printer here. */
@@ -12683,10 +12685,12 @@ export interface operations {
                 search?: string;
                 /** @description What to do with the devices an operator retired. exclude is the default and leaves them out, because a retired device is a record of a machine that is no longer here. include puts them back, which is how the records of a machine that changed hands are read. only answers with those alone. */
                 retired?: "exclude" | "include" | "only";
+                /** @description Return only the printers from one of these places, comma separated. local is the printers connected to this server. A server path such as brno or brno/zabovresky is the printers of that server below this one and of every server below it. The match ignores case. It narrows items and total and never the issues rollup. */
+                source?: string[] | null;
                 /** @description Return only the devices carrying an issue of one of these severities, comma separated: error, warning, info. It narrows items and total and never the issues rollup. */
                 severity?: string[] | null;
-                /** @description Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. The order is applied before the page is cut, so paging through a sorted fleet walks it once. */
-                sort?: "urgency" | "name" | "model" | "state" | "last_seen" | "id" | "camera";
+                /** @description Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. source orders by the path of the server that holds a printer, with the printers connected here first. The order is applied before the page is cut, so paging through a sorted fleet walks it once. */
+                sort?: "urgency" | "name" | "model" | "state" | "last_seen" | "id" | "camera" | "source";
                 /** @description Which way to read the sort field. It is asc unless you say otherwise, and it applies to the sort field, or to urgency when sort is omitted. */
                 order?: "asc" | "desc";
             };
