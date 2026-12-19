@@ -6,6 +6,7 @@
 
   import {
     capabilityFor,
+    mayTakeFiles,
     PRINTER_STATE_LABEL_KEY,
     printStateOf,
   } from '../../../domain';
@@ -116,11 +117,14 @@
   );
   const prints = $derived((recent ?? lastPrint).slice(0, LAST_PRINT_LIMIT));
 
+  // A printer that never takes a file, such as one this server only
+  // monitors, has no upload area: its past prints are still listed.
+  const takesFiles = $derived(mayTakeFiles(device));
   // The taker itself rather than a flag.
-  const dropzone = $derived(stale ? undefined : onUpload);
+  const dropzone = $derived(stale || !takesFiles ? undefined : onUpload);
   // A printer this server cannot hear has its own story, told above.
   const blocked = $derived(
-    stale || dropzone !== undefined ? undefined : uploadBlock,
+    stale || !takesFiles || dropzone !== undefined ? undefined : uploadBlock,
   );
   const ingest = $derived(dropzone !== undefined || blocked !== undefined);
   const lists = $derived(prints.length > 0);

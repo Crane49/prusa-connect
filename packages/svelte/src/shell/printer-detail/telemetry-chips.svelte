@@ -430,6 +430,14 @@
       chamber: true,
     }),
   );
+  // A heater the printer neither reports nor takes a target for is not one it
+  // has, such as a nozzle on a resin printer. A printer whose verbs are not
+  // known yet, offline or still connecting, keeps both chips.
+  const hasHeater = (chip: HeaterChip): boolean =>
+    chip.settable ||
+    chip.current !== undefined ||
+    (device.capabilities ?? []).length === 0;
+
   const hasChamber = $derived(
     chamber.settable || chamber.current !== undefined,
   );
@@ -589,7 +597,9 @@
 {/snippet}
 
 <dl class="flex flex-wrap items-center gap-2">
-  {@render heaterChip(nozzle, nozzleIcon, true)}
+  {#if hasHeater(nozzle)}
+    {@render heaterChip(nozzle, nozzleIcon, true)}
+  {/if}
 
   {#if activeTool !== undefined}
     <div>
@@ -601,7 +611,9 @@
       </dd>
     </div>
   {/if}
-  {@render heaterChip(bed, bedIcon, false)}
+  {#if hasHeater(bed)}
+    {@render heaterChip(bed, bedIcon, false)}
+  {/if}
   {#if hasChamber}
     {@render heaterChip(chamber, chamberIcon, false)}
   {/if}

@@ -141,6 +141,7 @@ export {
   STATE_PATH,
   textAt,
 } from './state-paths';
+export { mayControl, mayOffer, mayTakeFilament, mayTakeFiles } from './offers';
 export {
   cartridgeFill,
   type Resin,

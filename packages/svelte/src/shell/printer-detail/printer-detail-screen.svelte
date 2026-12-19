@@ -16,6 +16,8 @@
 
   import { faultOf } from '../../data';
   import {
+    mayControl,
+    mayTakeFiles,
     PRINTER_STATE_LABEL_KEY,
     printerStateOf,
     STATE_PATH,
@@ -135,6 +137,10 @@
         // The Cameras tab is drawn only where the page hands it a panel: a
         // tab that would only say this build draws nothing is left out.
         (id !== 'cameras' || panels?.cameras !== undefined) &&
+        // A printer that offers nothing but the status read has nothing to
+        // control, and one that never takes a file has no files to list.
+        (id !== 'controls' || mayControl(device)) &&
+        (id !== 'files' || mayTakeFiles(device)) &&
         id !== 'commands',
     ).map((id) => ({
       id,
@@ -158,7 +164,10 @@
       !RETIRED_TABS.includes(tab as PrinterDetailTabId)
     )
       return 'history';
-    return tab === 'commands' ? 'controls' : tab;
+    const asked = tab === 'commands' ? 'controls' : tab;
+
+    // A link to a tab this printer does not have opens its status instead.
+    return tabs.some((shown) => shown.id === asked) ? asked : 'status';
   });
 
   const admin = $derived(
