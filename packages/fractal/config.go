@@ -352,7 +352,8 @@ func (f FilesConfig) checkGrant(held map[fractal.Identifier]json.RawMessage) err
 }
 
 // contentStores selects ContentStore1 on every node above and below. A server
-// that runs the file extension must shadow both.
+// that runs the file extension must shadow both, and every server shadows the
+// ones below for the files on the printers there.
 const contentStores fractal.Pattern = fractalfiles.InterfaceName
 
 // printerInterfaces select the interfaces of every printer below. The module
@@ -664,12 +665,10 @@ func (c Config) Binding() (natsbind.Config, error) {
 		return natsbind.Config{}, err
 	}
 
-	// A node that browses the stores below it selects ContentStore1 on every
-	// node below.
-	if c.Files != nil {
-		selection.Patterns = append(selection.Patterns, contentStores)
-	}
-
+	// A node selects ContentStore1 on every node below, with the file
+	// extension or without it: the files on a printer below are ContentStore1
+	// on its printer node (ADR-20261219-3jt rule 14).
+	selection.Patterns = append(selection.Patterns, contentStores)
 	selection.Patterns = append(selection.Patterns, printerInterfaces()...)
 
 	cfg.Shadow = shadow.Config{Selection: selection}

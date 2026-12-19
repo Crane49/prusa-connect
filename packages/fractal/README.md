@@ -228,8 +228,10 @@ with no scheme, such as `school.example:7422`.
 keeps a copy of. A `*` matches any characters, so `["*"]` keeps a copy of every
 interface. Whatever `shadow` selects, this server always keeps the
 interfaces of the printers below it, because it shows them as its own
-devices. A server with a `files` block also keeps the shared storages below
-it, so that a person can print a shared file on a printer below.
+devices. It also keeps every `ContentStore1` below it. On a printer node that
+is the storage of the printer, which the Files tab of the printer lists. On a
+server node it is a shared storage, which a server with a `files` block reads
+so that a person can print a shared file on a printer below.
 
 A server in the middle of a tree writes both `join` and `accept`.
 

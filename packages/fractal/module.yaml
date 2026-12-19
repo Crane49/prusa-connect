@@ -195,7 +195,8 @@ platforms:
   - windows_amd64
 
 # The verbs a printer of a server below may accept, as bridge/mapping.json
-# maps them. The host holds the session of each printer below to this set.
+# maps them, and the two verbs the host checks before it lists the files of a
+# printer with ContentStore1. The host holds the session of each printer below to this set.
 # TestTheManifestDeclaresTheBaselineOfThePrintersBelow keeps it in step.
 devices:
   baseline:
@@ -214,6 +215,8 @@ devices:
     "core.command.move_e#length": {flag: true, kind: "number", required: true}
     "core.command.pause_print": {flag: true}
     "core.command.reset_printer": {flag: true}
+    "core.command.send_file_info": {flag: true}
+    "core.command.send_info": {flag: true}
     "core.command.resume_print": {flag: true}
     "core.command.set_bed_temperature": {flag: true}
     "core.command.set_bed_temperature#bed_temperature": {flag: true, kind: "number", required: true}

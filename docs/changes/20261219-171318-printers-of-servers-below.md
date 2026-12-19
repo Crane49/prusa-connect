@@ -10,3 +10,4 @@
 - [sdk] A module can rename a device with the `device.rename` wire call of `sdk/deviceapi`.
 - The Fractal module publishes the name of each printer and whether it is connected to the server above. The server above can rename a printer.
 - The Fractal module tells the server above whether your server lets it operate each printer.
+- The Files tab of a printer of a server below lists the files on the printer, read-only, when that server publishes its storage as `ContentStore1` on the printer node. The Fractal module keeps a copy of `ContentStore1` of every node below, also without a `files` block.

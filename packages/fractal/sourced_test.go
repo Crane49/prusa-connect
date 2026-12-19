@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"log/slog"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -17,6 +19,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi/connectorapitest"
 	"github.com/prusa3d/prusa-connect/sdk/driverwire"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
+	fractalfiles "github.com/prusa3d/prusa-connect/sdk/fractal/files"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
 	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
@@ -37,6 +40,9 @@ type downCalls struct {
 	mu      sync.Mutex
 	calls   []fractalnode.CallRequest
 	desires []fractalnode.DesireRequest
+	// answers are the results of calls by method. A method with none is
+	// answered with null.
+	answers map[fractal.MethodName]json.RawMessage
 }
 
 func (d *downCalls) Call(_ context.Context, req fractalnode.CallRequest) (fractal.RES, error) {
@@ -44,6 +50,10 @@ func (d *downCalls) Call(_ context.Context, req fractalnode.CallRequest) (fracta
 	defer d.mu.Unlock()
 
 	d.calls = append(d.calls, req)
+
+	if answer, ok := d.answers[req.Method]; ok {
+		return fractal.RES{Result: answer}, nil
+	}
 
 	return fractal.RES{Result: json.RawMessage(`null`)}, nil
 }
@@ -303,4 +313,73 @@ func TestThePrintersBelowAreAnnouncedAndWithdrawn(t *testing.T) {
 			t.Fatalf("run: %v", err)
 		}
 	})
+}
+
+// TestTheFilesOfAPrinterBelowAreListed: a printer node with ContentStore1
+// offers the verbs the host checks before a listing, lists the store as a
+// read-only storage, and prints a file already there through PrintFile with
+// the path on the printer.
+func TestTheFilesOfAPrinterBelowAreListed(t *testing.T) {
+	t.Parallel()
+
+	made, store, down, _ := newTestSource(t)
+
+	session, err := made.Connect(t.Context(), connectorapi.Endpoint{Address: belowPrinter}, made.Baseline())
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	caps, _ := session.Capabilities()
+	if caps.Has(connectorapi.VerbSendInfo) || caps.Has(connectorapi.VerbSendFileInfo) {
+		t.Fatalf("a printer with no content store offers the file verbs: %v", caps)
+	}
+
+	listing, err := fractalfiles.Listing{Entries: []fractalfiles.Entry{{
+		Name: "box.bgcode", Kind: fractalfiles.KindFile, Size: 2048, Hash: fractalfiles.Sum([]byte("box")),
+	}}}.Encode()
+	if err != nil {
+		t.Fatalf("encode the listing: %v", err)
+	}
+
+	root := fractalfiles.Sum(listing)
+	report(t, store, belowPrinter, "ContentStore1", "usb", `{"rootHash":"`+root.Text()+
+		`","mediaPresent":true,"removable":true,"capacity":null,"free":1000}`)
+	made.session(belowPrinter).changed(shadow.Key{
+		Node: belowPrinter, Interface: fractalfiles.InterfaceName, Instance: "usb",
+	})
+
+	caps, _ = session.Capabilities()
+	if !caps.Has(connectorapi.VerbSendInfo) || !caps.Has(connectorapi.VerbSendFileInfo) {
+		t.Fatalf("a printer with a content store does not offer the file verbs: %v", caps)
+	}
+
+	files, ok := session.(connectorapi.Filesystem)
+	if !ok {
+		t.Fatal("the session has no file half")
+	}
+
+	storages, err := files.Storages(t.Context())
+	if err != nil || len(storages) != 1 || storages[0].Name != "usb" || !storages[0].ReadOnly ||
+		storages[0].FreeSpace != 1000 {
+		t.Fatalf("the storages are %+v, %v", storages, err)
+	}
+
+	down.answers = map[fractal.MethodName]json.RawMessage{
+		"List": json.RawMessage(strconv.Quote(base64.RawURLEncoding.EncodeToString(listing))),
+	}
+
+	got, err := files.List(t.Context(), "usb")
+	if err != nil || len(got.Entries) != 1 || got.Entries[0].Path != "usb/box.bgcode" || got.Entries[0].Size != 2048 {
+		t.Fatalf("the listing of usb is %+v, %v", got, err)
+	}
+
+	start := connectorapi.Command{Verb: "core.command.start_print", Args: map[string]string{"path": "usb/box.bgcode"}}
+	if result, err := session.Do(t.Context(), start); err != nil || !result.OK {
+		t.Fatalf("print: %+v, %v", result, err)
+	}
+
+	last := down.calls[len(down.calls)-1]
+	if last.Method != "PrintFile" || len(last.Params) != 1 || string(last.Params[0]) != `"file:///usb/box.bgcode"` {
+		t.Errorf("the print went down as %+v", last)
+	}
 }

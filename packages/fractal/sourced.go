@@ -138,9 +138,27 @@ func newSource(host hostCaller, reverse *bridge.Reverse, log *slog.Logger) *sour
 	}
 }
 
-// Baseline returns every verb the mapping table carries down the tree.
+// fileVerbs are the verbs the host checks before it lists the files of a
+// printer. A printer node with ContentStore1 offers them, and the session
+// answers them from the content stores, not with a call down the tree.
+func fileVerbs() []connectorapi.Capability {
+	return []connectorapi.Capability{connectorapi.VerbSendInfo, connectorapi.VerbSendFileInfo}
+}
+
+// sourceBaseline is every verb the mapping table carries down the tree, and
+// the verbs of the files on a printer.
+func sourceBaseline(reverse *bridge.Reverse) connectorapi.Set {
+	out := reverse.Baseline()
+	for _, verb := range fileVerbs() {
+		out[verb] = connectorapi.Value{Flag: true}
+	}
+
+	return out
+}
+
+// Baseline returns every verb a printer below may offer.
 func (s *source) Baseline() connectorapi.Set {
-	return s.reverse.Baseline()
+	return sourceBaseline(s.reverse)
 }
 
 // Connect opens the session of one announced printer. The endpoint address
@@ -529,6 +547,12 @@ func (p *sourced) recount(keys []shadow.Key) {
 		}
 	}
 
+	if has(fractalfiles.InterfaceName) {
+		for _, verb := range fileVerbs() {
+			offered[verb] = connectorapi.Value{Flag: true}
+		}
+	}
+
 	caps := offered.Intersect(p.profile)
 
 	p.mu.Lock()
@@ -596,6 +620,11 @@ func (p *sourced) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 	caps, _ := p.Capabilities()
 	if !caps.Has(cmd.Verb) {
 		return connectorapi.Result{}, fmt.Errorf("%w: %s", errVerbNotOffered, cmd.Verb)
+	}
+
+	// The shadow holds the content stores already, so there is nobody to ask.
+	if slices.Contains(fileVerbs(), cmd.Verb) {
+		return connectorapi.Result{OK: true}, nil
 	}
 
 	call, err := p.src.reverse.Command(cmd)

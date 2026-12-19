@@ -343,9 +343,10 @@ func TestTheManifestAsksForFiles(t *testing.T) {
 }
 
 // TestTheManifestDeclaresTheBaselineOfThePrintersBelow: the devices block of
-// module.yaml holds the verbs the mapping table gives a printer below. The
-// host reads the baseline from module.yaml only, and serves device.announce
-// only to a module that has the block (ADR-20261219-5m2 rule 1).
+// module.yaml holds the verbs the mapping table gives a printer below, and the
+// verbs of its files. The host reads the baseline from module.yaml only, and
+// serves device.announce only to a module that has the block
+// (ADR-20261219-5m2 rule 1).
 func TestTheManifestDeclaresTheBaselineOfThePrintersBelow(t *testing.T) {
 	t.Parallel()
 
@@ -368,7 +369,7 @@ func TestTheManifestDeclaresTheBaselineOfThePrintersBelow(t *testing.T) {
 		t.Fatalf("read the mapping table: %v", err)
 	}
 
-	want, err := json.Marshal(reverse.Baseline())
+	want, err := json.Marshal(sourceBaseline(reverse))
 	if err != nil {
 		t.Fatalf("marshal the baseline: %v", err)
 	}
