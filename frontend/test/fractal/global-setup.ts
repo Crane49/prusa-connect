@@ -65,6 +65,9 @@ export default async (root: TestProject): Promise<() => Promise<void>> => {
       : [],
   );
   if (failed.length > 0) {
+    // vitest can fail to print an error a global setup throws, and then
+    // names only its own, so the reason goes to the log first.
+    process.stderr.write(`a tree did not grow:\n${failed.join('\n')}\n`);
     await removeAll();
     throw new Error(`a tree did not grow:\n${failed.join('\n')}`);
   }
