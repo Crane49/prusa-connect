@@ -19,6 +19,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
+	"github.com/prusa3d/prusa-connect/sdk/manifest"
 )
 
 // reportBudget is the longest this module waits for the host to answer one
@@ -419,9 +420,10 @@ func assemble(
 }
 
 // sourceDriver is the driver the host records on a printer this module
-// announced: the ref of the module's instance. The install declares the
-// instance under resources.link with the module's own name.
-const sourceDriver = name
+// announced: the ref of the module's instance, kind and name, such as
+// link:fractal. The install declares the instance under resources.link with
+// the module's own name.
+const sourceDriver = manifest.KindLink + ":" + name
 
 // registrar adapts the node to bridge.Registrar. The node's Register returns
 // its own handle type, and the bridge needs only the Report method of it.
