@@ -6,12 +6,14 @@ import (
 	"reflect"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/prusa3d/fractal-link/bridge"
 
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
+	"github.com/prusa3d/prusa-connect/sdk/fractal/prusa"
 )
 
 // ready builds a bridge with one printer that is printing and registers its
@@ -893,5 +895,56 @@ func TestThePresenceOfAPrinterIsWhetherItIsConnected(t *testing.T) {
 
 	if got := string(props["lastSeen"]); got != "null" {
 		t.Errorf("lastSeen is %s, want null: the bridge does not publish it", got)
+	}
+}
+
+// TestTheHistoryOfAPrinterIsAPageOfItsEndedPrints: PrintHistory1.List reads
+// one page of the host's job history of the printer, as the module itself,
+// and sends no command. A print that has not ended is left out.
+func TestTheHistoryOfAPrinterIsAPageOfItsEndedPrints(t *testing.T) {
+	t.Parallel()
+
+	fleet, node := ready(t)
+	ended := time.UnixMilli(1_766_133_600_000).UTC()
+	fleet.history = deviceapi.JobPage{
+		Items: []deviceapi.Job{
+			{ID: "running", Started: ended},
+			{
+				ID: "box", DeviceJobID: "417", Path: "/usb/box.bgcode", State: "FINISHED", Progress: 100,
+				Started: ended.Add(-time.Hour), Ended: &ended, Outcome: "finished",
+			},
+		},
+		Cursor: "next-page",
+	}
+
+	result, err := node.owner(t, "PrintHistory1", instanceOne).Invoke(t.Context(), fractalnode.Call{
+		Method: "List", Caller: "hq", Params: []json.RawMessage{json.RawMessage(`"after-this"`)},
+	})
+	if err != nil {
+		t.Fatalf("List returned an error: %v", err)
+	}
+
+	var text string
+	if err = json.Unmarshal(result, &text); err != nil {
+		t.Fatalf("List returned no text: %s", result)
+	}
+
+	page, err := prusa.DecodeHistoryPage(text)
+	if err != nil {
+		t.Fatalf("List returned no page: %v", err)
+	}
+
+	if len(page.Jobs) != 1 || page.Jobs[0].ID != "box" || *page.Jobs[0].Outcome != prusa.OutcomeFinished ||
+		*page.Jobs[0].JobNumber != "417" || page.Jobs[0].Ended != ended.UnixMilli() || *page.Next != "next-page" {
+		t.Errorf("the page is %s", text)
+	}
+
+	want := []deviceapi.JobHistoryParams{{ID: printerOne, Cursor: "after-this", Limit: prusa.MaxHistoryJobs}}
+	if !reflect.DeepEqual(fleet.histories, want) {
+		t.Errorf("the host was asked %+v, want %+v", fleet.histories, want)
+	}
+
+	if len(fleet.sent()) != 0 {
+		t.Errorf("a history read became the commands %+v, want none", fleet.sent())
 	}
 }

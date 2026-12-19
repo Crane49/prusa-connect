@@ -14,3 +14,4 @@
 - [sdk] A driver session can carry the history of its device through the optional `HistorySource` part, and `driver.history` carries a page of it over the wire.
 - [sdk] `sdk/fractal/prusa` reads and writes the page `PrintHistory1.List` returns with `HistoryPage`.
 - A printer of a server below brings the prints that ended there before it arrived into the job history of this server, once.
+- The Fractal module publishes the job history of each printer as `PrintHistory1`, and reads it from the printers of the servers below.

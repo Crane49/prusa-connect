@@ -55,6 +55,9 @@ require:
   core-device.withdraw: "*"
   # Rename a printer of this server when the server above writes its name.
   core-device.rename: "*"
+  # Read the job history of a printer of this server when the server above
+  # asks for it with PrintHistory1.List.
+  core-device.job_history: "*"
   core-driver.state: "*"
   core-driver.capabilities: "*"
   core-driver.ended: "*"

@@ -21,6 +21,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	fractalfiles "github.com/prusa3d/prusa-connect/sdk/fractal/files"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
+	"github.com/prusa3d/prusa-connect/sdk/fractal/prusa"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/schema"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
 	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
@@ -44,6 +45,7 @@ const (
 	presenceIface    fractal.InterfaceName = "Presence1"
 	controlIface     fractal.InterfaceName = "RemoteControl1"
 	nameIface        fractal.InterfaceName = "DeviceName1"
+	historyIface     fractal.InterfaceName = "PrintHistory1"
 	typeProp         fractal.PropertyName  = "type"
 	connectedProp    fractal.PropertyName  = "connected"
 	allowedProp      fractal.PropertyName  = "allowed"
@@ -69,6 +71,9 @@ var (
 	errVerbNotOffered = errors.New("the printer does not offer this verb")
 	// errSessionClosed is a call on a session that is closed.
 	errSessionClosed = errors.New("the session is closed")
+	// errHistoryRefused is a history the printer node did not answer with a
+	// page.
+	errHistoryRefused = errors.New("the printer below answered no page of its history")
 )
 
 // below is what the source sends down the tree. *fractalnode.Node implements
@@ -435,10 +440,11 @@ type sourced struct {
 }
 
 var (
-	_ connectorapi.Session    = (*sourced)(nil)
-	_ connectorapi.Filesystem = (*sourced)(nil)
-	_ connectorapi.Renamer    = (*sourced)(nil)
-	_ connectorapi.CountsLink = (*sourced)(nil)
+	_ connectorapi.Session       = (*sourced)(nil)
+	_ connectorapi.Filesystem    = (*sourced)(nil)
+	_ connectorapi.Renamer       = (*sourced)(nil)
+	_ connectorapi.HistorySource = (*sourced)(nil)
+	_ connectorapi.CountsLink    = (*sourced)(nil)
 )
 
 // refresh sends the whole node and works out the capabilities again.
@@ -673,6 +679,82 @@ func (p *sourced) Rename(ctx context.Context, name string) error {
 	}
 
 	return nil
+}
+
+// History reads one page of PrintHistory1.List of the printer. A node with
+// no such instance has no history, and answers an empty page.
+func (p *sourced) History(ctx context.Context, after string) (connectorapi.HistoryPage, error) {
+	res, err := callFractalMethod(ctx, p.live.down, fractalnode.CallRequest{
+		Target: p.path, Interface: historyIface, Instance: firstInstance, Method: listMethod,
+		Params: []json.RawMessage{mustString(after)},
+	})
+	if err != nil {
+		return connectorapi.HistoryPage{}, err
+	}
+
+	if res.Error != nil {
+		if res.Error.Code == fractal.CodeObjectNotFound {
+			return connectorapi.HistoryPage{}, nil
+		}
+
+		return connectorapi.HistoryPage{}, fmt.Errorf("%w: %s.%s answered %d: %s", errHistoryRefused,
+			historyIface, listMethod, res.Error.Code, res.Error.Message)
+	}
+
+	var text string
+	if err = json.Unmarshal(res.Result, &text); err != nil {
+		return connectorapi.HistoryPage{}, fmt.Errorf("%w: %s.%s answered no text", errHistoryRefused,
+			historyIface, listMethod)
+	}
+
+	page, err := prusa.DecodeHistoryPage(text)
+	if err != nil {
+		return connectorapi.HistoryPage{}, fmt.Errorf("%w: %w", errHistoryRefused, err)
+	}
+
+	return historyOf(page), nil
+}
+
+// historyOf is one page of PrintHistory1 as the host reads it. Next is empty
+// when it is null.
+func historyOf(page prusa.HistoryPage) connectorapi.HistoryPage {
+	out := connectorapi.HistoryPage{Jobs: make([]connectorapi.EndedJob, 0, len(page.Jobs))}
+	if page.Next != nil {
+		out.Next = *page.Next
+	}
+
+	for _, job := range page.Jobs {
+		one := connectorapi.EndedJob{
+			ID: job.ID, DeviceJobID: deref(job.JobNumber), Path: deref(job.Path),
+			DisplayName: deref(job.DisplayName), State: deref(job.State),
+			Ended: time.UnixMilli(job.Ended).UTC(), Outcome: strings.ToLower(deref(job.Outcome)),
+		}
+
+		if job.Size != nil {
+			one.Size = *job.Size
+		}
+
+		if job.Progress != nil {
+			one.Progress = *job.Progress
+		}
+
+		if job.Started != nil {
+			one.Started = time.UnixMilli(*job.Started).UTC()
+		}
+
+		out.Jobs = append(out.Jobs, one)
+	}
+
+	return out
+}
+
+// deref is the text a value names, and empty for null.
+func deref(value *string) string {
+	if value == nil {
+		return ""
+	}
+
+	return *value
 }
 
 // mustString encodes one text as a JSON string.

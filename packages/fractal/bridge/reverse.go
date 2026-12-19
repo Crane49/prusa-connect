@@ -89,6 +89,10 @@ func (m *Mapping) Reverse() (*Reverse, error) {
 		}
 
 		for _, method := range iface.Methods {
+			if method.History {
+				continue
+			}
+
 			if err := add(method.Verb, &reverseVerb{iface: iface, method: method}); err != nil {
 				return nil, err
 			}

@@ -77,8 +77,8 @@ func TestEveryRowOfTheSpecificationIsAccountedFor(t *testing.T) {
 }
 
 // TestEveryRowNamesAVerbThisServerSpells: every verb in mapping.json starts
-// with "core.command.", and every write row but a rename names the argument
-// for the value.
+// with "core.command.", but a rename and a history, and every write row but a
+// rename names the argument for the value.
 func TestEveryRowNamesAVerbThisServerSpells(t *testing.T) {
 	t.Parallel()
 
@@ -99,6 +99,10 @@ func TestEveryRowNamesAVerbThisServerSpells(t *testing.T) {
 		}
 
 		for _, method := range exposed.Methods {
+			if method.History {
+				continue
+			}
+
 			if !strings.HasPrefix(method.Verb, verbPrefix) {
 				t.Errorf("the verb of %s.%s is %q, want the prefix %s",
 					exposed.Name, method.Name, method.Verb, verbPrefix)
@@ -128,6 +132,7 @@ func TestAnInstanceIsNumberedOnItsNode(t *testing.T) {
 		"FDMPrinter1":       instanceOne,
 		"FDMPrinterHead1":   instanceTwo,
 		"PrintJob1":         instanceOne,
+		"PrintHistory1":     instanceOne,
 		"FDMPrintJob1":      instanceOne,
 		"FilamentSlot1":     instanceTwo,
 	}

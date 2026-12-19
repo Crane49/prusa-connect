@@ -214,6 +214,10 @@ type MethodMap struct {
 	// ActiveHeadOnly refuses the method on any head but the active one,
 	// because its command takes no head and acts on the active one.
 	ActiveHeadOnly bool
+	// History answers the method with a page of the device's job history,
+	// with the device.job_history call of the host and no command. Verb is
+	// then empty.
+	History bool
 
 	method *schema.Method
 }
@@ -380,6 +384,7 @@ type methodDoc struct {
 	RefuseIn       []string            `json:"refuseIn"`
 	NeedsOneOf     map[string][]string `json:"needsOneOf"`
 	ActiveHeadOnly bool                `json:"activeHeadOnly"`
+	History        bool                `json:"history"`
 }
 
 type argDoc struct {
@@ -708,7 +713,7 @@ func (m *Mapping) readMethod(
 
 	mapped := &MethodMap{
 		Name: name, Verb: doc.Verb, Note: doc.Note, OnlyIn: doc.OnlyIn, RefuseIn: doc.RefuseIn,
-		ActiveHeadOnly: doc.ActiveHeadOnly, method: method,
+		ActiveHeadOnly: doc.ActiveHeadOnly, History: doc.History, method: method,
 	}
 
 	where := string(definition.Name()) + "." + string(name)

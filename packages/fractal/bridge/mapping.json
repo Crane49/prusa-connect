@@ -74,6 +74,17 @@
       "properties": [{ "name": "connected", "derive": "connected" }]
     },
     {
+      "interface": "PrintHistory1",
+      "instance": "1",
+      "methods": [
+        {
+          "name": "List",
+          "history": true,
+          "note": "A page of the prints that have ended on this server, newest first, as sdk/fractal/prusa HistoryPage reads it. after is empty for the first page. The module reads the history as itself, as it reads the state it publishes."
+        }
+      ]
+    },
+    {
       "interface": "RemoteControl1",
       "instance": "1",
       "properties": [{ "name": "allowed", "derive": "remoteControl" }]
@@ -277,10 +288,6 @@
     {
       "interface": "Camera1",
       "reason": "This server publishes no camera of a printer to the server above."
-    },
-    {
-      "interface": "PrintHistory1",
-      "reason": "This server publishes no job history of a printer to the server above."
     },
     {
       "interface": "FilamentSlot1",

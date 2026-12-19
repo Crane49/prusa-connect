@@ -86,6 +86,9 @@ type fakeFleet struct {
 	renamed []deviceapi.RenameParams
 	// renameRefuse is the error Rename returns.
 	renameRefuse error
+	// history is the page JobHistory answers, and histories every call.
+	history   deviceapi.JobPage
+	histories []deviceapi.JobHistoryParams
 }
 
 // newFleet builds a fake host with the given devices.
@@ -179,6 +182,16 @@ func (f *fakeFleet) Print(_ context.Context, params deviceapi.PrintParams) (devi
 	}
 
 	return deviceapi.Started{TransferID: "transfer-1"}, nil
+}
+
+// JobHistory answers the page the test set, and records the call.
+func (f *fakeFleet) JobHistory(_ context.Context, params deviceapi.JobHistoryParams) (deviceapi.JobPage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.histories = append(f.histories, params)
+
+	return f.history, nil
 }
 
 // prints returns the Print calls the fake host received, in order.

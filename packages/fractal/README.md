@@ -693,6 +693,11 @@ command. A server that predates the rename refuses it.
 operate a printer. The module asks your server again at every listing of the
 printers, so a permission you take away shows within `resync_interval`.
 
+`PrintHistory1.List` gives the server above one page of the prints that ended
+on a printer, newest first. The module reads the job history of your server as
+itself, as it reads the state it publishes. The server above reads it once,
+when the printer first arrives there, and records the later prints itself.
+
 ## Permissions for commands from the server above
 
 When the server above sends a command, for example "pause this print", the

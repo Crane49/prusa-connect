@@ -195,6 +195,10 @@ func (o *owner) Invoke(ctx context.Context, call fractalnode.Call) (json.RawMess
 		return nil, answerWith(CodeDeviceGone)
 	}
 
+	if mapped.History {
+		return o.history(ctx, call.Params)
+	}
+
 	if o.bridge.files != nil {
 		if u, named, err := fractalURL(mapped, call.Params); named {
 			if err != nil {
