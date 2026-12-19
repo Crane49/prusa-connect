@@ -398,5 +398,8 @@
   "command.refused.remoteControl": "El servidor {server} no permite el control desde los servidores superiores.",
   "printerDetailInfo.danger.sourced": "Esta impresora pertenece al servidor {path}. Quítala allí.",
   "printerDetailInfo.name.notSent": "El servidor {server} no envía el nombre de esta impresora. Actualiza el servidor para cambiarle el nombre desde aquí.",
-  "printerAccess.parentControl": "Permitir el control desde los servidores superiores ({parent} y todos los servidores por encima)"
+  "printerAccess.parentControl": "Permitir el control desde los servidores superiores ({parent} y todos los servidores por encima)",
+  "printerDetailStatus.shared.heading": "Imprimir un archivo",
+  "printerDetailStatus.shared.note": "Esta impresora pertenece a un servidor inferior. Imprime archivos de una carpeta compartida en Almacenamiento, y aquí no se le sube nada.",
+  "printerDetailStatus.shared.open": "Abrir Almacenamiento"
 }

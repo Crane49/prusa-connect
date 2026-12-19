@@ -9,8 +9,10 @@
     type CommandProjection,
     LIFECYCLE_TRANSITIONS,
     projectCommand,
+    sourcePathOf,
     STATE_PATH,
     textAt,
+    type UploadBlock,
   } from '../../../domain';
   import { describeFault, formatList, t } from '../../../i18n';
   import {
@@ -198,8 +200,11 @@
   // The empty path is where the panel waits for the drives.
   const canCreateFolder = $derived(!atRoot && allows(CREATE_FOLDER));
 
+  // A printer of a server below prints only from a shared folder, so nothing
+  // is uploaded to it from here (ADR-20261219-3jt).
+  const remote = $derived(sourcePathOf(device) !== undefined);
   // The taker itself rather than a flag.
-  const dropzone = $derived(atRoot ? undefined : onUpload);
+  const dropzone = $derived(atRoot || remote ? undefined : onUpload);
 
   /** The drive the open folder is on, which is its first path segment. */
   const drive = $derived(files.directory.split('/')[0] ?? '');
@@ -231,8 +236,16 @@
 
   // The root says why on the listing itself, where the drives would be.
   const blocked = $derived(
-    atRoot || dropzone !== undefined ? undefined : uploadBlock,
+    atRoot || remote || dropzone !== undefined ? undefined : uploadBlock,
   );
+
+  // Why the root lists no drive. A printer offered no upload is not told to
+  // put one in: its empty root is only empty.
+  const rootBlock = $derived.by((): UploadBlock | undefined => {
+    if (remote) return undefined;
+
+    return uploadBlock === 'storagesUnknown' ? uploadBlock : 'noStorage';
+  });
 
   // The rule divides the upload from the listing or it divides nothing.
   const ingesting = $derived(
@@ -737,9 +750,7 @@
           {query}
           {empty}
           {atRoot}
-          rootBlock={uploadBlock === 'storagesUnknown'
-            ? uploadBlock
-            : 'noStorage'}
+          {rootBlock}
           {checkingStorages}
           {onRecheck}
           onClearSearch={clearSearch}

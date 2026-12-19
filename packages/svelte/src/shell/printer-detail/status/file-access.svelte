@@ -8,6 +8,7 @@
     capabilityFor,
     PRINTER_STATE_LABEL_KEY,
     printStateOf,
+    sourcePathOf,
   } from '../../../domain';
   import {
     describeFault,
@@ -59,6 +60,7 @@
     recent,
     files,
     historyHref,
+    storageHref,
     thumbnailFor,
     onUpload,
     uploadBlock,
@@ -73,6 +75,7 @@
     | 'files'
     | 'history'
     | 'historyHref'
+    | 'storageHref'
     | 'onRecheck'
     | 'onCancelUpload'
     | 'onUpload'
@@ -116,13 +119,19 @@
   );
   const prints = $derived((recent ?? lastPrint).slice(0, LAST_PRINT_LIMIT));
 
+  // A printer of a server below prints only from a shared folder, so it is
+  // offered no upload and the column says where its prints start from
+  // (ADR-20261219-3jt).
+  const remote = $derived(sourcePathOf(device) !== undefined);
   // The taker itself rather than a flag.
-  const dropzone = $derived(stale ? undefined : onUpload);
+  const dropzone = $derived(stale || remote ? undefined : onUpload);
   // A printer this server cannot hear has its own story, told above.
   const blocked = $derived(
-    stale || dropzone !== undefined ? undefined : uploadBlock,
+    stale || remote || dropzone !== undefined ? undefined : uploadBlock,
   );
-  const ingest = $derived(dropzone !== undefined || blocked !== undefined);
+  const ingest = $derived(
+    remote || dropzone !== undefined || blocked !== undefined,
+  );
   const lists = $derived(prints.length > 0);
 
   // The read answered and no print has ended here. It is a different answer
@@ -263,9 +272,31 @@
           {#if ingest}
             <div class={['flex flex-col gap-2', SPLIT_LEADING]}>
               <span class={BLOCK_LABEL}>
-                {t('printerDetailStatus.upload.heading')}
+                {t(
+                  remote
+                    ? 'printerDetailStatus.shared.heading'
+                    : 'printerDetailStatus.upload.heading',
+                )}
               </span>
-              {#if dropzone}
+              {#if remote}
+                <p
+                  data-part="shared-hint"
+                  class="text-sm text-muted-foreground"
+                >
+                  {t('printerDetailStatus.shared.note')}
+                </p>
+                {#if storageHref !== undefined}
+                  <div>
+                    <Button variant="link">
+                      {#snippet child({ props })}
+                        <a {...props} href={storageHref}>
+                          {t('printerDetailStatus.shared.open')}
+                        </a>
+                      {/snippet}
+                    </Button>
+                  </div>
+                {/if}
+              {:else if dropzone}
                 <FileDropzone
                   accept={UPLOAD_ACCEPT}
                   onFiles={dropzone}

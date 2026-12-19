@@ -653,6 +653,39 @@ describe('PrinterStatusPanel', () => {
     expect(container.textContent).not.toContain('No USB drive in the printer');
   });
 
+  // A printer of a server below prints only from a shared folder, so the
+  // column says where its prints start and offers no upload.
+  it('points a printer of a server below to the shared folders', async () => {
+    const { container } = await render(PrinterStatusPanel, {
+      props: props({
+        device: {
+          ...idle(),
+          source: { module: 'fractal', path: ['brno', 'zabovresky'] },
+        },
+        onUpload: vi.fn(),
+        uploadBlock: 'storagesUnknown',
+        checkingStorages: true,
+        onRecheck: vi.fn(),
+        storageHref: '/storage',
+      }),
+    });
+
+    await expect
+      .element(page.getByText('Print a file', { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('link', { name: 'Open Storage' }))
+      .toHaveAttribute('href', '/storage');
+    expect(zoneIn(container)).toBeNull();
+    expect(container.textContent).not.toContain('Upload a file');
+    expect(container.textContent).not.toContain(
+      "Waiting for the printer's storage",
+    );
+    expect(
+      page.getByRole('button', { name: 'Check again' }).elements(),
+    ).toHaveLength(0);
+  });
+
   // The row carries what the print was.
   it('lists what the printer last ran and runs it again', async () => {
     const onCommand = vi.fn();

@@ -73,6 +73,7 @@
     files,
     outlines,
     historyHref,
+    storageHref,
     thumbnailFor,
     onUpload,
     uploadBlock,
@@ -672,6 +673,7 @@
       {recent}
       {files}
       {historyHref}
+      {storageHref}
       {thumbnailFor}
       {onUpload}
       {uploadBlock}

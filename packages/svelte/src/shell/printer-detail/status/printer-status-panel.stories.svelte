@@ -705,6 +705,23 @@
   />
 </Story>
 
+<!-- A printer of a server below prints only from a shared folder, so the
+     column points to Storage in place of an upload. -->
+<Story name="Of A Server Below" asChild>
+  <PrinterStatusPanel
+    device={{
+      ...printer('IDLE'),
+      source: { module: 'fractal', path: ['brno', 'zabovresky'] },
+    }}
+    {telemetry}
+    {commands}
+    now={NOW}
+    onUpload={() => undefined}
+    uploadBlock="storagesUnknown"
+    storageHref="#storage"
+  />
+</Story>
+
 <!-- What this printer has finished, with the way out to the whole history. -->
 <Story name="Last print" asChild>
   <PrinterStatusPanel

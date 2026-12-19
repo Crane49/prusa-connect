@@ -44,5 +44,8 @@
   "printerDetailStatus.transfer.label": "Uploading {name}",
   "printerDetailStatus.transfer.stop": "Stop",
   "printerDetailStatus.transfer.stopFor": "Stop {name}",
-  "printerDetailStatus.upload.heading": "Upload a file"
+  "printerDetailStatus.upload.heading": "Upload a file",
+  "printerDetailStatus.shared.heading": "Print a file",
+  "printerDetailStatus.shared.note": "This printer belongs to a server below. It prints files from a shared folder in Storage, and nothing is uploaded to it here.",
+  "printerDetailStatus.shared.open": "Open Storage"
 }

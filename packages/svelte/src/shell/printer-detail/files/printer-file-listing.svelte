@@ -46,7 +46,7 @@
     query,
     empty,
     atRoot,
-    rootBlock = 'noStorage',
+    rootBlock,
     checkingStorages = false,
     onRecheck,
     onClearSearch,
@@ -69,7 +69,10 @@
     query: string;
     empty: boolean;
     atRoot: boolean;
-    /** Why the root lists no drive: none in the printer, or no answer yet. */
+    /**
+     * Why the root lists no drive: none in the printer, or no answer yet.
+     * Absent, an empty root is only empty, for a printer offered no upload.
+     */
     rootBlock?: UploadBlock | undefined;
     checkingStorages?: boolean | undefined;
     onRecheck?: (() => void) | undefined;
@@ -156,7 +159,7 @@
       clearLabel={t('primitives.listing.clearSearch')}
       onClear={onClearSearch}
     />
-  {:else if empty && atRoot}
+  {:else if empty && atRoot && rootBlock}
     <UploadBlocked block={rootBlock} checking={checkingStorages} {onRecheck} />
   {:else if empty}
     <EmptyState

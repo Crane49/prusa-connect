@@ -398,5 +398,8 @@
   "command.refused.remoteControl": "Serwer {server} nie pozwala na sterowanie z serwerów powyżej.",
   "printerDetailInfo.danger.sourced": "Ta drukarka należy do serwera {path}. Usuń ją tam.",
   "printerDetailInfo.name.notSent": "Serwer {server} nie wysyła nazwy tej drukarki. Zaktualizuj serwer, aby zmienić jej nazwę stąd.",
-  "printerAccess.parentControl": "Zezwól na sterowanie z serwerów wyżej ({parent} i wszystkich serwerów nad nim)"
+  "printerAccess.parentControl": "Zezwól na sterowanie z serwerów wyżej ({parent} i wszystkich serwerów nad nim)",
+  "printerDetailStatus.shared.heading": "Drukuj plik",
+  "printerDetailStatus.shared.note": "Ta drukarka należy do serwera poniżej. Drukuje pliki z udostępnionego folderu w Magazynie i nic nie jest tu na nią przesyłane.",
+  "printerDetailStatus.shared.open": "Otwórz Magazyn"
 }

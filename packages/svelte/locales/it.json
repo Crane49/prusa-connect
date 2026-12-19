@@ -398,5 +398,8 @@
   "command.refused.remoteControl": "Il server {server} non consente il controllo dai server superiori.",
   "printerDetailInfo.danger.sourced": "Questa stampante appartiene al server {path}. Rimuovila lì.",
   "printerDetailInfo.name.notSent": "Il server {server} non invia il nome di questa stampante. Aggiorna il server per rinominarla da qui.",
-  "printerAccess.parentControl": "Consenti il controllo dai server superiori ({parent} e tutti i server sopra di esso)"
+  "printerAccess.parentControl": "Consenti il controllo dai server superiori ({parent} e tutti i server sopra di esso)",
+  "printerDetailStatus.shared.heading": "Stampa un file",
+  "printerDetailStatus.shared.note": "Questa stampante appartiene a un server inferiore. Stampa i file da una cartella condivisa in Archiviazione, e qui non le viene caricato nulla.",
+  "printerDetailStatus.shared.open": "Apri Archiviazione"
 }

@@ -82,7 +82,12 @@
   import { client } from '../client';
   import { browserIsolation } from '../isolation';
   import { homeShapeOf } from '../home';
-  import { jobsOfPrinterHref, PATHS, printersTaggedHref } from '../routes';
+  import {
+    jobsOfPrinterHref,
+    PATHS,
+    printersTaggedHref,
+    storageHref,
+  } from '../routes';
   import type { AppContext } from '../screens';
   import { pendingSendsOf, printFirst } from '../stores/sends.svelte';
   import CameraWorkspace from './camera-workspace.svelte';
@@ -1171,6 +1176,7 @@
         {transfers}
         {thumbnailFor}
         historyHref={jobsOfPrinterHref(deviceId)}
+        storageHref={storageHref()}
         onUpload={onDrop}
         {uploadBlock}
         keep={keepChoice}
