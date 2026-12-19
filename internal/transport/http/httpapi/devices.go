@@ -250,6 +250,13 @@ type Device struct {
 	// and what a fleet spanning two servers joins rows on.
 	UnitUID string `json:"unit_uid" doc:"What the printer calls itself on its connector's wire, empty for a connector whose devices have no such identifier. It is not this server's id, which is minted here, and it is not the serial number, which some firmware does not send. A printer that reported no serial is rendered with this value as its serial as well."`
 
+	// Source is set for a printer another server holds, which a link module
+	// announced to this one (ADR-20261219-5m2 rule 14). It is nil for a
+	// printer connected to this server.
+	//
+	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+	Source *DeviceSource `json:"source,omitempty" doc:"Present on a printer that another server holds and a link module shows here. Absent on a printer connected to this server."`
+
 	// Connected is false for a printer that has been seen and is away. Its
 	// state is the last it reported.
 	Connected bool `json:"connected" doc:"Whether a session is open right now."`
@@ -535,6 +542,14 @@ type DeviceDeparture struct {
 	Reason string `json:"reason" enum:"session_ended,server_stopping" doc:"Why the session ended. session_ended is the connector releasing the printer, which covers every way a machine stops answering. server_stopping is this server shutting down, so the printer is not known to have gone anywhere."`
 
 	At time.Time `json:"at" doc:"When the session ended, as this server saw it."`
+}
+
+// DeviceSource is where a printer that another server holds comes from.
+type DeviceSource struct {
+	Module string `json:"module" doc:"The link module instance that shows the printer here."`
+
+	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+	Path []string `json:"path" doc:"The server that holds the printer, as the names of the servers from this one down to it. On hq a printer of zabovresky below brno has the path brno, zabovresky. This server's own name is not in it."`
 }
 
 // DeviceRetirement is a device id that has stopped naming a machine: why, and

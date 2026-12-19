@@ -4514,6 +4514,8 @@ export interface components {
             retired?: components["schemas"]["DeviceRetirement"];
             /** @description The serial number it reported. A printer that reported none is rendered under its unit_uid instead, because a blank field names no machine and the unit id is what such a printer is told apart by. Read unit_uid beside it to see which of the two this is. */
             serial: string;
+            /** @description Present on a printer that another server holds and a link module shows here. Absent on a printer connected to this server. */
+            source?: components["schemas"]["DeviceSource"];
             /** @description The addressable state tree, keyed by path. */
             state: {
                 [key: string]: unknown;
@@ -5021,6 +5023,12 @@ export interface components {
              * @enum {string}
              */
             field: "urgency" | "name" | "model" | "state" | "last_seen" | "id" | "camera";
+        };
+        DeviceSource: {
+            /** @description The link module instance that shows the printer here. */
+            module: string;
+            /** @description The server that holds the printer, as the names of the servers from this one down to it. On hq a printer of zabovresky below brno has the path brno, zabovresky. This server's own name is not in it. */
+            path: string[] | null;
         };
         DeviceStateEntry: {
             /** @description Every verb a device in this state accepts, when guarded is true. A verb missing here is one to offer as unavailable in this state. It is a hint: the device's answer to the command decides, and a verb a device's own capability list lacks is one it cannot carry out in any state. */

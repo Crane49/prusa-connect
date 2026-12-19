@@ -2693,6 +2693,10 @@
             "description": "The serial number it reported. A printer that reported none is rendered under its unit_uid instead, because a blank field names no machine and the unit id is what such a printer is told apart by. Read unit_uid beside it to see which of the two this is.",
             "type": "string"
           },
+          "source": {
+            "$ref": "#/components/schemas/DeviceSource",
+            "description": "Present on a printer that another server holds and a link module shows here. Absent on a printer connected to this server."
+          },
           "state": {
             "additionalProperties": true,
             "description": "The addressable state tree, keyed by path.",
@@ -3871,6 +3875,30 @@
         "required": [
           "field",
           "default_order"
+        ],
+        "type": "object"
+      },
+      "DeviceSource": {
+        "additionalProperties": false,
+        "properties": {
+          "module": {
+            "description": "The link module instance that shows the printer here.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The server that holds the printer, as the names of the servers from this one down to it. On hq a printer of zabovresky below brno has the path brno, zabovresky. This server's own name is not in it.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "module",
+          "path"
         ],
         "type": "object"
       },
