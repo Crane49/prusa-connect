@@ -68,6 +68,7 @@ func TestAnAnnouncedPrinterArrivesWithNoOwnerInTheOrg(t *testing.T) {
 	require.Equal(t, "MK4 …0001", device.Name)
 	require.Equal(t, "link:fractal", device.Driver)
 	require.True(t, device.Connected)
+	require.Empty(t, device.Issues, "a printer of a server below reads as uncovered by a capability profile")
 }
 
 // ADR-20261219-5m2 rule 7: a printer connected here cannot take the unit id of
