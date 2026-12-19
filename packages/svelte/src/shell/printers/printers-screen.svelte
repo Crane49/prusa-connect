@@ -29,9 +29,11 @@
     PageHeader,
     Pager,
     Skeleton,
+    sourcePathText,
     Toggle,
     viewModes,
   } from '../../primitives';
+  import { LOCAL_SOURCE } from '../../data';
   import FleetIssueSummary from './fleet-issue-summary.svelte';
   import { browserStore, inHeldOrder, printerRowOf } from './presentation';
   import PrinterCard from './printer-card.svelte';
@@ -61,7 +63,8 @@
     nearby,
   }: PrintersScreenProps = $props();
 
-  type SortField = FleetListingSource['sorts'][number]['field'];
+  // The server order is the listing's own, not yet in the SDK's vocabulary.
+  type SortField = FleetListingSource['sorts'][number]['field'] | 'source';
   let frameSort = $state<{ field: string; order: 'asc' | 'desc' }>({
     field: 'camera',
     order: 'asc',
@@ -70,6 +73,9 @@
   const GRID = 'grid auto-rows-fr gap-6 grid-cols-printers';
 
   const SEARCH_DEBOUNCE_MS = 250;
+
+  /** The query parameter of the server filter. */
+  const SOURCE = 'source';
 
   const FIELDS: ListField[] = [
     { id: 'printer', label: t('printers.printer'), required: true },
@@ -92,6 +98,7 @@
     state: 'printers.sort.state',
     last_seen: 'printers.sort.last_seen',
     id: 'printers.sort.id',
+    source: 'printers.sort.source',
   };
 
   // The strip owns severity, so it has no facet here.
@@ -169,6 +176,7 @@
     if (held === undefined) return undefined;
     const offered =
       listing.sorts.length === 0 ||
+      held.field === 'source' ||
       listing.sorts.some((one) => one.field === held.field);
 
     return offered ? held : undefined;
@@ -250,6 +258,12 @@
   };
 
   const labelFor = (param: string): ((value: string) => string) => {
+    if (param === SOURCE) {
+      return (value) =>
+        value === LOCAL_SOURCE
+          ? t('printers.source.local')
+          : sourcePathText(value.split('/'));
+    }
     if (param === 'state') {
       return (value) => t(PRINTER_STATE_LABEL_KEY[printerStateOf(value)]);
     }
@@ -267,10 +281,30 @@
     listing.filters.find((one) => one.param === 'search'),
   );
 
+  // The server filter lists the servers the printers read so far came from.
+  // Only a fleet with printers of a server below has one.
+  const sourceFacet = $derived.by((): FacetDimension[] => {
+    if (listing.sources.length === 0) return [];
+    const values = [...listing.sources];
+
+    return [
+      {
+        id: SOURCE,
+        label: t('printers.filter.server'),
+        values,
+        selected: selectedOf(SOURCE, values),
+        onSelectedChange: (next: string[]) => {
+          choose(SOURCE, next);
+        },
+        labelFor: labelFor(SOURCE),
+      },
+    ];
+  });
+
   // The tag filter needs a host that keeps the chosen tags.
   $effect(() => {
-    listingState.setFacets(
-      listing.filters.flatMap((one): FacetDimension[] => {
+    listingState.setFacets([
+      ...listing.filters.flatMap((one): FacetDimension[] => {
         const label = FACET_LABEL_KEY[one.param];
         if (one.kind !== 'multi' || label === undefined) return [];
         if (one.param === 'tag' && tags === undefined) return [];
@@ -292,7 +326,8 @@
           },
         ];
       }),
-    );
+      ...sourceFacet,
+    ]);
   });
 
   // The field and direction the server ordered this page by, until the reader
@@ -325,8 +360,20 @@
       : listingState.page,
   );
 
+  // The server does not advertise the order by server, so it is offered
+  // whenever the server filter is.
+  const sorts = $derived(
+    listing.sources.length === 0 ||
+      listing.sorts.some(({ field }) => (field as string) === 'source')
+      ? listing.sorts
+      : [
+          ...listing.sorts,
+          { field: 'source' as const, default_order: 'asc' as const },
+        ],
+  );
+
   const sortChoices = $derived(
-    listing.sorts
+    sorts
       .filter(
         ({ field }) =>
           field !== 'camera' || listingState.view.value === 'frames',

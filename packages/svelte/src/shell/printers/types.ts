@@ -114,6 +114,7 @@ export type FleetListingSource = Pick<
   | 'total'
   | 'filters'
   | 'sorts'
+  | 'sources'
   | 'sort'
   | 'order'
   | 'issues'

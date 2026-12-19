@@ -163,6 +163,7 @@
       ...ADVERTISED,
       items: withServersBelow,
       total: withServersBelow.length,
+      sources: ['local', 'brno', 'brno/zabovresky'],
     })}
     printerCount={withServersBelow.length}
     {store}

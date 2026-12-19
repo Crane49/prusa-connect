@@ -5,6 +5,7 @@ import type { components, PrusaConnect, StreamEvent } from '@prusa/connect';
 import { untrack } from 'svelte';
 
 import type { Device } from '../domain/command';
+import { sourcePathOf } from '../domain/remote';
 import { isHeaterPath } from '../domain/state-paths';
 import {
   asError,
@@ -41,7 +42,13 @@ export type FleetListingClient = Pick<PrusaConnect, 'listDevices'>;
 type ListRequest = NonNullable<
   Parameters<FleetListingClient['listDevices']>[0]
 >;
-type ListQuery = NonNullable<ListRequest['query']>;
+type SdkQuery = NonNullable<ListRequest['query']>;
+// The server filter and order of ADR-20261219-5m2 rule 15, which the SDK
+// does not carry yet. The transport sends any query member it is given.
+type ListQuery = Omit<SdkQuery, 'sort'> & {
+  sort?: SdkQuery['sort'] | 'source';
+  source?: string[];
+};
 
 export interface FleetListingOptions {
   debounceMs?: number;
@@ -58,13 +65,24 @@ const SORT_FIELDS: Record<SortField, true> = {
   last_seen: true,
   id: true,
   camera: true,
+  source: true,
 };
 
 const isSortField = (value: string | undefined): value is SortField =>
   value !== undefined && Object.hasOwn(SORT_FIELDS, value);
 
 const DEFAULT_DEBOUNCE_MS = 300;
-const MULTI_FILTERS = ['state', 'model', 'severity', 'tag'] as const;
+const MULTI_FILTERS = ['state', 'model', 'severity', 'tag', 'source'] as const;
+
+/** The value of the server filter that selects the printers of this server. */
+export const LOCAL_SOURCE = 'local';
+
+/**
+ * The values of the server filter that select a printer of a server below:
+ * that server, and each server above it, as their paths joined by a slash.
+ */
+export const sourceValuesOf = (path: readonly string[]): string[] =>
+  path.map((_, at) => path.slice(0, at + 1).join('/'));
 
 const sameFilters = (
   a: FleetListingQuery['filters'],
@@ -81,6 +99,7 @@ export class FleetListing {
   #sort = $state<string | undefined>(undefined);
   #order = $state<ListingOrder | undefined>(undefined);
   #issues = $state<DeviceIssueSummary | undefined>(undefined);
+  #sources = $state.raw<readonly string[]>([]);
   #loading = $state(false);
   #loaded = $state(false);
   #error = $state<Error | undefined>(undefined);
@@ -123,6 +142,14 @@ export class FleetListing {
   }
   get issues(): DeviceIssueSummary | undefined {
     return this.#issues;
+  }
+  /**
+   * The values the server filter offers: `local`, then every server below
+   * that a read printer came from, and each server above it. Empty while no
+   * read printer came from a server below. Read-only by design.
+   */
+  get sources(): readonly string[] {
+    return this.#sources;
   }
   get loading(): boolean {
     return this.#loading;
@@ -242,7 +269,12 @@ export class FleetListing {
 
     // Before the first answer nothing is advertised, so only a field the SDK
     // knows goes out; once sorts are known, only an advertised one does.
-    const advertised = this.#sorts.find((s) => s.field === sort)?.field;
+    // The server order is not advertised in this SDK's vocabulary, so it
+    // goes out whenever it is asked for.
+    const advertised =
+      sort === 'source'
+        ? sort
+        : this.#sorts.find((s) => s.field === sort)?.field;
     const known =
       this.#sorts.length === 0 && isSortField(sort) ? sort : advertised;
     if (known !== undefined) {
@@ -253,6 +285,19 @@ export class FleetListing {
     return query;
   }
 
+  // The server lists no servers, so the filter offers those the pages read so
+  // far named. It only grows, so a narrowed page does not take away a choice.
+  #heardSources(items: readonly Device[]): void {
+    const fresh = items
+      .flatMap((device) => sourceValuesOf(sourcePathOf(device) ?? []))
+      .filter((value) => !this.#sources.includes(value));
+    if (fresh.length === 0) return;
+    const below = [...this.#sources.slice(1), ...fresh].filter(
+      (value, at, all) => all.indexOf(value) === at,
+    );
+    this.#sources = [LOCAL_SOURCE, ...below.sort((a, b) => a.localeCompare(b))];
+  }
+
   async #read(): Promise<void> {
     this.#started = true;
     this.#abort?.abort();
@@ -261,7 +306,8 @@ export class FleetListing {
     this.#loading = true;
     try {
       const page = await this.#client.listDevices(
-        { query: this.#requestOf() },
+        // The SDK's query lacks the server filter and order; see ListQuery.
+        { query: this.#requestOf() as SdkQuery },
         abort.signal,
       );
       if (abort.signal.aborted) return;
@@ -274,6 +320,7 @@ export class FleetListing {
       this.#sort = page.sort;
       this.#order = page.order === 'desc' ? 'desc' : 'asc';
       this.#issues = page.issues;
+      this.#heardSources(items);
       this.#error = undefined;
       this.#loaded = true;
       this.#loading = false;

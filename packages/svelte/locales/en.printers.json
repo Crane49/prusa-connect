@@ -58,5 +58,8 @@
   "printers.type": "Type",
   "printers.unreadable.heading": "The fleet could not be read",
   "printers.unreadable.note": "Reload the page. If it keeps failing, this server may be offline or the session may have ended.",
-  "printers.notReportingSince": "Not reporting since {when}"
+  "printers.notReportingSince": "Not reporting since {when}",
+  "printers.filter.server": "Server",
+  "printers.source.local": "This server",
+  "printers.sort.source": "Server"
 }

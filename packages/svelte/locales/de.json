@@ -420,5 +420,8 @@
   "addPrinter.wait.replaces.note": "Bestätige ihn nur, wenn du den Drucker selbst neu verbinden wolltest, zum Beispiel nach einem Zurücksetzen auf Werkseinstellungen. Mit der Bestätigung verliert der Drucker den Zugang, den er jetzt hat.",
   "primitives.sourcePath.label": "Server",
   "primitives.sourcePath.title": "Ein Drucker des Servers {path}",
-  "printers.notReportingSince": "Meldet sich nicht seit {when}"
+  "printers.notReportingSince": "Meldet sich nicht seit {when}",
+  "printers.filter.server": "Server",
+  "printers.source.local": "Dieser Server",
+  "printers.sort.source": "Server"
 }

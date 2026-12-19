@@ -374,6 +374,50 @@ describe('PrintersScreen', () => {
     );
   });
 
+  it('offers the servers below as a filter and an order, and sends the pick', async () => {
+    const listing = fakeListing({
+      items: devicesOf(2),
+      sorts: [sortOf('urgency'), sortOf('name')],
+      sources: ['local', 'brno', 'brno/zabovresky'],
+    });
+    await render(PrintersScreen, { props: propsOf(2, listing) });
+
+    await pick(t('printers.filter.server'), 'brno › zabovresky');
+    expect(lastAsked(listing)?.filters?.source).toEqual(['brno/zabovresky']);
+
+    await pick(t('printers.filter.server'), t('printers.source.local'));
+    expect(lastAsked(listing)?.filters?.source).toEqual([
+      'brno/zabovresky',
+      'local',
+    ]);
+
+    page.getByLabelText(t('primitives.listing.sortBy')).element().focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(sortSurface).not.toBe(null);
+    await page.getByRole('option', { name: t('printers.sort.source') }).click();
+    await expect
+      .poll(() => lastAsked(listing))
+      .toEqual(expect.objectContaining({ sort: 'source', order: 'asc' }));
+  });
+
+  it('offers no server filter to a fleet with no server below', async () => {
+    await render(PrintersScreen, {
+      props: propsOf(
+        2,
+        fakeListing({ items: devicesOf(2), filters: [stateFilter(['IDLE'])] }),
+      ),
+    });
+    await showFilters();
+
+    expect(
+      page
+        .getByRole('button', {
+          name: new RegExp(t('printers.filter.server')),
+        })
+        .query(),
+    ).toBe(null);
+  });
+
   it('defaults Cameras to camera priority and keeps both directions separate from Cards sorting', async () => {
     const listing = fakeListing({
       items: devicesOf(4),

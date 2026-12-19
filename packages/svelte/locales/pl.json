@@ -388,5 +388,8 @@
   "addPrinter.wait.replaces.note": "Zatwierdź ją tylko wtedy, gdy drukarka miała dołączyć ponownie, na przykład po przywróceniu ustawień fabrycznych. Zatwierdzenie odbiera drukarce dostęp, który ma teraz.",
   "primitives.sourcePath.label": "Serwer",
   "primitives.sourcePath.title": "Drukarka serwera {path}",
-  "printers.notReportingSince": "Nie odpowiada od {when}"
+  "printers.notReportingSince": "Nie odpowiada od {when}",
+  "printers.filter.server": "Serwer",
+  "printers.source.local": "Ten serwer",
+  "printers.sort.source": "Serwer"
 }

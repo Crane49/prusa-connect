@@ -388,5 +388,8 @@
   "addPrinter.wait.replaces.note": "Approvala solo se hai chiesto alla stampante di collegarsi di nuovo, per esempio dopo un ripristino di fabbrica. Con l'approvazione la stampante perde l'accesso che ha adesso.",
   "primitives.sourcePath.label": "Server",
   "primitives.sourcePath.title": "Una stampante del server {path}",
-  "printers.notReportingSince": "Non risponde dal {when}"
+  "printers.notReportingSince": "Non risponde dal {when}",
+  "printers.filter.server": "Server",
+  "printers.source.local": "Questo server",
+  "printers.sort.source": "Server"
 }

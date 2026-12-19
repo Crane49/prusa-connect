@@ -388,5 +388,8 @@
   "addPrinter.wait.replaces.note": "Ne la validez que si vous avez demandé à l'imprimante de se connecter à nouveau, par exemple après une réinitialisation d'usine. La validation retire l'accès que l'imprimante a actuellement.",
   "primitives.sourcePath.label": "Serveur",
   "primitives.sourcePath.title": "Une imprimante du serveur {path}",
-  "printers.notReportingSince": "Ne répond plus depuis {when}"
+  "printers.notReportingSince": "Ne répond plus depuis {when}",
+  "printers.filter.server": "Serveur",
+  "printers.source.local": "Ce serveur",
+  "printers.sort.source": "Serveur"
 }

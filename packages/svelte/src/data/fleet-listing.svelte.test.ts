@@ -8,8 +8,12 @@ import {
   STATE_PATH,
   textAt,
 } from '../domain/state-paths';
-import { fakeDevice } from '../test/fakes';
-import { FleetListing, type FleetListingClient } from './fleet-listing.svelte';
+import { fakeDevice, fakeRemoteDevice } from '../test/fakes';
+import {
+  FleetListing,
+  type FleetListingClient,
+  sourceValuesOf,
+} from './fleet-listing.svelte';
 import { FLEET_HEATER_WINDOW_MS } from './fleet.svelte';
 
 type Page = Awaited<
@@ -145,6 +149,71 @@ describe('FleetListing', () => {
     await vi.runAllTimersAsync();
 
     expect(listDevices.mock.lastCall?.[0]?.query).not.toHaveProperty('sort');
+  });
+
+  it('sends the server filter, and the order by server unadvertised', async () => {
+    const listDevices = vi.fn<FleetListingClient['listDevices']>(() =>
+      Promise.resolve(pageOf([])),
+    );
+    const listing = new FleetListing({ listDevices });
+    listing.setQuery({});
+    await vi.runAllTimersAsync();
+
+    listing.setQuery({
+      filters: { source: ['local', 'brno/zabovresky'] },
+      sort: 'source',
+      order: 'desc',
+    });
+    await vi.runAllTimersAsync();
+
+    expect(listDevices.mock.lastCall?.[0]?.query).toMatchObject({
+      source: ['local', 'brno/zabovresky'],
+      sort: 'source',
+      order: 'desc',
+    });
+  });
+
+  it('offers no server filter while no printer came from a server below', async () => {
+    const listing = new FleetListing({
+      listDevices: () => Promise.resolve(pageOf([row('a'), row('b')])),
+    });
+
+    listing.setQuery({});
+    await vi.runAllTimersAsync();
+
+    expect(listing.sources).toEqual([]);
+  });
+
+  it('offers this server and every server the pages named, and keeps them', async () => {
+    const pages = [
+      pageOf([row('a'), fakeRemoteDevice('z', ['brno', 'zabovresky'])]),
+      pageOf([fakeRemoteDevice('o', ['olomouc'])]),
+      pageOf([]),
+    ];
+    const listing = new FleetListing({
+      listDevices: () => Promise.resolve(pages.shift() ?? pageOf([])),
+    });
+
+    listing.setQuery({});
+    await vi.runAllTimersAsync();
+    expect(listing.sources).toEqual(['local', 'brno', 'brno/zabovresky']);
+
+    listing.setQuery({ page: 1 });
+    await vi.runAllTimersAsync();
+    const after = listing.sources;
+    expect(after).toEqual(['local', 'brno', 'brno/zabovresky', 'olomouc']);
+
+    listing.setQuery({ search: 'nothing' });
+    await vi.runAllTimersAsync();
+    // A page that names no new server leaves the reference alone.
+    expect(listing.sources).toBe(after);
+  });
+
+  it('reads a path as the server and each server above it', () => {
+    expect(sourceValuesOf(['brno', 'zabovresky'])).toEqual([
+      'brno',
+      'brno/zabovresky',
+    ]);
   });
 
   it('sends no sort outside the SDK enum on the first read', async () => {

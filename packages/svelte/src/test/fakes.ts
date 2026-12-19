@@ -365,6 +365,7 @@ export const fakeListing = (
     total: items.length,
     filters: [],
     sorts: [],
+    sources: [],
     sort: 'urgency',
     order: 'asc',
     issues: FAKE_PAGE_REST.issues,

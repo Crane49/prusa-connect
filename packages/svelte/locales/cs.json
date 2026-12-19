@@ -3623,5 +3623,8 @@
   "addPrinter.wait.replaces.note": "Schval ji jen tehdy, pokud jsi tiskárnu nechal připojit znovu, třeba po továrním resetu. Schválením tiskárna přijde o přístup, který má teď.",
   "primitives.sourcePath.label": "Server",
   "primitives.sourcePath.title": "Tiskárna serveru {path}",
-  "printers.notReportingSince": "Nehlásí se od {when}"
+  "printers.notReportingSince": "Nehlásí se od {when}",
+  "printers.filter.server": "Server",
+  "printers.source.local": "Tento server",
+  "printers.sort.source": "Server"
 }
