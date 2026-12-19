@@ -86,6 +86,7 @@ func moduleRecordOf(instance ref.Ref, namespace string, held manifest.Manifest, 
 				ViewTypes:   viewTypesOf(held),
 				CameraTypes: cameraTypesOf(held.CameraTypes),
 				Driver:      driverBlockOf(held.Driver),
+				Devices:     devicesBlockOf(held.Devices),
 			},
 		},
 	}

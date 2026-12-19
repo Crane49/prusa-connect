@@ -652,6 +652,7 @@ func writeDeclaration(
 			// (ADR-20261106-km2).
 			CameraTypes: cameraTypesOf(held.manifest.CameraTypes),
 			Driver:      driverBlockOf(held.manifest.Driver),
+			Devices:     devicesBlockOf(held.manifest.Devices),
 			// The settings the module reads, with the default of each. They
 			// are the module's own default configuration: nothing is written
 			// into the file here, and an operator overrides a key by writing

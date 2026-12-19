@@ -480,6 +480,10 @@ type ModuleEntry struct {
 	// block (ADR-20261123-sat rule 3). The host dials the module's endpoints
 	// with it, long after the release is gone.
 	Driver *DriverBlock `json:"driver,omitempty" yaml:"driver,omitempty"`
+	// Devices is what a link module that announces devices says of them, from
+	// its manifest's devices block (ADR-20261219-5m2 rule 1). The host holds
+	// every session of such a device to its baseline.
+	Devices *DevicesBlock `json:"devices,omitempty" yaml:"devices,omitempty"`
 	// Options is the settings the module declared it reads, with the default
 	// of each. It is the module's own default configuration.
 	//
