@@ -20,3 +20,17 @@
     <SourcePath path={['headquarters', 'brno-workshop', 'zabovresky-lab']} />
   </div>
 </Story>
+
+<!-- Beside a model, as a printer card draws it: the path takes what is left
+     and gives way first, and both sit on one baseline. -->
+<Story name="Beside A Model In A Narrow Row" asChild>
+  <div class="w-48 border border-border p-2">
+    <p class="flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground">
+      <span class="min-w-0 truncate">CORE One</span>
+      <SourcePath
+        path={['headquarters', 'brno-workshop', 'zabovresky-lab']}
+        class="flex-1"
+      />
+    </p>
+  </div>
+</Story>

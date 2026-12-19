@@ -77,7 +77,7 @@
                   <span class="min-w-0 truncate text-sm font-medium"
                     >{view.name}</span
                   >
-                  <SourcePath path={view.source} />
+                  <SourcePath path={view.source} class="flex-1" />
                 </span>
                 <span
                   class="shrink-0 font-mono text-sm font-semibold tabular-nums"

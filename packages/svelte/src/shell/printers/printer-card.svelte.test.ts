@@ -69,6 +69,34 @@ describe('PrinterCard', () => {
     await expectNoViolations(screen.container);
   });
 
+  // The path gives way first, and the model and the path share a baseline.
+  it('keeps the model whole beside a long server path on a narrow card', async () => {
+    const screen = await render(PrinterCard, {
+      props: {
+        row: row({
+          name: 'Workshop printer',
+          model: 'CORE One',
+          source: ['brno', 'zabovresky', 'dilna-sever', 'hala-b'],
+        }),
+        shows: everything,
+      },
+    });
+    screen.container.style.inlineSize = '15rem';
+
+    const model = screen.getByText('CORE One', { exact: true }).element();
+    const path = screen.container.querySelector<HTMLElement>(
+      '[data-slot="source-path"] [data-part="source-path-text"]',
+    )!;
+    await expect.poll(() => path.scrollWidth > path.clientWidth).toBe(true);
+    expect(model.scrollWidth).toBeLessThanOrEqual(model.clientWidth);
+    expect(
+      Math.abs(
+        model.getBoundingClientRect().bottom -
+          path.getBoundingClientRect().bottom,
+      ),
+    ).toBeLessThan(1);
+  });
+
   it('draws no server for a printer of this server', async () => {
     const screen = await render(PrinterCard, {
       props: { row: row(), shows: everything },

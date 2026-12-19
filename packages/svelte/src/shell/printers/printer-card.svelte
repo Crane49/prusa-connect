@@ -161,7 +161,7 @@
             <span class="min-w-0 truncate"
               >{row.model === row.name ? '' : row.model}</span
             >
-            <SourcePath path={row.source} />
+            <SourcePath path={row.source} class="flex-1" />
           </p>
           <span class="flex shrink-0 items-center gap-1 self-center">
             {#if row.retired}

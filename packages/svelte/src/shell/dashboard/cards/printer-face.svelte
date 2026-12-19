@@ -168,7 +168,7 @@
           <span class="min-w-0 truncate"
             >{view.model === view.name ? '' : view.model}</span
           >
-          <SourcePath path={view.source} />
+          <SourcePath path={view.source} class="flex-1" />
         </p>
         {#if shows('state')}
           <Badge
