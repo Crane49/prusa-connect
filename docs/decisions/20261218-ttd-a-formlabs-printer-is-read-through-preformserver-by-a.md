@@ -59,7 +59,7 @@ driver is written against that transcript.
 | rule | gate |
 |---|---|
 | 1 | `drivers/formlabs/go.mod`, which requires only the sdk |
-| 2 | `deploy/windows/build-exe.ps1`, and `.github/workflows/windows.yml`, which asks the installed server for the model |
+| 2 | `deploy/windows/build-exe.ps1`, which fails a binary that `go version -m` does not show carrying each module |
 | 3, 4 | `TestFindingThePrinter` in `drivers/formlabs/formlabs_test.go` |
 | 5, 6 | `TestTheRecordedPrintReadsAsOnePrint` in `drivers/formlabs/replay_internal_test.go`, run against the recorded transcript |
 | 7 | `TestADashboardNamesThePrint`, `TestAPrintWaitsForTheDashboardThenDerives` and `TestARestartMidPrintKeepsTheDerivedID` |

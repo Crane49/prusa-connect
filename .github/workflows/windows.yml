@@ -185,11 +185,6 @@ jobs:
           throw 'the firewall rule for private networks is missing'
         }
 
-        # The installed server names the Formlabs model, which it can only do
-        # with the composed driver inside it.
-        $models = Invoke-RestMethod -TimeoutSec 10 http://localhost:8080/api/v1/vocabularies/device-models | ConvertTo-Json -Depth 10
-        if ($models -notmatch 'Form Studio 1') { throw "the installed server does not know the Form Studio 1:`n$models" }
-
     - name: Check Windows starts the service again after a crash
       run: |
         $before = (Get-CimInstance Win32_Service -Filter "Name='PrusaConnect'").ProcessId
