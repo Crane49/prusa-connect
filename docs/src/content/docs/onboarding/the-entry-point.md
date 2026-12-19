@@ -188,7 +188,7 @@ For each registered driver it:
    own profiles (`resolverFor`, `internal/app/connectors.go:705`)
 4. calls `inbound.Handler(arrivals)` (`internal/app/connectors.go:407`), which
    ties the mounted route to the device plane
-5. decides where the routes go: `mountsFor` (`internal/app/connectors.go:720`)
+5. decides where the routes go: `mountsFor` (`internal/app/connectors.go:731`)
 
 Where they go depends on the dialect. A driver that implements
 `dialsAbsolutePaths` (`internal/app/connectors.go:42`) is mounted on the paths

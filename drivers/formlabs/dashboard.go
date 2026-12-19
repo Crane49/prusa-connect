@@ -154,6 +154,16 @@ func (d *dashboard) printer(ctx context.Context, serial string) (dashboardPrinte
 
 var errUnauthorized = fmt.Errorf("%w: the token was not accepted", errDashboardRefused)
 
+// errCredentials is a token request the Web API refused: a client id or
+// secret that is wrong, was revoked, or was copied with a character too many.
+var errCredentials = fmt.Errorf("%w: dashboard_client_id and dashboard_client_secret were not accepted. "+
+	"Copy both again from Developer Tools on the Formlabs Dashboard", errDashboardRefused)
+
+// errUnknownPrinter is a printer the account does not have.
+var errUnknownPrinter = fmt.Errorf("%w: the account does not list this printer. "+
+	"Register it to the account, or name its Dashboard serial in the endpoint option dashboard_serial",
+	errDashboardRefused)
+
 // bearer answers a token that is good for a while, asking for a new one when
 // the last is near its end.
 func (d *dashboard) bearer(ctx context.Context) (string, error) {
@@ -192,6 +202,13 @@ func (d *dashboard) bearer(ctx context.Context) (string, error) {
 	}
 
 	defer func() { _ = resp.Body.Close() }()
+
+	// A token request the Web API refuses for any reason but its rate limit
+	// is a refusal of the client id and secret: OAuth answers bad client
+	// credentials with 400 or 401.
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusTooManyRequests {
+		return "", fmt.Errorf("%w: answered %s", errCredentials, resp.Status)
+	}
 
 	if err = d.refusal(resp, now); err != nil {
 		return "", err
@@ -266,6 +283,8 @@ func (d *dashboard) refusal(resp *http.Response, now time.Time) error {
 		return nil
 	case resp.StatusCode == http.StatusUnauthorized:
 		return errUnauthorized
+	case resp.StatusCode == http.StatusNotFound:
+		return errUnknownPrinter
 	case resp.StatusCode == http.StatusTooManyRequests:
 		wait := time.Minute
 

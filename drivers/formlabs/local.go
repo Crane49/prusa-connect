@@ -119,19 +119,18 @@ func (p preform) list(ctx context.Context) (deviceList, error) {
 	return out, nil
 }
 
-// discover asks PreFormServer to look for one printer on the network, by its
-// name or its address, and waits for the search to end. A PreFormServer that
-// has just started lists no real printer until something asks it to search.
-func (p preform) discover(ctx context.Context, printer string) error {
+// discover asks PreFormServer to search the network and waits for the search
+// to end. A PreFormServer that has just started lists no real printer until
+// something asks it to search.
+//
+// It names no printer. PreFormServer 3.66 answers a search that names one by
+// its IP address with 400, seen on a Form Studio 1 on 2026-12-19, and a search
+// of the whole network finds the printer as well.
+func (p preform) discover(ctx context.Context) error {
 	callCtx, cancel := context.WithTimeout(ctx, p.timeout+discoverSeconds*time.Second)
 	defer cancel()
 
-	request := map[string]any{"timeout_seconds": discoverSeconds}
-	if printer != "" {
-		request["printer"] = printer
-	}
-
-	body, err := json.Marshal(request)
+	body, err := json.Marshal(map[string]any{"timeout_seconds": discoverSeconds})
 	if err != nil {
 		return fmt.Errorf("formlabs: encode the discover request: %w", err)
 	}

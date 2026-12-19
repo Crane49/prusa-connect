@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     materialOf,
+    mayTakeFilament,
     reportedToolIds,
     toolPath,
     type Device,
@@ -22,6 +23,10 @@
     only?: string | undefined;
   } = $props();
 
+  // A printer that reports no tool is drawn with head 0 only when it takes
+  // filament at all. A resin printer has no head to draw.
+  const fallback = $derived(mayTakeFilament(device) ? ['0'] : []);
+
   const positions = $derived.by(() => {
     const reported = reportedToolIds(device.state, telemetry.paths);
     const parents = new Set(
@@ -32,7 +37,7 @@
     const hasTree = device.tools !== undefined;
     const rows = hasTree
       ? toolRowsOf(device.tools)
-      : (reported.length ? reported : ['0']).sort(compareIds).map((id) => ({
+      : (reported.length ? reported : fallback).sort(compareIds).map((id) => ({
           id,
           slot: id.includes('.'),
           tool: undefined,
@@ -82,7 +87,7 @@
       {...reading}
     />
   {:else}
-    {#if only === undefined}
+    {#if only === undefined && mayTakeFilament(device)}
       <span class="text-sm text-muted-foreground"
         >{t('printerDetailInfo.tools.none')}</span
       >

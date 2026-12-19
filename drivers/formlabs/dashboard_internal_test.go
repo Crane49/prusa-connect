@@ -155,3 +155,18 @@ func TestARateLimitIsWaitedOut(t *testing.T) {
 		t.Fatal("a request was sent before the Web API said it would take one")
 	}
 }
+
+// TestWrongCredentialsSayWhatToFix names the two keys to copy again, which is
+// what an operator reading the log needs, rather than a token nobody typed.
+func TestWrongCredentialsSayWhatToFix(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeDashboard{}
+	dash := fake.start(t)
+	dash.clientSecret = "copied with a space "
+
+	_, err := dash.printer(t.Context(), examplePrinter)
+	if !errors.Is(err, errCredentials) {
+		t.Fatalf("wrong credentials answered %v, want the credentials refusal", err)
+	}
+}

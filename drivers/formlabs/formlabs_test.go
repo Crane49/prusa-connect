@@ -235,12 +235,72 @@ func startPreFormServer(t *testing.T, fixture string) string {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(body)
 	})
-	mux.HandleFunc("POST /v1/device/discover/", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"count":0,"devices":[]}`))
+	mux.HandleFunc("POST /v1/device/discover/", func(w http.ResponseWriter, r *http.Request) {
+		refuseANamedSearch(w, r)
 	})
 
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
 	return server.URL
+}
+
+// TestTheProfileFileCoversTheDeclaredModel holds the profile file to the
+// dialect: it names the model the driver declares, and offers nothing the
+// baseline does not hold, since a profile can only narrow. The host's own
+// loader checks the rest when the connector mounts.
+func TestTheProfileFileCoversTheDeclaredModel(t *testing.T) {
+	t.Parallel()
+
+	var file struct {
+		Schema   int `json:"schema"`
+		Profiles []struct {
+			Model    string `json:"model"`
+			Firmware struct {
+				From string `json:"from"`
+			} `json:"firmware"`
+			Capabilities connectorapi.Set `json:"capabilities"`
+		} `json:"profiles"`
+	}
+
+	driver := formlabs.NewDriver(formlabs.Options{})
+	if err := json.Unmarshal(driver.ProfileFile(), &file); err != nil {
+		t.Fatalf("the profile file is not readable: %v", err)
+	}
+
+	if file.Schema != 1 || len(file.Profiles) == 0 {
+		t.Fatalf("the profile file has schema %d and %d profiles", file.Schema, len(file.Profiles))
+	}
+
+	baseline := driver.Baseline()
+
+	for _, profile := range file.Profiles {
+		if profile.Model != formlabs.Model {
+			t.Errorf("a profile names %q, and the driver declares %q", profile.Model, formlabs.Model)
+		}
+
+		if profile.Firmware.From == "" {
+			t.Errorf("the profile for %s has no lowest firmware", profile.Model)
+		}
+
+		for verb := range profile.Capabilities {
+			if !baseline.Has(verb) {
+				t.Errorf("the profile for %s offers %s, which the baseline does not hold", profile.Model, verb)
+			}
+		}
+	}
+}
+
+// refuseANamedSearch answers a discovery request the way PreFormServer 3.66
+// does: 400 for one that names a printer, seen on 2026-12-19, and an empty
+// list for a search of the whole network.
+func refuseANamedSearch(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["printer"] != nil {
+		w.WriteHeader(http.StatusBadRequest)
+
+		return
+	}
+
+	_, _ = w.Write([]byte(`{"count":0,"devices":[]}`))
 }

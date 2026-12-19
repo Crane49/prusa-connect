@@ -137,6 +137,50 @@ describe('PrinterDetailScreen', () => {
     expect(onTabChange).toHaveBeenCalledWith('files');
   });
 
+  it('leaves out what a printer that only reports its status cannot do', async () => {
+    const base = props();
+    const { container } = await render(PrinterDetailScreen, {
+      props: {
+        ...base,
+        device: {
+          ...base.device!,
+          model: 'Form Studio 1',
+          capabilities: ['core.command.send_state_info'],
+          state: { '/state': 'READY', '/formlabs/status': 'Ready' },
+        },
+      },
+    });
+
+    const labels = [
+      ...container.querySelectorAll('[data-slot="tabs-trigger"]'),
+    ].map((trigger) => trigger.textContent.trim());
+    expect(labels).toEqual(['Now', 'Printer', 'History']);
+
+    // No head to draw, and no nozzle or bed it neither reports nor heats.
+    expect(container.textContent).not.toContain('Tool 1');
+    await expect
+      .element(page.getByText(t('printerDetail.chip.nozzle'), { exact: true }))
+      .not.toBeInTheDocument();
+  });
+
+  it('opens the status of a printer asked for on a tab it does not have', async () => {
+    const base = props();
+    await render(PrinterDetailScreen, {
+      props: {
+        ...base,
+        tab: 'files',
+        device: {
+          ...base.device!,
+          capabilities: ['core.command.send_state_info'],
+        },
+      },
+    });
+
+    await expect
+      .element(page.getByRole('tab', { name: 'Now', exact: true }))
+      .toHaveAttribute('aria-selected', 'true');
+  });
+
   it('selects Controls for a legacy Advanced address', async () => {
     await render(PrinterDetailScreen, {
       props: props({ tab: 'commands' }),

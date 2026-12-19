@@ -221,6 +221,39 @@ The host checks the value against that descriptor before `Do` is reached, in `in
 
 Draw the keys from [the capability vocabulary](./capabilities.md). Nothing refuses a key that is not there, so an invented key resolves and validates like any other; what it does not do is reach a caller that knows what to send, because the API, the frontend and every profile in this tree speak the published keys.
 
+## Ship a profile
+
+A profile says which of the driver's verbs one model offers on a range of its firmware. A device that no profile of its driver covers still works, on the whole baseline. The host lists it with the notice `no_capability_profile`, which tells its operator that nobody has recorded what that model can do.
+
+A driver in its own module ships its profiles as a file, because it cannot import the host's profile type. It implements `connectorapi.ShipsProfiles` and returns the bytes of a file embedded beside its code:
+
+```go
+//go:embed profiles.json
+var profiles []byte
+
+func (d *Driver) ProfileFile() []byte { return profiles }
+```
+
+The file has the format of the host's own `internal/printer/profile/profiles.json`:
+
+```json
+{
+  "schema": 1,
+  "generated_by": "written by hand from a recorded session",
+  "profiles": [
+    {
+      "model": "Form Studio 1",
+      "device_type_id": "",
+      "firmware_device_type_id": "",
+      "firmware": { "from": "1.0.0" },
+      "capabilities": { "core.command.send_state_info": { "flag": true } }
+    }
+  ]
+}
+```
+
+The host reads it with the loader and the checks its own file passes. A file it refuses stops the connector from mounting, and the error says why. A profile can narrow the baseline and never widen it. `drivers/formlabs/profiles.json` is a working example.
+
 ## Name the machines the driver reaches
 
 A page shows a device under a name and a drawing it reads from `GET /api/v1/vocabularies/device-models`. It finds the row by the model the device reports. The core has rows only for the Prusa machines its profiles cover, so a driver for any other machine declares the rows in the `Dialect` it registers:
@@ -388,7 +421,6 @@ Stated plainly, because an author will otherwise find it the hard way.
 | gap | where | what it means |
 | --- | --- | --- |
 | the sdk module is unpublished | no tag answers `go get github.com/prusa3d/prusa-connect/sdk` | a driver is built against a checkout, which the scaffold's `replace` does |
-| a driver ships no profiles of its own | `internal/app/app.go` builds one resolver over `profile.Builtin()`, the profiles for Prusa hardware | a device those profiles do not cover is held to the union of them, so a key no Prusa profile declares is subtracted from a third-party driver's baseline at runtime |
 | out of process, the catalogue, signing | not built | the wire and its host are built, and no configured instance reaches them. A driver today is compiled in |
 
 ## What to read next

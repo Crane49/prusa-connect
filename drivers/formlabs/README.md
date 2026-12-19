@@ -25,6 +25,13 @@ The tank, the resin and each cartridge are in the printer's state under
 `/formlabs/`. The amount of resin used is what the printer last reported, and
 a Form Studio 1 updates it after a print rather than during one.
 
+## Profile
+
+`profiles.json` is the driver's capability profile for the Form Studio 1, from
+firmware 1.0.0. The host loads it through `connectorapi.ShipsProfiles`. Another
+Formlabs model works without a profile and shows a notice that no profile
+covers it, until a row for it is added to that file.
+
 ## Set it up
 
 1. Run PreFormServer on a computer on the printer's network. It is Formlabs'
@@ -119,6 +126,7 @@ account covers 25 printers.
 | `PRINTER_NOT_FOUND` | the printer is off or not on the network, or PreFormServer lists more than one printer and the endpoint names none |
 | the printer goes offline after a minute | PreFormServer stopped answering. The server dials again on its own |
 | no print name | the Dashboard is not configured, or the printer is not on your account |
+| "dashboard_client_id and dashboard_client_secret were not accepted" in the log | copy both again from Developer Tools on the Dashboard, with no space before or after, or make a new API client |
 
 ## Test it
 

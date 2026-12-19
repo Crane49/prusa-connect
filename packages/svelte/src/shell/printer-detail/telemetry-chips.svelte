@@ -14,6 +14,7 @@
     nozzlePath,
     nozzleTargetPath,
     numberAt,
+    onlyReadsStatus,
     PREHEAT_PRESETS,
     activeMaterialOf,
     toolsOf,
@@ -430,6 +431,12 @@
       chamber: true,
     }),
   );
+  // A printer this server can only watch, such as a resin printer, has no
+  // nozzle or bed to show unless it reports one. Every other printer keeps
+  // both chips, read or not.
+  const hasHeater = (chip: HeaterChip): boolean =>
+    chip.settable || chip.current !== undefined || !onlyReadsStatus(device);
+
   const hasChamber = $derived(
     chamber.settable || chamber.current !== undefined,
   );
@@ -589,7 +596,9 @@
 {/snippet}
 
 <dl class="flex flex-wrap items-center gap-2">
-  {@render heaterChip(nozzle, nozzleIcon, true)}
+  {#if hasHeater(nozzle)}
+    {@render heaterChip(nozzle, nozzleIcon, true)}
+  {/if}
 
   {#if activeTool !== undefined}
     <div>
@@ -601,7 +610,9 @@
       </dd>
     </div>
   {/if}
-  {@render heaterChip(bed, bedIcon, false)}
+  {#if hasHeater(bed)}
+    {@render heaterChip(bed, bedIcon, false)}
+  {/if}
   {#if hasChamber}
     {@render heaterChip(chamber, chamberIcon, false)}
   {/if}

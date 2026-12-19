@@ -103,6 +103,68 @@ func TestTheDialectThatShipsProfilesStillResolvesAgainstThem(t *testing.T) {
 	require.NotEmpty(t, resolved.Capabilities)
 }
 
+// fileDriver is a driver in another module, which ships its profiles as a
+// file because it cannot name profile.Registry.
+type fileDriver struct {
+	baselineDriver
+
+	file []byte
+}
+
+func (d fileDriver) ProfileFile() []byte { return d.file }
+
+// TestADriverThatShipsAProfileFileIsMatchedAgainstIt is the way a driver
+// outside the core has a device covered, so the host does not report it as one
+// no profile covers.
+func TestADriverThatShipsAProfileFileIsMatchedAgainstIt(t *testing.T) {
+	t.Parallel()
+
+	driver := fileDriver{
+		baseline: connectorapi.Set{
+			statusVerb: {Flag: true, Kind: connectorapi.KindFlag},
+		},
+		file: []byte(`{"schema": 1, "generated_by": "a test", "profiles": [{
+			"model": "Resin One", "device_type_id": "", "firmware_device_type_id": "",
+			"firmware": {"from": "1.0.0"},
+			"capabilities": {"core.command.get_status": {"flag": true}}}]}`),
+	}
+
+	resolver, err := resolverFor(driver, discard())
+	require.NoError(t, err)
+
+	covered := resolver.Arrive(t.Context(), driver.Baseline(), connectorapi.Identity{
+		Vendor: "Example", Model: "Resin One", Firmware: connectorapi.NewFirmwareLabel("1.1.0-3210"),
+	}, nil)
+	require.True(t, covered.ProfileMatched, "a model the shipped file names was not matched")
+	require.True(t, covered.Capabilities.Has(statusVerb))
+
+	older := resolver.Arrive(t.Context(), driver.Baseline(), connectorapi.Identity{
+		Vendor: "Example", Model: "Resin One", Firmware: connectorapi.NewFirmwareLabel("0.9.0"),
+	}, nil)
+	require.False(t, older.ProfileMatched, "a firmware below the file's range was matched")
+}
+
+// TestAProfileFileTheLoaderRefusesStopsTheConnector holds a shipped file to
+// the checks the core's own file passes. A connector that mounted anyway would
+// resolve its devices against a file nobody checked.
+func TestAProfileFileTheLoaderRefusesStopsTheConnector(t *testing.T) {
+	t.Parallel()
+
+	for name, file := range map[string]string{
+		"not json":       `{`,
+		"another schema": `{"schema": 99, "generated_by": "a test", "profiles": []}`,
+		"an unknown key": `{"schema": 1, "generated_by": "a test", "profiles": [], "extra": true}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := resolverFor(fileDriver{file: []byte(file)}, discard())
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "the profile file this driver ships")
+		})
+	}
+}
+
 // echoRoutes is where the reference dialect answers when it is declared under
 // the instance name below. The host chooses the prefix and strips it, so the
 // driver's own /connect becomes this.

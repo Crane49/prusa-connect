@@ -3,7 +3,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 import { capabilityFor, LIFECYCLE_VERBS, type Device } from '../../../domain';
-import { formatDate, formatDuration } from '../../../i18n';
+import { formatDate, formatDuration, t } from '../../../i18n';
 import { expectNoViolations } from '../../../test/axe';
 import { fakeDevice } from '../../../test/fakes';
 import type { CameraFeed } from '../../printer-cameras';
@@ -730,6 +730,36 @@ describe('PrinterStatusPanel', () => {
       .element(page.getByText('No finished prints yet'))
       .toBeVisible();
     expect(container.textContent).not.toContain('No prints yet');
+  });
+
+  // A printer this server only monitors never takes a file, so it has no
+  // upload area, and its past prints are still listed.
+  it('offers no upload to a printer that never takes a file', async () => {
+    await render(PrinterStatusPanel, {
+      props: props({
+        device: {
+          ...idle(),
+          capabilities: ['core.command.send_state_info'],
+        },
+        history: { jobs: undefined, jobsError: undefined, jobsLoaded: true },
+        onUpload: () => undefined,
+      }),
+    });
+
+    await expect.element(page.getByText('Recent prints')).toBeVisible();
+    await expect
+      .element(page.getByText(t('printerDetailStatus.upload.heading')))
+      .not.toBeInTheDocument();
+  });
+
+  it('offers the upload to a printer that prints files', async () => {
+    await render(PrinterStatusPanel, {
+      props: props({ device: idle(), onUpload: () => undefined }),
+    });
+
+    await expect
+      .element(page.getByText(t('printerDetailStatus.upload.heading')))
+      .toBeVisible();
   });
 
   // A refused read is said in the block, never left as half a card.

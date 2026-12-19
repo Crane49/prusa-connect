@@ -142,6 +142,12 @@ export {
   textAt,
 } from './state-paths';
 export {
+  mayControl,
+  mayTakeFilament,
+  mayTakeFiles,
+  onlyReadsStatus,
+} from './offers';
+export {
   cartridgeFill,
   type Resin,
   type ResinCartridge,

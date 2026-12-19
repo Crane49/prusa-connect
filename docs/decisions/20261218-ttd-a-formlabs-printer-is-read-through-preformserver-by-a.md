@@ -53,6 +53,10 @@ driver is written against that transcript.
 10. Everything Formlabs reports that the shared state paths have no word for
     is written under `/formlabs/`.
 11. The driver sends the printer no command. It declares only the status read.
+12. The driver ships a capability profile for the Form Studio 1, from firmware
+    1.0.0, as a file through `connectorapi.ShipsProfiles`. The host loads it
+    with `profile.Load`, the loader and checks of its own file, and a file it
+    refuses stops the connector from mounting.
 
 ## enforcement
 
@@ -65,6 +69,7 @@ driver is written against that transcript.
 | 7 | `TestADashboardNamesThePrint`, `TestAPrintWaitsForTheDashboardThenDerives` and `TestARestartMidPrintKeepsTheDerivedID` |
 | 8 | `TestADashboardNamesThePrint` |
 | 9 | `TestAPrinterGoneLongerThanTheGraceEndsTheSession` in `drivers/formlabs/session_internal_test.go` |
+| 12 | `TestTheProfileFileCoversTheDeclaredModel`, and the profile file tests in `internal/app/connectors_test.go` |
 | all | the published conformance suite, `TestContract` |
 
 ## rejected
