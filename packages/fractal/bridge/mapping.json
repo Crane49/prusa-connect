@@ -2,7 +2,7 @@
   "version": 1,
   "enums": {
     "printerState": {
-      "note": "This table converts the word a printer reports at /state into a value of the PrinterState enumeration of domain-3d-print.md. BLOCKED means a person has to act before a job can start. An IDLE printer is on and nobody has marked it ready, so it is BLOCKED. A FINISHED or STOPPED printer has a print on the bed that a person must remove, so it is BLOCKED too. A word this table does not list becomes the default. The property state may not be null, and with no value the node above would keep showing the last state.",
+      "note": "This table converts the word a printer reports at /state into a value of the PrinterState enumeration of domain-3d-print.md. BLOCKED means a person has to act before a job can start. An IDLE printer is on and nobody has marked it ready, so it is BLOCKED. A FINISHED or STOPPED printer has a print on the bed that a person must remove, so it is BLOCKED too. A word this table does not list becomes the default. The property state may not be null, and with no value the node above would keep showing the last state. A server above shows a BLOCKED printer below as IDLE, under reverse.",
       "default": "BLOCKED",
       "values": {
         "READY": "READY",
@@ -21,10 +21,11 @@
         "path": "/job/state",
         "running": ["PRINTING", "PAUSED"],
         "values": { "ATTENTION": "PAUSED" }
-      }
+      },
+      "reverse": { "BLOCKED": "IDLE" }
     },
     "fdmMaterial": {
-      "note": "This table converts the short name of the filament a printer reports for a head or a slot, such as PLA, into a value of the FDMMaterial enumeration. A name this table does not list becomes OTHER, the value domain-3d-print.md has for a filament it does not name. An empty name means no filament is loaded, and becomes NOTHING. A filament method sends the name under printerNames where a printer knows a value by another name. For a name it does not know, a printer asks a person on its screen which filament to load. The firmware of a Prusa printer has no preset for PVA. So a load of PVA asks on the screen, unless a person has added a filament named PVA on the printer.",
+      "note": "This table converts the short name of the filament a printer reports for a head or a slot, such as PLA, into a value of the FDMMaterial enumeration. A name this table does not list becomes OTHER, the value domain-3d-print.md has for a filament it does not name. An empty name means no filament is loaded, and becomes NOTHING. A filament method sends the name under printerNames where a printer knows a value by another name. For a name it does not know, a printer asks a person on its screen which filament to load. The firmware of a Prusa printer has no preset for PVA. So a load of PVA asks on the screen, unless a person has added a filament named PVA on the printer. A server above shows NOTHING for a printer below as no filament, under reverse, and OTHER as not known.",
       "default": "OTHER",
       "values": {
         "": "NOTHING",
@@ -44,7 +45,8 @@
         "PVA": "PVA",
         "PVB": "OTHER"
       },
-      "printerNames": { "TPU": "FLEX" }
+      "printerNames": { "TPU": "FLEX" },
+      "reverse": { "NOTHING": "" }
     }
   },
   "interfaces": [

@@ -296,6 +296,9 @@ type valueTable struct {
 	raw          map[string]json.RawMessage
 	fallRaw      json.RawMessage
 	duringJob    *jobValues
+	// reverse gives a value the word a device reports for it, where no word
+	// that converts to the value is spelt as the value.
+	reverse map[string]string
 }
 
 // jobValues are the values a table gives some words while a print runs. A
@@ -323,6 +326,9 @@ type enumDoc struct {
 	// PrinterNames are the names a printer knows for the values it names
 	// otherwise, such as FLEX for TPU.
 	PrinterNames map[string]string `json:"printerNames"`
+	// Reverse gives a value the word a server above writes for it, for a
+	// printer of a server below.
+	Reverse map[string]string `json:"reverse"`
 }
 
 type duringJobDoc struct {
@@ -472,6 +478,7 @@ func newValueTable(name string, declared enumDoc) *valueTable {
 		values:       declared.Values,
 		printerNames: declared.PrinterNames,
 		raw:          make(map[string]json.RawMessage, len(declared.Values)),
+		reverse:      declared.Reverse,
 	}
 
 	for from, to := range declared.Values {
