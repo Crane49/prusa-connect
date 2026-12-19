@@ -1,0 +1,9 @@
+{
+  "interface": "DeviceIssues1",
+  "exposure": "upward",
+  "properties": [
+    { "name": "code", "type": "string", "access": "ro" },
+    { "name": "severity", "type": "IssueSeverity", "access": "ro" },
+    { "name": "since", "type": "int", "access": "ro", "nullable": true }
+  ]
+}

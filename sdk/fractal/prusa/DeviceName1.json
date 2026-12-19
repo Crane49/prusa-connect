@@ -1,0 +1,7 @@
+{
+  "interface": "DeviceName1",
+  "exposure": "upward",
+  "properties": [
+    { "name": "name", "type": "string", "access": "rw", "nullable": true }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "interface": "PrintHistory1",
+  "exposure": "upward",
+  "methods": [
+    {
+      "name": "List",
+      "params": [
+        { "name": "after", "type": "string" }
+      ],
+      "returns": "string"
+    }
+  ]
+}

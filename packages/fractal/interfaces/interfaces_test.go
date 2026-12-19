@@ -14,7 +14,8 @@ import (
 var declared = []fractal.InterfaceName{
 	"Device1", "UpgradableDevice1", "Printer1", "Controller1", "FDMPrinter1",
 	"SLAPrinter1", "FDMPrinterHead1", "PrintJob1", "FDMPrintJob1",
-	"FilamentSlot1", "Chamber1",
+	"FilamentSlot1", "Chamber1", "DeviceName1", "Presence1", "DeviceIssues1",
+	"RemoteControl1", "Camera1", "PrintHistory1",
 }
 
 // TestThisModuleServesThePrusaInterfaces: every interface the specification
@@ -39,7 +40,7 @@ func TestThisModuleServesThePrusaInterfaces(t *testing.T) {
 	}
 
 	for _, name := range []fractal.Identifier{
-		"FDMMaterial", "SLAMaterial", "PrinterState", "NozzleType",
+		"FDMMaterial", "SLAMaterial", "PrinterState", "NozzleType", "IssueSeverity",
 	} {
 		if _, held := registry.Enum(name); !held {
 			t.Errorf("the %s enumeration is not in this binary", name)

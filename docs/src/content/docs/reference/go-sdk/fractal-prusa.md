@@ -20,7 +20,9 @@ you want the names and types from the specification without typing them
 again. The package exports one value, `Files`, an embedded filesystem. There
 is one file for each interface: `Device1`, `UpgradableDevice1`, `Controller1`,
 `Printer1`, `PrintJob1`, `FDMPrinter1`, `FDMPrinterHead1`, `FDMPrintJob1`,
-`FilamentSlot1`, `Chamber1` and `SLAPrinter1`. The enumerations that more than
+`FilamentSlot1`, `Chamber1` and `SLAPrinter1`. A printer on a server below
+also has `DeviceName1`, `Presence1`, `DeviceIssues1`, `RemoteControl1`,
+`Camera1` and `PrintHistory1`. The enumerations that more than
 one interface uses, such as `PrinterState` and `FDMMaterial`, are together in
 `enums.json`.
 

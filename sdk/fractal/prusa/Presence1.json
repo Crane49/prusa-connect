@@ -1,0 +1,8 @@
+{
+  "interface": "Presence1",
+  "exposure": "upward",
+  "properties": [
+    { "name": "connected", "type": "bool", "access": "ro" },
+    { "name": "lastSeen", "type": "int", "access": "ro", "nullable": true }
+  ]
+}

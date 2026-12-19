@@ -46,6 +46,14 @@
         "HARDENED",
         "STAINLESS"
       ]
+    },
+    {
+      "name": "IssueSeverity",
+      "values": [
+        "ERROR",
+        "WARNING",
+        "INFO"
+      ]
     }
   ]
 }

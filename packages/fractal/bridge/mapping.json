@@ -247,6 +247,30 @@
   ],
   "absent": [
     {
+      "interface": "DeviceName1",
+      "reason": "The bridge does not publish the name of a printer yet."
+    },
+    {
+      "interface": "Presence1",
+      "reason": "The bridge does not publish the presence of a printer yet."
+    },
+    {
+      "interface": "DeviceIssues1",
+      "reason": "The bridge does not publish the issues of a printer yet."
+    },
+    {
+      "interface": "RemoteControl1",
+      "reason": "The bridge does not publish whether the server above may control a printer yet."
+    },
+    {
+      "interface": "Camera1",
+      "reason": "This server publishes no camera of a printer to the server above."
+    },
+    {
+      "interface": "PrintHistory1",
+      "reason": "This server publishes no job history of a printer to the server above."
+    },
+    {
       "interface": "FilamentSlot1",
       "property": "tempPreheater",
       "reason": "No printer reports a temperature for a single filament slot."
