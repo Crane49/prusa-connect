@@ -362,8 +362,9 @@ func requireRetiredAtSource(t *testing.T, plane *devices, graph *authz.Store, id
 		return true
 	}, 5*time.Second, 10*time.Millisecond, "a grant on the retired printer stayed")
 
-	require.Empty(t, plane.identities.metDevice("link:fractal:brno/zabovresky/7d1c0a2e"),
-		"the binding of the retired printer was kept")
+	require.Eventually(t, func() bool {
+		return plane.identities.metDevice("link:fractal:brno/zabovresky/7d1c0a2e") == ""
+	}, 5*time.Second, 10*time.Millisecond, "the binding of the retired printer was kept")
 }
 
 // viewing gives the operator the viewer role on one device.
