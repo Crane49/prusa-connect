@@ -184,6 +184,10 @@ type WriteMap struct {
 	// number counted from 0, and only to a device that declares the argument.
 	// It is empty for a command that takes no head.
 	ToolArg string
+	// Rename sends the new value as the name of the device, with the
+	// device.rename call of the host and no command. Verb and Arg are then
+	// empty.
+	Rename bool
 }
 
 // MethodMap says which command one method becomes and how the parameters of
@@ -364,6 +368,7 @@ type writeDoc struct {
 	NullAs  string `json:"nullAs"`
 	Round   bool   `json:"round"`
 	ToolArg string `json:"toolArg"`
+	Rename  bool   `json:"rename"`
 }
 
 type methodDoc struct {
@@ -627,7 +632,7 @@ func (m *Mapping) readProperty(
 
 		mapped.Write = &WriteMap{
 			Verb: doc.Write.Verb, Arg: doc.Write.Arg, NullAs: doc.Write.NullAs, Round: doc.Write.Round,
-			ToolArg: doc.Write.ToolArg,
+			ToolArg: doc.Write.ToolArg, Rename: doc.Write.Rename,
 		}
 	}
 

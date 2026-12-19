@@ -62,6 +62,18 @@
       ]
     },
     {
+      "interface": "DeviceName1",
+      "instance": "1",
+      "properties": [
+        { "name": "name", "field": "name", "write": { "rename": true } }
+      ]
+    },
+    {
+      "interface": "Presence1",
+      "instance": "1",
+      "properties": [{ "name": "connected", "derive": "connected" }]
+    },
+    {
       "interface": "UpgradableDevice1",
       "instance": "1",
       "properties": [
@@ -249,12 +261,9 @@
   ],
   "absent": [
     {
-      "interface": "DeviceName1",
-      "reason": "The bridge does not publish the name of a printer yet."
-    },
-    {
       "interface": "Presence1",
-      "reason": "The bridge does not publish the presence of a printer yet."
+      "property": "lastSeen",
+      "reason": "A printer's node runs only while the printer is connected. The server above reads the time of the last report from its own shadow."
     },
     {
       "interface": "DeviceIssues1",

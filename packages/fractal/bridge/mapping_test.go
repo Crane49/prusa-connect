@@ -77,13 +77,14 @@ func TestEveryRowOfTheSpecificationIsAccountedFor(t *testing.T) {
 }
 
 // TestEveryRowNamesAVerbThisServerSpells: every verb in mapping.json starts
-// with "core.command.", and every write row names the argument for the value.
+// with "core.command.", and every write row but a rename names the argument
+// for the value.
 func TestEveryRowNamesAVerbThisServerSpells(t *testing.T) {
 	t.Parallel()
 
 	for _, exposed := range mapping(t).Interfaces() {
 		for _, property := range exposed.Properties {
-			if property.Write == nil {
+			if property.Write == nil || property.Write.Rename {
 				continue
 			}
 
@@ -119,6 +120,8 @@ func TestAnInstanceIsNumberedOnItsNode(t *testing.T) {
 
 	want := map[fractal.InterfaceName]fractal.InstanceID{
 		"Device1":           instanceOne,
+		"DeviceName1":       instanceOne,
+		"Presence1":         instanceOne,
 		"UpgradableDevice1": instanceOne,
 		"Printer1":          instanceOne,
 		"FDMPrinter1":       instanceOne,

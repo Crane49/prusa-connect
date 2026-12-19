@@ -8,3 +8,4 @@
 - The Fractal module keeps a copy of the printer interfaces of every server below, whatever `shadow.patterns` selects.
 - A server with the Fractal module shows the printers of every server below it among its own printers, and sends them commands. The server that holds a printer decides whether a command runs.
 - [sdk] A module can rename a device with the `device.rename` wire call of `sdk/deviceapi`. The server does not answer it yet.
+- The Fractal module publishes the name of each printer and whether it is connected to the server above. The server above can rename a printer.

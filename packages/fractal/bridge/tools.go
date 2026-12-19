@@ -19,12 +19,14 @@ const (
 	// deriveActiveSlot is the slot of the multi-material unit loaded into its
 	// head, counted from 1, 0 with no slot loaded, and unknown with no unit.
 	deriveActiveSlot = "activeSlot"
+	// deriveConnected is whether the device is connected to this server.
+	deriveConnected = "connected"
 )
 
 // derivations is every name a "derive" member may take.
 //
 //nolint:gochecknoglobals // a fixed set, read-only after init.
-var derivations = map[string]struct{}{deriveHeadMaterial: {}, deriveActiveSlot: {}}
+var derivations = map[string]struct{}{deriveHeadMaterial: {}, deriveActiveSlot: {}, deriveConnected: {}}
 
 // firstHead is the head every printer has. A machine with one nozzle reports
 // it as head 0.
@@ -40,6 +42,8 @@ func derive(name string, device deviceapi.Device, tool connectorapi.ToolID) (jso
 		return headMaterial(tree, tool)
 	case deriveActiveSlot:
 		return activeSlot(tree)
+	case deriveConnected:
+		return schema.RawBool(device.Connected), true
 	}
 
 	return nil, false

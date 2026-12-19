@@ -182,7 +182,7 @@ func TestAPrinterBelowReportsItsStateAndItsLink(t *testing.T) {
 
 	got := drain(session)
 	for path, want := range map[string]string{
-		"/state": `"PRINTING"`, "/speed": `100`, "/job/id": `417`,
+		"/state": `"PRINTING"`, "/speed": `100`, "/job/id": `417`, "/name": `"Workshop MK4"`,
 		remoteConnectedPath: `true`, remoteControlPath: `true`, remoteLastSeenPath: `1`,
 	} {
 		if got[path] != want {

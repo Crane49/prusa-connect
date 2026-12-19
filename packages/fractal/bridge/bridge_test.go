@@ -107,6 +107,8 @@ func TestAPrinterNodeHasOnePrinter(t *testing.T) {
 		Nodes: []string{printerOne},
 		Instances: map[fractal.InterfaceName]fractal.InstanceID{
 			"Device1":           instanceOne,
+			"DeviceName1":       instanceOne,
+			"Presence1":         instanceOne,
 			"UpgradableDevice1": instanceOne,
 			"Printer1":          instanceOne,
 			"FDMPrinter1":       instanceOne,
@@ -773,8 +775,8 @@ func TestAPrinterThatIsAwayLeavesItsNode(t *testing.T) {
 			fleet.order = []string{printerOne}
 			made.Touch(t.Context(), printerOne)
 
-			if nodes, instances := node.nodes(), len(node.instances); len(nodes) != 1 || instances != 7 {
-				t.Fatalf("after the printer returned its node runs %v with %d instances, want one node with 7",
+			if nodes, instances := node.nodes(), len(node.instances); len(nodes) != 1 || instances != 9 {
+				t.Fatalf("after the printer returned its node runs %v with %d instances, want one node with 9",
 					nodes, instances)
 			}
 		})
@@ -923,7 +925,7 @@ func TestAPrinterWhoseNodeWasReplacedIsRegisteredAgain(t *testing.T) {
 		got.Resent = reflect.DeepEqual(again[1].props, first[0].props)
 	}
 
-	if want := (outcome{Instances: 7, Reports: 2, Resent: true}); !reflect.DeepEqual(got, want) {
+	if want := (outcome{Instances: 9, Reports: 2, Resent: true}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after the node was replaced: %+v, want %+v", got, want)
 	}
 }

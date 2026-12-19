@@ -82,6 +82,10 @@ type fakeFleet struct {
 	printRefuse error
 	// onPrint runs inside Print, before it returns.
 	onPrint func()
+	// renamed is every Rename call, in order.
+	renamed []deviceapi.RenameParams
+	// renameRefuse is the error Rename returns.
+	renameRefuse error
 }
 
 // newFleet builds a fake host with the given devices.
@@ -178,6 +182,19 @@ func (f *fakeFleet) Print(_ context.Context, params deviceapi.PrintParams) (devi
 }
 
 // prints returns the Print calls the fake host received, in order.
+func (f *fakeFleet) Rename(_ context.Context, params deviceapi.RenameParams) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.renameRefuse != nil {
+		return f.renameRefuse
+	}
+
+	f.renamed = append(f.renamed, params)
+
+	return nil
+}
+
 func (f *fakeFleet) prints() []deviceapi.PrintParams {
 	f.mu.Lock()
 	defer f.mu.Unlock()

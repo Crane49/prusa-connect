@@ -682,6 +682,11 @@ server. `packages/fractal/bridge/mapping.json` names the reading each property
 comes from. It also gives a reason for every property this module does not
 provide.
 
+The server above reads the name of each printer in `DeviceName1` and whether it
+is connected in `Presence1`. When the server above writes a new name, the
+module renames the printer on your server with the same principal as a
+command. A server that predates the rename refuses it.
+
 ## Permissions for commands from the server above
 
 When the server above sends a command, for example "pause this print", the

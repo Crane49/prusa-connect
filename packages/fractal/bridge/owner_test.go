@@ -821,3 +821,77 @@ func TestACommandRunsAsWhoeverTheCallerIs(t *testing.T) {
 		t.Fatalf("the commands ran as %v, want %v", got, want)
 	}
 }
+
+// TestANewNameIsARenameOfTheDevice: a change of DeviceName1.name becomes one
+// device.rename call with the principal of a requested change, and no command. Null
+// takes the name off.
+func TestANewNameIsARenameOfTheDevice(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		value string
+		want  string
+	}{
+		"a name": {value: `"bench 3"`, want: "bench 3"},
+		"null":   {value: `null`, want: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fleet, node := ready(t)
+			owner := node.owner(t, "DeviceName1", instanceOne)
+
+			if _, err := owner.Desire(t.Context(), fractal.Props{"name": json.RawMessage(tc.value)}); err != nil {
+				t.Fatalf("Desire returned an error: %v", err)
+			}
+
+			want := []deviceapi.RenameParams{{Principal: "node:hq", ID: printerOne, Name: tc.want}}
+			if !reflect.DeepEqual(fleet.renamed, want) {
+				t.Errorf("the host received the renames %+v, want %+v", fleet.renamed, want)
+			}
+
+			if len(fleet.sent()) != 0 {
+				t.Errorf("a rename became the commands %+v, want none", fleet.sent())
+			}
+		})
+	}
+}
+
+// TestARenameAnOlderHostCannotServeIsAnUnknownCommand: a host without
+// device.rename leaves the name as it is, and the caller learns that this
+// server cannot do it.
+func TestARenameAnOlderHostCannotServeIsAnUnknownCommand(t *testing.T) {
+	t.Parallel()
+
+	fleet, node := ready(t)
+	fleet.renameRefuse = deviceapi.ErrNotServed
+	owner := node.owner(t, "DeviceName1", instanceOne)
+
+	_, err := owner.Desire(t.Context(), fractal.Props{"name": json.RawMessage(`"bench 3"`)})
+
+	var raised *fractal.Error
+	if !errors.As(err, &raised) || raised.Code != bridge.CodeCommandUnknown {
+		t.Fatalf("the rename failed with %v, want the code %s", err, bridge.CodeCommandUnknown)
+	}
+}
+
+// TestThePresenceOfAPrinterIsWhetherItIsConnected: Presence1.connected says
+// whether the printer is connected to this server.
+func TestThePresenceOfAPrinterIsWhetherItIsConnected(t *testing.T) {
+	t.Parallel()
+
+	_, node := ready(t)
+
+	props, _, err := node.owner(t, "Presence1", instanceOne).Snapshot(t.Context())
+	if err != nil {
+		t.Fatalf("Snapshot returned an error: %v", err)
+	}
+
+	if got := string(props["connected"]); got != "true" {
+		t.Errorf("connected is %s, want true", got)
+	}
+
+	if got := string(props["lastSeen"]); got != "null" {
+		t.Errorf("lastSeen is %s, want null: the bridge does not publish it", got)
+	}
+}
