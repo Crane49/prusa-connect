@@ -53,6 +53,8 @@ require:
   # and withdraw each one, and report the state of its session.
   core-device.announce: "*"
   core-device.withdraw: "*"
+  # Rename a printer of this server when the server above writes its name.
+  core-device.rename: "*"
   core-driver.state: "*"
   core-driver.capabilities: "*"
   core-driver.ended: "*"

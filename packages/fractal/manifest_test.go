@@ -323,8 +323,8 @@ func TestTheManifestAsksForFiles(t *testing.T) {
 		Requires: []manifest.Requirement{
 			{Capability: "access.check"}, {Capability: "bus.subscribe"}, {Capability: "device.announce"},
 			{Capability: "device.command"}, {Capability: "device.get"}, {Capability: "device.list"},
-			{Capability: "device.print"}, {Capability: "device.withdraw"}, {Capability: "driver.capabilities"},
-			{Capability: "driver.ended"}, {Capability: "driver.state"},
+			{Capability: "device.print"}, {Capability: "device.rename"}, {Capability: "device.withdraw"},
+			{Capability: "driver.capabilities"}, {Capability: "driver.ended"}, {Capability: "driver.state"},
 			{Capability: "storage.list"}, {Capability: "storage.read"}, {Capability: "storage.stat"},
 		},
 		Needs: manifest.Needs{

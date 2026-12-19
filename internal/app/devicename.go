@@ -40,12 +40,32 @@ const maxDeviceNameRunes = printerNameLimit
 // something the machine did, so it sits above the operator who runs prints on
 // it.
 func (d *devices) SetName(ctx context.Context, principal string, id string, name string) (string, error) {
+	return d.nameHolding(ctx, principal, id, name, authz.ActionAdminister)
+}
+
+// RenameFromAbove writes the name a server above this one gave one device, and
+// returns what the device now carries. The module that links the two servers
+// carries the rename here (deviceapi.MethodRename).
+//
+// It takes operate, the permission a call from above needs to control the
+// printer (ADR-20261219-3jt rule 10). A server above is granted operator on a
+// printer when this server allows control from above, and never administer, so
+// asking for administer would refuse every rename from above. A person still
+// renames through SetName and needs administer.
+func (d *devices) RenameFromAbove(ctx context.Context, principal string, id string, name string) (string, error) {
+	return d.nameHolding(ctx, principal, id, name, authz.ActionOperate)
+}
+
+// nameHolding is SetName with the action the principal must hold on the device.
+func (d *devices) nameHolding(
+	ctx context.Context, principal string, id string, name string, action authz.Action,
+) (string, error) {
 	trimmed, err := validDeviceName(name)
 	if err != nil {
 		return "", err
 	}
 
-	entry, _, err := d.reachHolding(ctx, principal, id, authz.ActionAdminister)
+	entry, _, err := d.reachHolding(ctx, principal, id, action)
 	if err != nil {
 		return "", err
 	}

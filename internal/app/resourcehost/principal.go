@@ -339,6 +339,22 @@ func (v vouchedFleet) StopTransfer(ctx context.Context, params deviceapi.StopTra
 	return stopper.StopTransfer(ctx, params)
 }
 
+// Rename vouches for the principal as Command does, and answers ErrNotServed
+// for a fleet that cannot rename a device, with nothing changed.
+func (v vouchedFleet) Rename(ctx context.Context, params deviceapi.RenameParams) error {
+	renamer, renames := v.inner.(deviceapi.Renamer)
+	if !renames {
+		return fmt.Errorf("%w: this host's fleet does not rename a device", deviceapi.ErrNotServed)
+	}
+
+	ctx, err := v.vouch(ctx, params.Principal)
+	if err != nil {
+		return err
+	}
+
+	return renamer.Rename(ctx, params)
+}
+
 func (v vouchedFleet) Approve(
 	ctx context.Context, params deviceapi.ApproveParams,
 ) (deviceapi.Registration, error) {
