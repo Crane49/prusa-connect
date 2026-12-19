@@ -185,6 +185,8 @@
   "error.core.printer/COMMAND_UNANSWERED.action": "The command reached the printer, so it may have been carried out. Read the printer's state once the server can read it again and decide from that, rather than sending the command a second time. This server does not resend it for you.",
   "error.core.printer/DEVICE_RESIDENT": "The printer runs this server, so it cannot be removed from it",
   "error.core.printer/DEVICE_RESIDENT.action": "Keep the printer. Its record says resident: true. To stop using this server, switch it off on the printer.",
+  "error.core.printer/DEVICE_SOURCED": "The printer belongs to another server, so it cannot be removed from this one",
+  "error.core.printer/DEVICE_SOURCED.action": "Remove the printer on the server that holds it. Its record names that server under source.path, and this server retires it when that server says it is gone.",
   "error.core.printer/FILE_CHANGE_REFUSED": "The printer refused that change to its storage",
   "error.core.printer/FILE_CHANGE_REFUSED.action": "Read the machine reason this error carries. A create refused because the name is taken is answered by choosing another; a delete refused because the path names nothing is answered by listing the directory first.",
   "error.core.printer/FILE_NAME_TAKEN": "A file of that name is already on the printer",
