@@ -13,3 +13,4 @@
 - The Files tab of a printer of a server below lists the files on the printer, read-only, when that server publishes its storage as `ContentStore1` on the printer node. The Fractal module keeps a copy of `ContentStore1` of every node below, also without a `files` block.
 - [sdk] A driver session can carry the history of its device through the optional `HistorySource` part, and `driver.history` carries a page of it over the wire.
 - [sdk] `sdk/fractal/prusa` reads and writes the page `PrintHistory1.List` returns with `HistoryPage`.
+- A printer of a server below brings the prints that ended there before it arrived into the job history of this server, once.

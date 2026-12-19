@@ -478,6 +478,9 @@ func (s *linkSource) serve(ctx context.Context, key string, one *sourced, baseli
 		return
 	}
 
+	id := host.DeviceID(watched.Identity())
+	needed, arrived := fleet.needsHistory(ctx, id), time.Now()
+
 	if err = host.Arrived(ctx, watched); err != nil {
 		log.WarnContext(ctx, "the host did not take a printer a link module announced", "error", err.Error())
 		closeDialled(log, watched)
@@ -485,7 +488,9 @@ func (s *linkSource) serve(ctx context.Context, key string, one *sourced, baseli
 		return
 	}
 
-	log.InfoContext(ctx, "a printer a link module announced arrived", "printer", host.DeviceID(watched.Identity()))
+	log.InfoContext(ctx, "a printer a link module announced arrived", "printer", id)
+
+	fleet.backfillSourced(ctx, log, id, watched, needed, arrived)
 
 	select {
 	case <-released:

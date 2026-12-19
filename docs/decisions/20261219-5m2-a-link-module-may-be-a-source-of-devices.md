@@ -130,6 +130,21 @@ ADR-20261219-3jt.
     the last four characters of its serial, such as `MK4 …0000`. Without a
     serial the host uses the last four characters of the key's last segment.
 
+### history
+
+21. A session may have the optional part `connectorapi.HistorySource`. A
+    device from a source may arrive while this server holds no print of it.
+    The host then reads its history page by page. It keeps every print that
+    ended before the arrival. It records every later print from the state,
+    as for a printer connected here. The id of a kept print is a version 7
+    UUID made from the device id, the print's id at the source and its
+    start. So a second read writes the same rows, and a source cannot name a
+    print of another device.
+22. `driver.history` carries a page across the wire, and
+    `driverwire.Parts.History` says a session has the part. A page carries at
+    most `connectorapi.MaxHistoryPage` prints, and every print has an id and
+    an end.
+
 ### the core and Fractal
 
 20. The core imports nothing from `sdk/fractal`. It sees keys and paths as
@@ -151,6 +166,8 @@ ADR-20261219-3jt.
 | 15 | `TestTheListingFiltersAndOrdersBySource` | exists |
 | 16 | `TestAPrinterFromASourceIsNotRetiredByAPerson`, and `make error-codes-check` | exists |
 | 17, 19 | `TestARenameOfAPrinterFromASourceGoesToItsServer` | exists |
+| 21 | `TestAPrinterFromASourceBringsItsHistoryOnce` | exists |
+| 22 | `TestTheHistoryOfASessionCrossesTheWire`, `TestAHistoryPageOverTheLimitsIsRefused` in `sdk/driverwire` | exists |
 | 20 | `internal/arch`: the core imports no package under `sdk/fractal` | exists |
 
 ## rejected

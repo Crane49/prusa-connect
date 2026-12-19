@@ -11,7 +11,9 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -268,6 +270,54 @@ func TestARenameOfAPrinterFromASourceGoesToItsServer(t *testing.T) {
 	require.Equal(t, "MK4 …33c0", device.Name)
 }
 
+// ADR-20261219-5m2 rules 21 and 22: the first arrival of a printer from a
+// source reads the prints that ended before it, and a later arrival reads
+// nothing. A print that ended after the arrival is not taken.
+func TestAPrinterFromASourceBringsItsHistoryOnce(t *testing.T) {
+	t.Parallel()
+
+	graph := newGraph(t)
+	plane := planeOn(t, graph)
+	link := linkOn(t, plane)
+
+	ended := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	link.driver.history = []connectorapi.EndedJob{
+		{
+			ID: "later", DeviceJobID: "18", Path: "usb/late.bgcode", Started: time.Now(),
+			Ended: time.Now().Add(time.Hour), Outcome: "finished",
+		},
+		{
+			ID: "box", DeviceJobID: "17", Path: "usb/box.bgcode", DisplayName: "box.bgcode", State: "FINISHED",
+			Progress: 100, Started: ended.Add(-time.Hour), Ended: ended, Outcome: "finished",
+		},
+		{ID: "cat", DeviceJobID: "16", Path: "usb/cat.bgcode", Started: ended.Add(-3 * time.Hour),
+			Ended: ended.Add(-2 * time.Hour), Outcome: "cancelled"},
+	}
+
+	id := link.announce(t, zabovresky, "hq")
+	viewing(t, graph, id)
+
+	var page httpapi.DeviceJobPage
+
+	require.Eventually(t, func() bool {
+		var err error
+		page, err = plane.JobHistory(t.Context(), operator, id, httpapi.DeviceJobQuery{})
+
+		return err == nil && len(page.Items) == 2
+	}, 5*time.Second, 10*time.Millisecond, "the history of the printer was not read from its server")
+
+	require.Equal(t, "usb/box.bgcode", page.Items[0].Path)
+	require.Equal(t, "17", page.Items[0].DeviceJobID)
+	require.Equal(t, "usb/cat.bgcode", page.Items[1].Path)
+	require.Equal(t, int32(3), link.driver.reads.Load())
+
+	link.exit(t, id)
+	again := link.restart(t)
+	again.driver.history = link.driver.history
+	require.Equal(t, id, again.announce(t, zabovresky, "hq"))
+	require.Zero(t, again.driver.reads.Load(), "the history was read again on a later arrival")
+}
+
 // ADR-20261219-5m2 rule 15: the source filter selects the printers connected
 // here or a subtree of the servers below, and the order puts the printers
 // connected here first. A caller who sees part of the fleet is counted only
@@ -505,6 +555,10 @@ func (l *linkHarness) exit(t *testing.T, id string) {
 type sourcedPrinters struct {
 	renamed  chan string
 	noSerial bool
+	// history is the history every printer keeps, one print per page, and
+	// reads counts how many pages were read.
+	history []connectorapi.EndedJob
+	reads   atomic.Int32
 }
 
 func (*sourcedPrinters) Baseline() connectorapi.Set {
@@ -521,7 +575,7 @@ func (d *sourcedPrinters) Connect(
 
 	s := &sourcedPrinter{
 		serial: serial, caps: d.Baseline().Intersect(profile), renamed: d.renamed,
-		states: make(chan connectorapi.StatePatch, 16),
+		states: make(chan connectorapi.StatePatch, 16), driver: d,
 	}
 	s.states <- connectorapi.StatePatch{Path: "/state", Value: json.RawMessage(`"IDLE"`)}
 
@@ -534,6 +588,7 @@ type sourcedPrinter struct {
 	serial  string
 	caps    connectorapi.Set
 	renamed chan string
+	driver  *sourcedPrinters
 
 	mu     sync.Mutex
 	states chan connectorapi.StatePatch
@@ -584,6 +639,30 @@ func (s *sourcedPrinter) Rename(_ context.Context, name string) error {
 	s.states <- connectorapi.StatePatch{Path: sourceNamePath, Value: raw}
 
 	return nil
+}
+
+// History answers one print per page, the cursor being the index of the next.
+func (s *sourcedPrinter) History(_ context.Context, after string) (connectorapi.HistoryPage, error) {
+	s.driver.reads.Add(1)
+
+	index := 0
+	if after != "" {
+		var err error
+		if index, err = strconv.Atoi(after); err != nil {
+			return connectorapi.HistoryPage{}, err
+		}
+	}
+
+	if index >= len(s.driver.history) {
+		return connectorapi.HistoryPage{}, nil
+	}
+
+	page := connectorapi.HistoryPage{Jobs: []connectorapi.EndedJob{s.driver.history[index]}}
+	if index+1 < len(s.driver.history) {
+		page.Next = strconv.Itoa(index + 1)
+	}
+
+	return page, nil
 }
 
 // sourcePipe is the two ends of a channel built from operating system pipes.
