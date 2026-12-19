@@ -17,5 +17,5 @@
 - The Fractal module publishes the job history of each printer as `PrintHistory1`, and reads it from the printers of the servers below.
 
 ### Changed
-- The heater chips and the filament menu at the top of a printer page are shut, with the reason as their title, for a person who may not operate the printer and for a printer whose server below does not allow control from above. On such a printer of a server below, the material chips there are shut too
-- A printer of a server below offers no upload. Its Now tab says it prints from a shared folder and links to Storage, and its Files tab shows an empty root in place of a request to put in a USB drive
+- The heater chips and the filament menu at the top of a printer page are shut for a person who may not operate the printer. Their title gives the reason. The same holds for a printer whose server below does not allow control from above, and there the material chips are shut too.
+- A printer of a server below offers no upload. Its Now tab says it prints from a shared folder and links to Storage. Its Files tab shows an empty root, not a request to put in a USB drive.
