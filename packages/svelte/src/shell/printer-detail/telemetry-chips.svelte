@@ -14,6 +14,7 @@
     nozzlePath,
     nozzleTargetPath,
     numberAt,
+    onlyReadsStatus,
     PREHEAT_PRESETS,
     activeMaterialOf,
     toolsOf,
@@ -430,13 +431,11 @@
       chamber: true,
     }),
   );
-  // A heater the printer neither reports nor takes a target for is not one it
-  // has, such as a nozzle on a resin printer. A printer whose verbs are not
-  // known yet, offline or still connecting, keeps both chips.
+  // A printer this server can only watch, such as a resin printer, has no
+  // nozzle or bed to show unless it reports one. Every other printer keeps
+  // both chips, read or not.
   const hasHeater = (chip: HeaterChip): boolean =>
-    chip.settable ||
-    chip.current !== undefined ||
-    (device.capabilities ?? []).length === 0;
+    chip.settable || chip.current !== undefined || !onlyReadsStatus(device);
 
   const hasChamber = $derived(
     chamber.settable || chamber.current !== undefined,
