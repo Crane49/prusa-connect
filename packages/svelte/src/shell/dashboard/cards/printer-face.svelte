@@ -26,6 +26,7 @@
     HeatbedIcon,
     NozzleIcon,
     PrinterIcon,
+    SourcePath,
     SpoolIcon,
     TemperatureReading,
   } from '../../../primitives';
@@ -161,8 +162,13 @@
         data-dense={dense || undefined}
         class="model-state flex items-center justify-between gap-2"
       >
-        <p class="min-w-0 truncate text-xs text-muted-foreground">
-          {view.model === view.name ? '' : view.model}
+        <p
+          class="flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground"
+        >
+          <span class="min-w-0 truncate"
+            >{view.model === view.name ? '' : view.model}</span
+          >
+          <SourcePath path={view.source} />
         </p>
         {#if shows('state')}
           <Badge

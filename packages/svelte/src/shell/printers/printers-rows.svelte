@@ -11,6 +11,7 @@
     Badge,
     DataRow,
     PrinterIcon,
+    SourcePath,
     type DataRowValue,
   } from '../../primitives';
   import {
@@ -37,8 +38,13 @@
     return shows('state') ? t(PRINTER_STATE_LABEL_KEY[row.state]) : undefined;
   };
 
-  const secondaries = (row: PrinterRow, status: Snippet): DataRowValue[] => [
+  const secondaries = (
+    row: PrinterRow,
+    status: Snippet,
+    source: Snippet,
+  ): DataRowValue[] => [
     stateOf(row) === undefined ? undefined : status,
+    row.source === undefined ? undefined : source,
     shows('job') ? (row.jobName ?? jobFallbackOf(row)) : undefined,
     shows('progress') && row.progress !== null
       ? formatUnit(row.progress, '%')
@@ -60,10 +66,13 @@
         </Badge>
       </span>
     {/snippet}
+    {#snippet source()}
+      <SourcePath path={row.source} />
+    {/snippet}
     <DataRow
       href={row.detailHref}
       primary={row.name}
-      secondaryValues={secondaries(row, status)}
+      secondaryValues={secondaries(row, status, source)}
       class="min-h-18"
     >
       {#snippet leading()}

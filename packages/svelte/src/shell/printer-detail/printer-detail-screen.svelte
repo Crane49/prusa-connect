@@ -36,6 +36,7 @@
     NoLongerHere,
     PageTrail,
     PrinterIcon,
+    SourcePath,
     Spinner,
     type DetailTab,
   } from '../../primitives';
@@ -285,6 +286,7 @@
     >
       {retired ? t('printers.retired') : t(PRINTER_STATE_LABEL_KEY[state])}
     </Badge>
+    <SourcePath path={device.source?.path} />
     {#if commands.readingDrive && !retired}
       <Badge variant="secondary" size="md">
         <Spinner />

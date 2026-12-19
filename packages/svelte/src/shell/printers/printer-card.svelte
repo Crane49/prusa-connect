@@ -33,6 +33,7 @@
     Progress,
     RowActions,
     Separator,
+    SourcePath,
     SpoolIcon,
     TemperatureReading,
   } from '../../primitives';
@@ -152,8 +153,13 @@
 
       <div class="flex min-w-0 flex-1 flex-col gap-1.5">
         <div class="flex items-baseline justify-between gap-2">
-          <p class="min-w-0 truncate text-xs text-muted-foreground">
-            {row.model === row.name ? '' : row.model}
+          <p
+            class="flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground"
+          >
+            <span class="min-w-0 truncate"
+              >{row.model === row.name ? '' : row.model}</span
+            >
+            <SourcePath path={row.source} />
           </p>
           <span class="flex shrink-0 items-center gap-1 self-center">
             {#if row.retired}

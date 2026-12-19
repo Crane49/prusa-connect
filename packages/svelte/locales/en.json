@@ -197,5 +197,7 @@
   "state.STOPPED": "Stopped",
   "state.UNKNOWN": "Unknown",
   "state.notReporting": "Not reporting",
-  "table.resizeColumn": "Resize column"
+  "table.resizeColumn": "Resize column",
+  "primitives.sourcePath.label": "Server",
+  "primitives.sourcePath.title": "A printer of the server {path}"
 }

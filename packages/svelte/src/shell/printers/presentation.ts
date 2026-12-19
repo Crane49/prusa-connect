@@ -19,6 +19,7 @@ import {
   printerStateOf,
   toolsOf,
   reportedToolIds,
+  sourcePathOf,
   STATE_PATH,
   textAt,
   type PrinterSeverityTier,
@@ -140,6 +141,7 @@ export const printerRowOf = (
     severity: issue?.severity,
     retired: device.retired,
     removable: mayRemove(device),
+    source: sourcePathOf(device),
     notReportingSince: notReportingSinceOf(device),
     detailHref: printerHref(device.id),
   };

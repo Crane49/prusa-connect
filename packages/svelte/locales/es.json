@@ -386,5 +386,7 @@
   "addPrinter.wait.replaces.title": "Esta impresora ya está aquí como {printer}",
   "addPrinter.wait.replacesUnnamed.title": "Esta impresora ya está en este servidor",
   "addPrinter.wait.replaces.note": "Apruébala solo si pediste a la impresora que se uniera otra vez, por ejemplo tras un restablecimiento de fábrica. Al aprobarla, la impresora pierde el acceso que tiene ahora.",
+  "primitives.sourcePath.label": "Servidor",
+  "primitives.sourcePath.title": "Una impresora del servidor {path}",
   "printers.notReportingSince": "Sin informar desde {when}"
 }

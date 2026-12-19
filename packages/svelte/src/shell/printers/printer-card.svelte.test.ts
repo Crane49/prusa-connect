@@ -57,6 +57,45 @@ describe('PrinterCard', () => {
       .toHaveAttribute('href', '/printers/p1');
   });
 
+  it('names the server below that holds a printer, and none for its own', async () => {
+    const screen = await render(PrinterCard, {
+      props: {
+        row: row({ source: ['brno', 'zabovresky'] }),
+        shows: everything,
+      },
+    });
+
+    await expect.element(screen.getByText('brno › zabovresky')).toBeVisible();
+    await expectNoViolations(screen.container);
+  });
+
+  it('draws no server for a printer of this server', async () => {
+    const screen = await render(PrinterCard, {
+      props: { row: row(), shows: everything },
+    });
+
+    expect(
+      screen.container.querySelector('[data-slot="source-path"]'),
+    ).toBeNull();
+  });
+
+  it('says since when a printer that is not reporting was last heard', async () => {
+    await render(PrinterCard, {
+      props: {
+        row: row({
+          state: 'OFFLINE',
+          tier: 'not-reporting',
+          notReportingSince: '2026-12-19T08:30:00.000Z',
+        }),
+        shows: everything,
+      },
+    });
+
+    await expect
+      .element(page.getByText('Offline', { exact: true }))
+      .toHaveAttribute('title', expect.stringMatching(/^Not reporting since /));
+  });
+
   it('draws the job and how far it has got', async () => {
     await render(PrinterCard, { props: { row: row(), shows: everything } });
 

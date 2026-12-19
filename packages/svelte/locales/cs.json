@@ -3621,5 +3621,7 @@
   "addPrinter.wait.replaces.title": "Tahle tiskárna tu už je jako {printer}",
   "addPrinter.wait.replacesUnnamed.title": "Tahle tiskárna už na tomto serveru je",
   "addPrinter.wait.replaces.note": "Schval ji jen tehdy, pokud jsi tiskárnu nechal připojit znovu, třeba po továrním resetu. Schválením tiskárna přijde o přístup, který má teď.",
+  "primitives.sourcePath.label": "Server",
+  "primitives.sourcePath.title": "Tiskárna serveru {path}",
   "printers.notReportingSince": "Nehlásí se od {when}"
 }

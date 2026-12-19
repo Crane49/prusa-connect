@@ -17,6 +17,7 @@
     Card,
     CardContent,
     EmptyState,
+    SourcePath,
     TilePanel,
   } from '../../../primitives';
   import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
@@ -132,7 +133,10 @@
               href={view.detailHref}
               class="grid grid-cols-3 items-center gap-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring @max-md/printer-list:grid-cols-1 @max-md/printer-list:gap-1 @max-md/printer-list:py-3"
             >
-              <span class="min-w-0 truncate font-medium">{view.name}</span>
+              <span class="flex min-w-0 flex-col">
+                <span class="truncate font-medium">{view.name}</span>
+                <SourcePath path={view.source} />
+              </span>
               <span class="flex min-w-0 items-center gap-2">
                 <JobBar {view} />
                 <span

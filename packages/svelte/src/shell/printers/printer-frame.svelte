@@ -26,6 +26,7 @@
     Progress,
     ROW_LINK,
     Separator,
+    SourcePath,
   } from '../../primitives';
   import CameraPicture from '../printer-cameras/camera-picture.svelte';
   import {
@@ -139,6 +140,8 @@
         </Badge>
       </span>
     </div>
+
+    <SourcePath path={row.source} />
 
     <div
       data-slot="printer-frame-job"

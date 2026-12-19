@@ -25,6 +25,7 @@
     NozzleIcon,
     PrinterIcon,
     Progress,
+    SourcePath,
     Table,
     TableBody,
     TableCaption,
@@ -136,6 +137,7 @@
                   {row.model}
                 </p>
               {/if}
+              <SourcePath path={row.source} class="max-w-full" />
             </div>
           </div>
         </TableCell>
