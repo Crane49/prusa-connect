@@ -252,7 +252,7 @@ The file has the format of the host's own `internal/printer/profile/profiles.jso
 }
 ```
 
-The host reads it with the loader and the checks its own file passes, in `internal/app/connectors.go`. A file it refuses stops the connector from mounting, and the error says why. A profile can narrow the baseline and never widen it. `drivers/formlabs/profiles.json` is a working example.
+The host reads it with the loader and the checks its own file passes. A file it refuses stops the connector from mounting, and the error says why. A profile can narrow the baseline and never widen it. `drivers/formlabs/profiles.json` is a working example.
 
 ## Name the machines the driver reaches
 

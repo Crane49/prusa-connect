@@ -120,9 +120,9 @@ func TestADriverThatShipsAProfileFileIsMatchedAgainstIt(t *testing.T) {
 	t.Parallel()
 
 	driver := fileDriver{
-		baselineDriver: baselineDriver{baseline: connectorapi.Set{
+		baseline: connectorapi.Set{
 			statusVerb: {Flag: true, Kind: connectorapi.KindFlag},
-		}},
+		},
 		file: []byte(`{"schema": 1, "generated_by": "a test", "profiles": [{
 			"model": "Resin One", "device_type_id": "", "firmware_device_type_id": "",
 			"firmware": {"from": "1.0.0"},
