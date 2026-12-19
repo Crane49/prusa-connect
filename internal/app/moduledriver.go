@@ -47,7 +47,7 @@ func (m *moduleDriver) Baseline() connectorapi.Set { return m.baseline.Clone() }
 func (m *moduleDriver) Connect(
 	ctx context.Context, endpoint connectorapi.Endpoint, profile connectorapi.Set,
 ) (connectorapi.Session, error) {
-	peer, gone, err := modulePeer(ctx, m.host, m.instance)
+	peer, gone, err := modulePeer(ctx, m.host.Supervising(ref.KindDriver), m.instance)
 	if err != nil {
 		return nil, err
 	}

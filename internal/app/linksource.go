@@ -265,7 +265,7 @@ func (m *moduleSources) bind(store *resource.Store, host *resourcehost.Host, fle
 		return recordedBaseline(store.Document(), instance)
 	}
 	m.reach = func(ctx context.Context, instance ref.Ref) (driverwire.Peer, <-chan struct{}, error) {
-		return modulePeer(ctx, host, instance)
+		return modulePeer(ctx, host.Supervising(ref.KindLink), instance)
 	}
 	m.client = host.DriverClient
 	m.plane = fleet
@@ -364,11 +364,12 @@ func (m *moduleSources) SyncDeviceSources(_ context.Context, declared []ref.Ref)
 }
 
 // modulePeer is the session with a module instance's running process, and the
-// channel that closes when it ends.
+// channel that closes when it ends. supervising is the host's instances of the
+// instance's kind.
 func modulePeer(
-	ctx context.Context, host *resourcehost.Host, instance ref.Ref,
+	ctx context.Context, supervising map[ref.Ref]*supervisor.Instance[any], instance ref.Ref,
 ) (driverwire.Peer, <-chan struct{}, error) {
-	runner, declared := host.Supervising(instance.Kind())[instance]
+	runner, declared := supervising[instance]
 	if !declared {
 		return nil, nil, fmt.Errorf("%w: %s", errDriverModuleDown, instance)
 	}
