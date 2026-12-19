@@ -95,13 +95,12 @@ sequenceDiagram
    sdk module and the modules under `packages/` under the detector. They run
    every night at 03:00 UTC as well.
 
-`make install-hooks` sets `core.hooksPath` to `.githooks`. An install in
-`frontend/` runs husky, which sets `core.hooksPath` to a folder named `_` that
-husky generates inside `frontend/.husky`. The scripts that husky starts from
-there are `frontend/.husky/commit-msg` and `frontend/.husky/pre-push`, and each
-one runs the hook of the same name in `.githooks`. The order of
-`make install-hooks` and the frontend install therefore changes nothing.
-`frontend/.husky/pre-commit` runs `lint-staged` on staged frontend files only.
+`make install-hooks` sets `core.hooksPath` to `.githooks`, and so does the
+`prepare` script of `frontend/package.json`, which a `pnpm install` there runs.
+The path is relative, so git resolves it against the root of each worktree, and
+a new worktree has the hooks without an install. `.githooks/pre-commit` runs
+`lint-staged` when the commit stages a file under `frontend/`. It skips with a
+warning when the frontend dependencies are not installed.
 
 ## The gates
 
@@ -124,7 +123,7 @@ shell. A gate prints the file and the reason when it refuses.
 | `make binary-check` | a build that fails for linux amd64, arm64 or arm, a binary that links cgo, a binary over its row in `BUDGETS` | find what grew, or raise the row and give the reason in the commit |
 | `make sdk-check` | an import in `sdk/` from outside the standard library, and an example module that does not build in its own folder | remove the import, or fix the module that `scripts/check-side-modules.sh` names |
 | `make makefile-check` | `$(MAKE)` without quotes, a broken line continuation, an `echo` with a backslash, a `.PHONY` list that differs from the targets | edit the line the gate prints. A new target also goes into `.PHONY` |
-| `make hooks-check` | a hooks folder without `commit-msg` or `pre-push`, and a `commit-msg` hook that accepts a `fix:` without a trailer | `make install-hooks`, or restore the delegate in `frontend/.husky` |
+| `make hooks-check` | a hooks folder that lacks a hook `.githooks` has, and a `commit-msg` hook that accepts a `fix:` without a trailer | `make install-hooks` |
 | `make changelog-check` | a bump-worthy commit without a `Changelog:` trailer, a trailer without its entry, and a fragment a release cannot file | `make changelog-new NAME=<words>` writes a fragment |
 | `make commit-style-check` | the rules of step 1 for every commit in `RANGE` | reword the commit before the push. A pushed commit cannot be repaired |
 | `make go-version-check` | a Go version in a Dockerfile or a page that differs from `go.mod`, and a pin older than the newest release of five days | change the pin in every file the gate lists |
@@ -472,7 +471,6 @@ plan of the organisation offers none for a private repository.
 | `make lint` reports every Go file as not formatted | the file was checked out with CRLF line endings, and `.gitattributes` asks for LF in `*.go` | `git ls-files --eol` shows `w/crlf`. Check the file out again |
 | `docs-site: the documentation dependencies are not installed` | the documentation gate does not pass without a build | `make install-docs-deps`, which needs pnpm |
 | the pre-push hook fails on a file that another process is writing | the gates read the working folder, and that file is half written or not yours | push the committed state from a clean worktree, as below |
-| a push from a new worktree runs no hook | `core.hooksPath` names the folder that husky generated, and a new worktree does not have it | pass `-c core.hooksPath=.githooks`, as below |
 | the firewall asks to allow a test binary | the test joins a multicast group or listens on an address other machines can reach, and every build is a new binary | keep it on loopback, or call `networktest.Require` first. `internal/arch/loopback_test.go` refuses the rest |
 
 To push while another process changes the working folder, create a worktree of
@@ -481,12 +479,11 @@ the branch and push from there:
 ```sh
 git worktree add ../pcl-push HEAD
 cd ../pcl-push
-git -c core.hooksPath=.githooks push origin HEAD:refs/heads/my-branch
+git push origin HEAD:refs/heads/my-branch
 ```
 
 The worktree has only committed files, so the gates judge what the push sends.
-The `-c` setting reaches the hook as well, so `scripts/check-hooks.sh` reads
-`.githooks`. `make docs-check` needs the site dependencies in the new worktree
+It runs the same `.githooks`, because the hooks path is relative. `make docs-check` needs the site dependencies in the new worktree
 too.
 
 ## Files to read first

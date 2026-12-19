@@ -22,8 +22,6 @@ ARG GO_VERSION=1.27.5
 FROM node:24-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53 AS app-builder
 ENV PNPM_HOME=/pnpm
 ENV PATH="$PNPM_HOME:$PATH"
-# There is no git repo in the image, so the package's `prepare` hook has nothing to install.
-ENV HUSKY=0
 ENV CI=true
 # Resolves the pnpm version from the packageManager field in frontend/package.json.
 RUN corepack enable

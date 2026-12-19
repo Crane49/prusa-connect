@@ -114,11 +114,12 @@ These surprise people, so they are explained here:
   `C:/Program Files (x86)`, so `make -n pre-commit` dies with
   `CreateProcess(NULL, "", ...) failed` and `e=87`. Bare `make --dry-run` exits
   0. To diagnose a make failure, run the target; never dry-run it.
-- **`make install-hooks` on a fresh clone.** A hook is a script git runs before
-  a commit or a push. Until this target runs, git uses its own empty hooks
-  directory and nothing checks a commit. A frontend install points
-  `core.hooksPath` at husky's directory instead. The scripts there run the
-  same checks, so the order of the two installs changes nothing.
+- **Hooks on a fresh clone or worktree.** A hook is a script git runs before
+  a commit or a push. Until `core.hooksPath` is set, git uses its own empty
+  hooks directory and nothing checks a commit. `make install-hooks` sets it to
+  `.githooks`, and so does `pnpm install` in `frontend/`, through its
+  `prepare` script. The path is relative, so it resolves against each
+  worktree's own root and a new worktree has the hooks at once.
   `scripts/check-hooks.sh` refuses a push from a clone whose hooks do nothing.
 - **`make test-race`**, not `go test -race`. The race detector needs cgo, which
   needs a C compiler. On a machine with none, the target runs the tests in a

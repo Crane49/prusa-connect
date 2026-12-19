@@ -2,26 +2,23 @@
 # Checks that the git hooks of this repository run in this clone. The pre-push
 # hook and `make hooks-check` run it.
 #
-# .githooks/ has the hooks, and `make install-hooks` points core.hooksPath
-# there. The frontend's `pnpm install` runs husky, which points the same
-# setting at frontend/.husky/_. frontend/.husky/commit-msg and
-# frontend/.husky/pre-push call the hooks in .githooks/, so either install
-# order works.
+# .githooks/ has the hooks. `make install-hooks`, and the `prepare` script of
+# the frontend's `pnpm install`, point core.hooksPath there. The path is
+# relative, so it resolves against the root of each worktree.
 #
 #   1. the hooks directory git uses for this clone has every hook that
 #      .githooks/ has
 #   2. its commit-msg refuses a `fix:` message with no `Changelog:` trailer,
 #      and accepts the same message with one
 #
-# Check 2 runs the hook. A husky dispatcher with no delegate beside it is
-# present, executable and exits 0 on every message, so check 1 alone would
-# pass it.
+# Check 2 runs the hook. A personal core.hooksPath whose dispatcher is present
+# and exits 0 on every message passes check 1, so only running the hook proves
+# that it refuses.
 #
 # pre-push is checked for its presence only. Running it would run every gate
 # in it, and it calls this script.
 #
-# To fix a refusal, run `make install-hooks`, or restore the missing file in
-# frontend/.husky.
+# To fix a refusal, run `make install-hooks`.
 set -e
 
 ROOT=$(git rev-parse --show-toplevel)
@@ -54,8 +51,7 @@ fi
 for hook in $NAMES; do
 	[ -f "$HOOKS/$hook" ] && continue
 	fail "no $hook in $HOOKS, and .githooks/$hook exists, so that gate does not run in this clone.
-    Run \`make install-hooks\`. If the frontend's install moved core.hooksPath,
-    frontend/.husky/$hook is the delegate that has gone missing."
+    Run \`make install-hooks\`."
 done
 
 if [ "$FAILED" -eq 1 ]; then

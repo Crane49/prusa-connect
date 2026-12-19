@@ -43,10 +43,10 @@ it, as section 4 of the agreement says.
 
 ## Before you open a pull request
 
-- Run `make install-hooks` once. The pre-push hook then runs some of the
-  gates: the hook, changelog, commit message, writing style, Makefile and Go
-  toolchain gates, and `make lint`. `AGENTS.md` lists the rest under "Gates you
-  must run", and you run those yourself.
+- Run `make install-hooks` once, or `pnpm install` in `frontend/`. The pre-push
+  hook then runs some of the gates: the hook, changelog, commit message,
+  writing style, Makefile and Go toolchain gates, and `make lint`. `AGENTS.md`
+  lists the rest under "Gates you must run", and you run those yourself.
 - Give a `feat`, `fix`, `perf`, `schema` or `infra` commit a `Changelog:`
   trailer. The commit-msg hook refuses one without it.
   `.agents/rules/git-discipline.md` explains the trailer.
