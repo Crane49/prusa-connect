@@ -530,6 +530,35 @@ describe('PrinterControlsPanel', () => {
     expect(onCommand).not.toHaveBeenCalled();
   });
 
+  // The server below that holds the printer decides, so every pencil of the
+  // temperatures stays shut, the nozzle's too.
+  it('shuts the temperature pencils of a printer whose server refuses control', async () => {
+    await render(PrinterControlsPanel, {
+      props: props({
+        device: {
+          ...printer('IDLE'),
+          source: { module: 'fractal', path: ['brno', 'zabovresky'] },
+          state: { '/state': 'IDLE', '/remote/control': false },
+        },
+      }),
+    });
+
+    for (const name of [/^Set extruder target/, /^Set bed target/]) {
+      await expect
+        .element(page.getByRole('button', { name }).first())
+        .toBeDisabled();
+    }
+    await expect
+      .element(
+        page
+          .getByText(
+            'Server zabovresky does not allow control from the servers above.',
+          )
+          .first(),
+      )
+      .toBeVisible();
+  });
+
   // A device kind that declared no transitions leaves every verb executable.
   it('holds the machine controls while a print runs, and says when they return', async () => {
     const onCommand = vi.fn();

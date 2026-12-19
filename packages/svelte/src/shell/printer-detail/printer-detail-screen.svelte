@@ -17,6 +17,7 @@
   import { faultOf } from '../../data';
   import {
     isReporting,
+    controlRefusedByOf,
     notReportingSinceOf,
     PRINTER_STATE_LABEL_KEY,
     printerStateOf,
@@ -171,6 +172,16 @@
       : undefined,
   );
 
+  // The server below that holds the printer refuses control from above.
+  const controlRefusal = $derived.by(() => {
+    const server =
+      device === undefined ? undefined : controlRefusedByOf(device);
+
+    return server === undefined
+      ? undefined
+      : t('command.refused.remoteControl', { server });
+  });
+
   // The pair is the only shape with a switcher.
   const pair = $derived.by(() => {
     if (device === undefined || peer === undefined || printerCount !== 2) {
@@ -310,9 +321,15 @@
     {#key device.id}
       {@const shown = device}
       {#snippet defaultPositions()}
-        <FilamentPositions device={shown} {telemetry} />
+        <FilamentPositions
+          device={shown}
+          {telemetry}
+          disabledReason={controlRefusal}
+        />
       {/snippet}
-      {#if filamentPositions}
+      <!-- A module's chips cannot be shut from here, so a printer whose
+           server refuses control from above gets the shut ones of the core. -->
+      {#if filamentPositions && controlRefusal === undefined}
         {@render filamentPositions(defaultPositions)}
       {:else}
         {@render defaultPositions()}

@@ -27,6 +27,16 @@
 
 <Story name="Unavailable" args={{ disabled: true }} />
 
+<!-- Refused to the person who asks: the trigger stays shut and its title
+     says why. -->
+<Story
+  name="Refused"
+  args={{
+    disabled: true,
+    reason: 'Server zabovresky does not allow control from the servers above.',
+  }}
+/>
+
 <Story name="Open" />
 
 <Story

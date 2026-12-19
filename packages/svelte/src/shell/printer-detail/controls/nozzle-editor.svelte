@@ -1,8 +1,9 @@
 <!--
   The one editor of a head's temperature: the nozzle chip of the header, a head
   row of Controls and a row of the Tools table all draw it. A printer that
-  refuses the value still opens the editor, which says why; only a command on
-  its way disables it.
+  refuses the value still opens the editor, which says why. A command on its
+  way disables it, and so does a refusal of the person who asks, which the
+  trigger's title names.
 -->
 <script lang="ts">
   import {
@@ -23,6 +24,7 @@
     degreeScale,
     NOZZLE_MAX_CELSIUS,
     refusalText,
+    refusedOutright,
     VERBS,
     type Resolve,
   } from './machine-controls';
@@ -109,7 +111,7 @@
     max={scale.shown(NOZZLE_MAX_CELSIUS)}
     step={scale.step}
     {presets}
-    disabled={busy}
+    disabled={busy || refusedOutright(projection)}
     announceTarget={target !== undefined}
     {choices}
     {choice}

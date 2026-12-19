@@ -174,6 +174,32 @@ describe('Badge', () => {
     expect(anchor?.matches(selector!)).toBe(true);
   });
 
+  // A disabled pressable badge is muted, takes no hover fill, and keeps its
+  // pointer events, so its title still says why.
+  it('mutes a disabled button form and keeps its hover fill off', async () => {
+    const button = (disabled: boolean) =>
+      createRawSnippet<[{ props: Record<string, unknown> }]>(() => ({
+        render: () =>
+          `<button type="button" ${disabled ? 'disabled' : ''} class="${base} ${variants.outline}">Load</button>`,
+      }));
+    const hover = restingSelector('[button&]:enabled:hover:bg-accent');
+    expect(hover).toBeDefined();
+
+    const open = await render(Badge, { props: { child: button(false) } });
+    const pressable = open.container.querySelector('button')!;
+    expect(pressable.matches(hover!)).toBe(true);
+    const shown = getComputedStyle(pressable);
+    await open.unmount();
+
+    const shut = await render(Badge, { props: { child: button(true) } });
+    const refused = shut.container.querySelector('button')!;
+    expect(refused.matches(hover!)).toBe(false);
+    const style = getComputedStyle(refused);
+    expect(style.cursor).toBe('not-allowed');
+    expect(style.pointerEvents).not.toBe('none');
+    expect(style.color).not.toBe(shown.color);
+  });
+
   it('takes focus from the keyboard in its link form and paints a ring', async () => {
     await render(Badge, { props: { child: link } });
 

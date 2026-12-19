@@ -323,7 +323,8 @@
 </Story>
 
 <!-- A printer of a server below: its header names the server that holds it.
-     That server refuses control from above, so no pencil is drawn. -->
+     That server refuses control from above, so no pencil is drawn, and the
+     heaters and the filament menu are shut with the reason as their title. -->
 <Story name="Of A Server Below" asChild>
   <PrinterDetailScreen
     deviceId={printer.id}

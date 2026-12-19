@@ -84,6 +84,10 @@
         })
       : t('primitives.valueEditor.trigger', { value: valueName }),
   );
+  // A trigger that cannot open says why where a pointer rests on it.
+  const triggerTitle = $derived(
+    disabled === true && reason !== undefined ? reason : triggerName,
+  );
   const title = $derived(
     shownSubject === undefined
       ? label
@@ -138,7 +142,7 @@
             props: {
               ...props,
               'aria-label': triggerName,
-              title: triggerName,
+              title: triggerTitle,
               disabled,
             },
           })}
@@ -148,6 +152,7 @@
             variant="ghost"
             size="icon-md"
             label={triggerName}
+            title={triggerTitle === triggerName ? undefined : triggerTitle}
             {disabled}
           >
             <PencilIcon />

@@ -66,6 +66,16 @@ describe('ValueEditor', () => {
     await expect.element(trigger()).toBeDisabled();
   });
 
+  // A pointer resting on a trigger that cannot open is told why.
+  it('names the refusal on a trigger that cannot be opened', async () => {
+    await editor({ disabled: true, reason: 'This printer is locked.' });
+
+    await expect.element(trigger()).toBeDisabled();
+    await expect
+      .element(trigger())
+      .toHaveAttribute('title', 'This printer is locked.');
+  });
+
   // A refusal the caller has nowhere else to put.
   it('answers with the refusal in place of the controls', async () => {
     await editor({ reason: 'This printer is locked.' });

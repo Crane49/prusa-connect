@@ -55,6 +55,7 @@
     groupReason,
     NOZZLE_MAX_CELSIUS,
     refusalText,
+    refusedOutright,
     resolverFor,
     textOf,
     VERBS,
@@ -214,6 +215,12 @@
   const filamentOffered = $derived(
     [load, unload, change].some((verb) => verb.kind !== 'absent'),
   );
+  // Nothing in the menu may be sent by the person here, so it stays shut.
+  const filamentShut = $derived(
+    [load, unload, change].every(
+      (verb) => verb.kind === 'absent' || refusedOutright(verb),
+    ),
+  );
 
   /** What a load sends: the type and the colour, if any, and the target, if any. */
   const loadArguments = (
@@ -351,6 +358,8 @@
     settable: boolean;
     /** Why it will not take the value right now, in the language on screen. */
     reason: string | undefined;
+    /** The person here may not set it, whatever the printer does. */
+    shut: boolean;
     presets: ValuePreset[];
     max: number;
     verb: string;
@@ -383,6 +392,7 @@
         projection.kind === 'disabled'
           ? refusalText(projection.reason)
           : undefined,
+      shut: refusedOutright(projection),
       presets: presetsFor(spec.column),
       max: spec.max,
       verb: spec.verb,
@@ -563,7 +573,7 @@
           max={scale.shown(chip.max)}
           step={scale.step}
           presets={chip.presets}
-          disabled={busy}
+          disabled={busy || chip.shut}
           announceTarget={chip.target !== undefined}
           reason={chip.reason}
           onCommit={(next: number) => {
@@ -631,7 +641,13 @@
                 {#snippet child({ props: badge })}
                   <!-- The badge's attributes come last. -->
                   <!-- eslint-disable-next-line svelte/no-restricted-html-elements -- a Badge child is the documented way to make a pressable badge -->
-                  <button {...trigger} {...badge} type="button">
+                  <button
+                    {...trigger}
+                    {...badge}
+                    type="button"
+                    disabled={filamentShut}
+                    title={filamentShut ? filamentReason : undefined}
+                  >
                     <SpoolIcon
                       role="img"
                       aria-label={t('printerDetail.chip.material')}

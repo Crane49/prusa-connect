@@ -15,3 +15,6 @@
 - [sdk] `sdk/fractal/prusa` reads and writes the page `PrintHistory1.List` returns with `HistoryPage`.
 - A printer of a server below brings the prints that ended there before it arrived into the job history of this server, once.
 - The Fractal module publishes the job history of each printer as `PrintHistory1`, and reads it from the printers of the servers below.
+
+### Changed
+- The heater chips and the filament menu at the top of a printer page are shut, with the reason as their title, for a person who may not operate the printer and for a printer whose server below does not allow control from above. On such a printer of a server below, the material chips there are shut too

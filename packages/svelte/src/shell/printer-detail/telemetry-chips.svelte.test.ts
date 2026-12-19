@@ -1435,6 +1435,94 @@ describe('TelemetryChips', () => {
     await expect.element(setButton()).not.toBeInTheDocument();
   });
 
+  // No state of the printer lifts a refusal of the person who asks, so the
+  // chips stay shut and their title says why.
+  describe('refused to the person who asks', () => {
+    const REMOTE =
+      'Server zabovresky does not allow control from the servers above.';
+    const remote = {
+      source: { module: 'fractal', path: ['brno', 'zabovresky'] },
+    };
+    const bedChip = () =>
+      page.getByRole('button', { name: /^Set bed target, currently 60°C/ });
+    const materialChip = () =>
+      page.getByRole('button', { name: 'Material Load / unload' });
+
+    it('shuts the heaters of a printer whose server refuses control from above', async () => {
+      const onCommand = vi.fn();
+      await render(TelemetryChips, {
+        props: {
+          telemetry: silent,
+          device: {
+            ...heating,
+            ...remote,
+            state: { ...heating.state, '/remote/control': false },
+          },
+          commands: { onCommand },
+        },
+      });
+
+      for (const chip of [nozzleChip(), bedChip()]) {
+        await expect.element(chip).toBeDisabled();
+        await expect.element(chip).toHaveAttribute('title', REMOTE);
+      }
+    });
+
+    it('shuts the filament menu of a printer whose server refuses control from above', async () => {
+      await render(TelemetryChips, {
+        props: {
+          telemetry: silent,
+          device: {
+            ...filament,
+            ...remote,
+            state: { ...filament.state, '/remote/control': false },
+          },
+          commands: { onCommand: vi.fn() },
+        },
+      });
+
+      await expect.element(materialChip()).toBeDisabled();
+      await expect.element(materialChip()).toHaveAttribute('title', REMOTE);
+    });
+
+    it('shuts the heaters of a person who may not operate the printer', async () => {
+      await render(TelemetryChips, {
+        props: {
+          telemetry: silent,
+          device: { ...heating, verbs: [], actions: ['observe'] },
+          commands: { onCommand: vi.fn() },
+        },
+      });
+
+      await expect.element(nozzleChip()).toBeDisabled();
+      await expect
+        .element(nozzleChip())
+        .toHaveAttribute(
+          'title',
+          'You are not allowed to do this on this printer.',
+        );
+    });
+
+    // The server below lets the servers above in: the chips work as they
+    // do on a printer of this server.
+    it('opens the heaters of a printer whose server allows control', async () => {
+      await render(TelemetryChips, {
+        props: {
+          telemetry: silent,
+          device: {
+            ...heating,
+            ...remote,
+            state: { ...heating.state, '/remote/control': true },
+          },
+          commands: { onCommand: vi.fn() },
+        },
+      });
+
+      await expect.element(nozzleChip()).toBeEnabled();
+      await expect.element(bedChip()).toBeEnabled();
+    });
+  });
+
   describe('the chamber', () => {
     const coreOne = {
       ...heating,
