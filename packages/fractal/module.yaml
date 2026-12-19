@@ -49,6 +49,13 @@ require:
   # Ask whether the server above may print, before a print of a file from the
   # network is answered.
   core-access.check: "*"
+  # Show the printers of the servers below as devices of this server: announce
+  # and withdraw each one, and report the state of its session.
+  core-device.announce: "*"
+  core-device.withdraw: "*"
+  core-driver.state: "*"
+  core-driver.capabilities: "*"
+  core-driver.ended: "*"
 
 # What the module needs beyond the API. The operator approves each of them.
 # Only a server with a files block uses them, and the module refuses to start

@@ -295,7 +295,8 @@ func TestTheManifestParsesWithTheSdk(t *testing.T) {
 
 // TestTheManifestAsksForFiles: module.yaml asks for the port files and the
 // data directory, requires the storage and print calls, and names the first
-// core that serves them (ADR-20261023-7r3 rule 25).
+// core that serves them (ADR-20261023-7r3 rule 25). It requires the calls that
+// announce the printers below too (ADR-20261219-5m2 rule 2).
 func TestTheManifestAsksForFiles(t *testing.T) {
 	t.Parallel()
 
@@ -319,8 +320,10 @@ func TestTheManifestAsksForFiles(t *testing.T) {
 	want := asks{
 		Permissions: []string{"observe", "operate", "read_storage"},
 		Requires: []manifest.Requirement{
-			{Capability: "access.check"}, {Capability: "bus.subscribe"}, {Capability: "device.command"},
-			{Capability: "device.get"}, {Capability: "device.list"}, {Capability: "device.print"},
+			{Capability: "access.check"}, {Capability: "bus.subscribe"}, {Capability: "device.announce"},
+			{Capability: "device.command"}, {Capability: "device.get"}, {Capability: "device.list"},
+			{Capability: "device.print"}, {Capability: "device.withdraw"}, {Capability: "driver.capabilities"},
+			{Capability: "driver.ended"}, {Capability: "driver.state"},
 			{Capability: "storage.list"}, {Capability: "storage.read"}, {Capability: "storage.stat"},
 		},
 		Needs: manifest.Needs{

@@ -50,9 +50,13 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/prusa3d/fractal-link/bridge"
+	"github.com/prusa3d/fractal-link/interfaces"
+
 	"github.com/prusa3d/prusa-connect/sdk/accessapi"
 	"github.com/prusa3d/prusa-connect/sdk/busapi"
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
+	"github.com/prusa3d/prusa-connect/sdk/driverwire"
 	"github.com/prusa3d/prusa-connect/sdk/extension"
 	"github.com/prusa3d/prusa-connect/sdk/linkapi"
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
@@ -121,22 +125,58 @@ func start() error {
 		return fmt.Errorf("build the session: %w", err)
 	}
 
-	maps.Copy(serves, methods(state, below, settings))
-
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	printersBelow, err := newPrintersBelow(conn, log)
+	if err != nil {
+		return err
+	}
+
+	// The host reaches the printers below as devices through the driver
+	// calls of sdk/driverwire (ADR-20261219-5m2).
+	devices := driverwire.NewModule(conn, log)
+	if err = devices.Use(printersBelow); err != nil {
+		return fmt.Errorf("serve the printers below: %w", err)
+	}
+
+	defer devices.Close()
+
+	maps.Copy(serves, methods(state, below, settings))
+	maps.Copy(serves, devices.Handlers())
 
 	// The host copies stderr into its log. The pid is printed because no
 	// message to the host has it.
 	fmt.Fprintf(os.Stderr, "%s %s is serving on stdio as pid %d\n", name, release, os.Getpid())
 
-	return together(ctx, conn, state, below, log, settings)
+	return together(ctx, conn, state, below, printersBelow, log, settings)
+}
+
+// newPrintersBelow builds the source of the printers below, from the mapping
+// table read the other way.
+func newPrintersBelow(host hostCaller, log *slog.Logger) (*source, error) {
+	registry, err := interfaces.Registry()
+	if err != nil {
+		return nil, err
+	}
+
+	mapping, err := bridge.LoadMapping(registry)
+	if err != nil {
+		return nil, fmt.Errorf("read the mapping table: %w", err)
+	}
+
+	reverse, err := mapping.Reverse()
+	if err != nil {
+		return nil, fmt.Errorf("read the mapping table the other way: %w", err)
+	}
+
+	return newSource(host, reverse, log), nil
 }
 
 // together runs the node and the connection to the host at the same time. When
 // one of them ends, it stops the other. It returns the error of the node when
 // there is one, and the error of the connection otherwise.
 func together(
-	ctx context.Context, conn *wirerpc.Conn, state *link, below *tree,
+	ctx context.Context, conn *wirerpc.Conn, state *link, below *tree, printersBelow *source,
 	log *slog.Logger, settings <-chan Config,
 ) error {
 	running, cancel := context.WithCancel(ctx)
@@ -151,6 +191,7 @@ func together(
 			changes: linkapi.NewReporter(conn),
 			storage: storageapi.NewClient(conn),
 			access:  accessapi.NewClient(conn),
+			source:  printersBelow,
 		}, log, settings)
 
 		// The node has stopped. Closing the connection ends Serve, the process
@@ -192,7 +233,8 @@ func methods(state *link, below *tree, settings chan<- Config) wirerpc.Methods {
 				Contract: wirerpc.Contract,
 				// The host sends settings only to a module that lists
 				// plugin.configure here.
-				Serves: []wirerpc.Method{wirerpc.MethodConfigure, routesapi.MethodServe},
+				Serves: append([]wirerpc.Method{wirerpc.MethodConfigure, routesapi.MethodServe},
+					driverwire.Methods()...),
 			}, openAPI)
 		},
 		routesapi.MethodServe: routesapi.Serve(routes(below)),

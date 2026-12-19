@@ -1,0 +1,306 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"reflect"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/prusa3d/fractal-link/bridge"
+
+	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
+	"github.com/prusa3d/prusa-connect/sdk/connectorapi/connectorapitest"
+	"github.com/prusa3d/prusa-connect/sdk/driverwire"
+	"github.com/prusa3d/prusa-connect/sdk/fractal"
+	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
+	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
+	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
+)
+
+// The nodes of these tests: this server, a server below it, a printer of that
+// server, and a printer of this server.
+const (
+	hereNode       = "hq"
+	belowPrinter   = "hq/brno/01K3Q7X8N4B2VJ5R0YH6M9CDEF"
+	ownPrinterID   = "01K3Q7XA26D0WM4T1ZJ8P5GHIJ"
+	ownPrinterNode = "hq/" + ownPrinterID
+)
+
+// downCalls records what the source sends down the tree and answers every
+// call as run.
+type downCalls struct {
+	mu      sync.Mutex
+	calls   []fractalnode.CallRequest
+	desires []fractalnode.DesireRequest
+}
+
+func (d *downCalls) Call(_ context.Context, req fractalnode.CallRequest) (fractal.RES, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.calls = append(d.calls, req)
+
+	return fractal.RES{Result: json.RawMessage(`null`)}, nil
+}
+
+func (d *downCalls) Desire(_ context.Context, req fractalnode.DesireRequest) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.desires = append(d.desires, req)
+
+	return nil
+}
+
+// hostCalls records the announcements and withdrawals the source makes.
+type hostCalls struct {
+	mu   sync.Mutex
+	seen []string
+}
+
+func (h *hostCalls) Call(_ context.Context, method wirerpc.Method, params any) (json.RawMessage, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	switch held := params.(type) {
+	case driverwire.AnnounceParams:
+		h.seen = append(h.seen, string(method)+" "+held.Key+" "+held.Here)
+	case driverwire.WithdrawParams:
+		h.seen = append(h.seen, string(method)+" "+held.Key+" "+string(held.Reason))
+	}
+
+	return json.RawMessage(`{}`), nil
+}
+
+func (h *hostCalls) calls() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return slices.Clone(h.seen)
+}
+
+// printerBelow writes the interfaces of one printer node into the shadow.
+func printerBelow(t *testing.T, store *shadow.Store, path string) {
+	t.Helper()
+
+	report(t, store, path, "Device1", "1",
+		`{"vendor":"Prusa Research","type":"printer","model":"MK4","serialNumber":"SN0001","uuid":null}`)
+	report(t, store, path, "UpgradableDevice1", "1", `{"firmwareVersion":"6.1.3"}`)
+	report(t, store, path, "Printer1", "1", `{"state":"PRINTING","speed":100}`)
+	report(t, store, path, "PrintJob1", "1",
+		`{"currentJobID":417,"progress":37,"timePrinting":1800,"timeRemaining":2400}`)
+	report(t, store, path, "DeviceName1", "1", `{"name":"Workshop MK4"}`)
+	report(t, store, path, "RemoteControl1", "1", `{"allowed":true}`)
+}
+
+// newTestSource returns a source over a shadow with one printer below, with
+// its node set as running.
+func newTestSource(t *testing.T) (*source, *shadow.Store, *downCalls, *hostCalls) {
+	t.Helper()
+
+	reverse, err := mappingReverse()
+	if err != nil {
+		t.Fatalf("read the mapping table the other way: %v", err)
+	}
+
+	store := newShadow(t)
+	printerBelow(t, store, belowPrinter)
+
+	down, host := &downCalls{}, &hostCalls{}
+	made := newSource(host, reverse, slog.New(slog.DiscardHandler))
+	made.live = &sourceLive{
+		store: store, down: down, here: func() fractal.NodePath { return hereNode },
+		own: func(id string) bool { return id == ownPrinterID },
+	}
+
+	return made, store, down, host
+}
+
+// mappingReverse reads the mapping table the module ships the other way.
+func mappingReverse() (*bridge.Reverse, error) {
+	made, err := newPrintersBelow(&hostCalls{}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return nil, err
+	}
+
+	return made.reverse, nil
+}
+
+// TestThePrintersBelowPassTheDriverContract: the source is a driver like any
+// other, and a printer node below is a session that passes the suite every
+// driver passes.
+func TestThePrintersBelowPassTheDriverContract(t *testing.T) {
+	t.Parallel()
+
+	connectorapitest.RunDriverContract(t, func(t *testing.T) connectorapitest.Subject {
+		made, _, _, _ := newTestSource(t)
+
+		return connectorapitest.Subject{
+			Driver:      made,
+			Endpoint:    connectorapi.Endpoint{Address: belowPrinter},
+			Connectable: true,
+			SafeVerb:    "core.command.beep",
+		}
+	})
+}
+
+// drain reads every patch the session has sent so far, by path.
+func drain(session connectorapi.Session) map[string]string {
+	out := make(map[string]string)
+
+	for {
+		select {
+		case patch, open := <-session.State():
+			if !open {
+				return out
+			}
+
+			out[patch.Path] = string(patch.Value)
+		case <-time.After(50 * time.Millisecond):
+			return out
+		}
+	}
+}
+
+// TestAPrinterBelowReportsItsStateAndItsLink: a session sends the state of
+// the printer node read back through the mapping table, and the link to it.
+// A stale node reports not connected and keeps its session.
+func TestAPrinterBelowReportsItsStateAndItsLink(t *testing.T) {
+	t.Parallel()
+
+	made, store, _, _ := newTestSource(t)
+
+	session, err := made.Connect(t.Context(), connectorapi.Endpoint{Address: belowPrinter}, made.Baseline())
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	got := drain(session)
+	for path, want := range map[string]string{
+		"/state": `"PRINTING"`, "/speed": `100`, "/job/id": `417`,
+		remoteConnectedPath: `true`, remoteControlPath: `true`, remoteLastSeenPath: `1`,
+	} {
+		if got[path] != want {
+			t.Errorf("%s is %s, want %s", path, got[path], want)
+		}
+	}
+
+	if identity := session.Identity(); identity.Model != "MK4" || identity.Serial != "SN0001" ||
+		identity.Firmware.String() != "6.1.3" || identity.UnitUID != belowPrinter {
+		t.Errorf("the identity is %+v", identity)
+	}
+
+	for _, key := range store.MarkStale(fractal.NodePath(belowPrinter)) {
+		made.session(belowPrinter).changed(key)
+	}
+
+	if got := drain(session); got[remoteConnectedPath] != `false` {
+		t.Errorf("a stale node reports %s at %s, want false", got[remoteConnectedPath], remoteConnectedPath)
+	}
+}
+
+// TestACommandToAPrinterBelowGoesDownTheTree: a method verb becomes a call on
+// the printer node, a property verb a change, and a rename a change of
+// DeviceName1.name.
+func TestACommandToAPrinterBelowGoesDownTheTree(t *testing.T) {
+	t.Parallel()
+
+	made, _, down, _ := newTestSource(t)
+
+	session, err := made.Connect(t.Context(), connectorapi.Endpoint{Address: belowPrinter}, made.Baseline())
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	if result, err := session.Do(t.Context(), connectorapi.Command{Verb: "core.command.pause_print"}); err != nil ||
+		!result.OK {
+		t.Fatalf("pause: %+v, %v", result, err)
+	}
+
+	speed := connectorapi.Command{Verb: "core.command.set_speed", Args: map[string]string{"speed": "120"}}
+	if result, err := session.Do(t.Context(), speed); err != nil || !result.OK {
+		t.Fatalf("speed: %+v, %v", result, err)
+	}
+
+	renamer, ok := connectorapi.Renames(session)
+	if !ok {
+		t.Fatal("the session takes no rename")
+	}
+
+	if err := renamer.Rename(t.Context(), "Lab MK4"); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+
+	if len(down.calls) != 1 || down.calls[0].Method != "PauseJob" || down.calls[0].Target != belowPrinter {
+		t.Errorf("the calls down are %+v", down.calls)
+	}
+
+	want := []string{"Printer1 speed 120", `DeviceName1 name "Lab MK4"`}
+
+	var got []string
+	for _, one := range down.desires {
+		for name, value := range one.Props {
+			got = append(got, string(one.Interface)+" "+string(name)+" "+string(value))
+		}
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the changes down are %v, want %v", got, want)
+	}
+}
+
+// TestThePrintersBelowAreAnnouncedAndWithdrawn: the source announces a
+// printer below once and not a printer of this server, withdraws it as lost
+// when the link to its child ends, announces it again when it reports, and
+// withdraws it as gone when the node leaves the shadow.
+func TestThePrintersBelowAreAnnouncedAndWithdrawn(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		made, store, _, host := newTestSource(t)
+		printerBelow(t, store, ownPrinterNode)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		ran := make(chan error, 1)
+
+		go func() { ran <- made.run(ctx, made.live) }()
+
+		announce := "device.announce " + belowPrinter + " " + hereNode
+		lost := "device.withdraw " + belowPrinter + " lost"
+		want := []string{announce}
+
+		check := func(step string) {
+			t.Helper()
+			synctest.Wait()
+
+			if got := host.calls(); !reflect.DeepEqual(got, want) {
+				t.Fatalf("after %s the host saw %v, want %v", step, got, want)
+			}
+		}
+
+		check("the start")
+
+		made.childLost(ctx, hereNode, "brno")
+		want = append(want, lost)
+		check("the link to brno ended")
+
+		report(t, store, belowPrinter, "Printer1", "1", `{"state":"READY","speed":100}`)
+		want = append(want, announce)
+		check("the printer reported again")
+
+		store.RemoveNode(fractal.NodePath(belowPrinter))
+		want = append(want, "device.withdraw "+belowPrinter+" gone")
+		check("the node left the shadow")
+
+		cancel()
+
+		if err := <-ran; err != nil {
+			t.Fatalf("run: %v", err)
+		}
+	})
+}

@@ -472,6 +472,22 @@ A printer of this server is in the answer only for a person who may observe
 that printer. A printer of a server below is in it for everyone who may view
 this link.
 
+## The printers of the servers below
+
+This server shows every printer of every server below it among its own
+printers, at any depth. The module finds them in its copy of the state below
+and announces each one to your server. Your server then lists it, shows its
+state, and sends it commands as it does for a printer connected to it.
+
+A printer whose server below lost the link to it, or that this server cannot
+reach now, is shown as not reporting. A printer removed below, or under a
+server you revoked, leaves the list.
+
+The server that holds a printer decides who may control it. A command or a
+rename from this server runs there as `node:<the server directly above it>`,
+as [Permissions for commands from the server above](#permissions-for-commands-from-the-server-above)
+says.
+
 ## Share a folder with the servers below
 
 A server with a `files` block shares folders of its storages with every server
