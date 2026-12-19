@@ -37,3 +37,36 @@ issue in `DeviceIssues1`.
 
 Until the specification defines them, `TestPrusaFilesMatchTheSpecification`
 passes only against a copy of the specification that carries them.
+
+## The page of PrintHistory1.List
+
+`PrintHistory1.List(after)` returns one page of the prints that have ended,
+newest first, as JSON text. `after` is empty for the first page, and the
+`next` of the page before for every later one. `next` is null on the last
+page. A page carries at most 100 prints.
+
+```json
+{
+  "jobs": [
+    {
+      "id": "0193f0a2-…",
+      "jobNumber": "417",
+      "path": "/usb/box.bgcode",
+      "displayName": "box.bgcode",
+      "size": 1048576,
+      "state": "FINISHED",
+      "progress": 100,
+      "started": 1766130000000,
+      "ended": 1766133600000,
+      "outcome": "FINISHED"
+    }
+  ],
+  "next": "…"
+}
+```
+
+`id` names the print on the server that holds the printer and stays the same
+at every call. `started` and `ended` are Unix milliseconds. `outcome` is
+`FINISHED`, `FAILED` or `CANCELLED`. Every member but `id` and `ended` may be
+null when it is not known. `prusa.HistoryPage` encodes and reads the text.
+

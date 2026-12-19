@@ -84,6 +84,46 @@ Package prusa embeds the definition files of the Prusa printer interfaces, in th
 
 To add a property to an interface, add one line to its JSON file. enums.json defines every enumeration.
 
+### `OutcomeFinished` {#fractal-prusa-outcomefinished}
+
+```go
+const OutcomeFinished = "FINISHED"
+```
+
+The values of HistoryJob.Outcome.
+
+### `OutcomeFailed` {#fractal-prusa-outcomefailed}
+
+```go
+const OutcomeFailed = "FAILED"
+```
+
+The values of HistoryJob.Outcome.
+
+### `OutcomeCancelled` {#fractal-prusa-outcomecancelled}
+
+```go
+const OutcomeCancelled = "CANCELLED"
+```
+
+The values of HistoryJob.Outcome.
+
+### `MaxHistoryJobs` {#fractal-prusa-maxhistoryjobs}
+
+```go
+const MaxHistoryJobs = 100
+```
+
+MaxHistoryJobs is how many prints one page of PrintHistory1.List carries at most.
+
+### `ErrBadHistoryPage` {#fractal-prusa-errbadhistorypage}
+
+```go
+var ErrBadHistoryPage = errors.New("prusa: the text is no page of PrintHistory1.List")
+```
+
+ErrBadHistoryPage reports a page of PrintHistory1.List that is not one.
+
 ### `Files` {#fractal-prusa-files}
 
 ```go
@@ -91,5 +131,60 @@ var Files embed.FS
 ```
 
 Files is the embedded filesystem with every definition file, in its root directory. Pass it to schema.Load.
+
+### `HistoryJob` {#fractal-prusa-historyjob}
+
+```go
+type HistoryJob struct {
+    // ID names the print on the server that holds the printer. It stays the
+    // same at every List.
+    ID string `json:"id"`
+    // JobNumber is the number the printer gave the print.
+    JobNumber *string `json:"jobNumber"`
+    // Path is the file on the printer's own storage, and DisplayName is what
+    // the printer shows for it.
+    Path        *string `json:"path"`
+    DisplayName *string `json:"displayName"`
+    // Size is the file's length in bytes.
+    Size *int64 `json:"size"`
+    // State is Printer1.state when the print ended.
+    State *string `json:"state"`
+    // Progress is whole percent when the print ended.
+    Progress *float64 `json:"progress"`
+    Started  *int64   `json:"started"`
+    Ended    int64    `json:"ended"`
+    // Outcome is FINISHED, FAILED or CANCELLED.
+    Outcome *string `json:"outcome"`
+}
+```
+
+HistoryJob is one print of a HistoryPage. A value that is not known is null. Started and Ended are Unix milliseconds.
+
+### `HistoryPage` {#fractal-prusa-historypage}
+
+```go
+type HistoryPage struct {
+    Jobs []HistoryJob `json:"jobs"`
+    Next *string      `json:"next"`
+}
+```
+
+HistoryPage is the text PrintHistory1.List returns, as JSON: the prints that have ended, newest first. Next is the after of the next page, and null on the last page.
+
+#### `DecodeHistoryPage` {#fractal-prusa-decodehistorypage}
+
+```go
+func DecodeHistoryPage(text string) (HistoryPage, error)
+```
+
+DecodeHistoryPage reads the text List returned. It refuses a page with more than MaxHistoryJobs prints, and a print with no id or no end.
+
+#### `HistoryPage.Encode` {#fractal-prusa-historypage-encode}
+
+```go
+func (p HistoryPage) Encode() (string, error)
+```
+
+Encode returns the page as the text List returns.
 
 <!-- end generated -->
