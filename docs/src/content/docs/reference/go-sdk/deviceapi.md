@@ -474,6 +474,14 @@ const MaxCursorBytes = 256
 
 MaxCursorBytes is the longest cursor. The host creates the cursor, and a module sends it back unchanged.
 
+### `MaxNameBytes` {#deviceapi-maxnamebytes}
+
+```go
+const MaxNameBytes = 384
+```
+
+MaxNameBytes is the longest name a host accepts on the wire. The host holds a name to its own limit in characters as well.
+
 ### `MaxTransferIDBytes` {#deviceapi-maxtransferidbytes}
 
 ```go
@@ -518,6 +526,18 @@ const MethodPrintWithStartArgs wirerpc.Method = "device.print_with_start_args"
 MethodPrintWithStartArgs is MethodPrint for a print that carries PrintParams.StartArgs, and MethodPrint refuses them.
 
 The arguments have a method of their own because a host older than them reads a print with a lenient decoder: it would drop start\_args, start the file without them and answer as for any print. Such a host does not serve this method, so the call is ErrNotServed and nothing is sent. Print picks the method itself. A module that cannot work without start arguments names core-device.print\_with\_start\_args under require in its manifest instead.
+
+### `MethodRename` {#deviceapi-methodrename}
+
+```go
+const MethodRename wirerpc.Method = "device.rename"
+```
+
+MethodRename gives one device a new name: the name a person calls it, which the device record carries in Device.Name.
+
+A server above this one writes the name of a printer this server holds, and the module that links the two servers carries it here (ADR-20261219-3jt rule 10). The host checks the principal as it checks a rename through its own API. An empty name takes the name off, and the device reads under its model and serial again.
+
+A host older than this method does not serve it, and the call is ErrNotServed with nothing changed.
 
 ### `MethodStopTransfer` {#deviceapi-methodstoptransfer}
 
@@ -844,6 +864,14 @@ It returns when the transfer has started, not when the print has begun, or when 
 A path with a ".." segment is ErrInvalidQuery. An unknown storage and a missing file are both ErrNoFile. A path where the printer already has another file is ErrNameTaken.
 
 A print with StartArgs is sent as MethodPrintWithStartArgs. A host older than start arguments answers it with ErrNotServed, and nothing is sent.
+
+#### `Client.Rename` {#deviceapi-client-rename}
+
+```go
+func (c *Client) Rename(ctx context.Context, params RenameParams) error
+```
+
+Rename gives one device a new name. See MethodRename.
 
 #### `Client.Send` {#deviceapi-client-send}
 
@@ -1495,6 +1523,39 @@ type Registration struct {
 Registration is one device waiting to be let onto this server.
 
 It carries no credential. The token a connector issues is what the machine presents on its own wire afterwards, and this contract is not a second way to obtain one.
+
+### `RenameParams` {#deviceapi-renameparams}
+
+```go
+type RenameParams struct {
+    // Principal is who the call is made for, and empty for the module's own
+    // work.
+    Principal string `json:"principal,omitempty"`
+
+    ID   string `json:"id"`
+    Name string `json:"name"`
+}
+```
+
+RenameParams is what MethodRename carries.
+
+#### `RenameParams.Validate` {#deviceapi-renameparams-validate}
+
+```go
+func (p RenameParams) Validate() error
+```
+
+Validate holds one rename to the bounds this contract publishes.
+
+### `Renamer` {#deviceapi-renamer}
+
+```go
+type Renamer interface {
+    Rename(ctx context.Context, params RenameParams) error
+}
+```
+
+Renamer is the half of a host's Fleet that answers MethodRename. Handlers serves the method only for a fleet that implements it, so a fleet written before the method still is one.
 
 ### `Result` {#deviceapi-result}
 
