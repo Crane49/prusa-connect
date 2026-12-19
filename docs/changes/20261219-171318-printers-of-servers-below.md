@@ -5,3 +5,4 @@
 - A device record in `GET /api/v1/devices` may carry `source`, the path of the server below that holds the printer.
 - The printers a link module announces are listed in `GET /api/v1/devices` with no owner and with `source` set. The listing filters and orders them by `source`, and a person cannot retire one: the server refuses with `DEVICE_SOURCED`.
 - [sdk] `sdk/fractal/prusa` has six new interfaces of a printer on a server below: `DeviceName1`, `Presence1`, `DeviceIssues1`, `RemoteControl1`, `Camera1` and `PrintHistory1`, with the enumeration `IssueSeverity`.
+- The Fractal module keeps a copy of the printer interfaces of every server below, whatever `shadow.patterns` selects.

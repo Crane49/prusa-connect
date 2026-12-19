@@ -226,9 +226,10 @@ with no scheme, such as `school.example:7422`.
 
 `shadow.patterns` selects the interfaces of the servers below that this server
 keeps a copy of. A `*` matches any characters, so `["*"]` keeps a copy of every
-interface. When you leave `shadow` out, this server keeps no copy. A server
-with a `files` block always keeps the shared storages and the printers below
-it, so that a person can print a shared file on one of them.
+interface. Whatever `shadow` selects, this server always keeps the
+interfaces of the printers below it, because it shows them as its own
+devices. A server with a `files` block also keeps the shared storages below
+it, so that a person can print a shared file on a printer below.
 
 A server in the middle of a tree writes both `join` and `accept`.
 
@@ -260,7 +261,7 @@ fails when a row differs from `module.yaml`.
 | `printers` | object | none | Settings for the nodes of this server's own printers. Only a server that checks join tokens needs it. |
 | `tls` | object | none | The TLS certificate of this server and the authorities it trusts. Without it, nothing is encrypted. |
 | `files` | object | none | Turns on file sharing in the Fractal network. Its base_url is the files address that every grant carries. |
-| `shadow` | object | `{}` | Selects which state of the servers and printers below is copied to this server. The default copies nothing. |
+| `shadow` | object | `{}` | Selects which state of the servers and printers below is copied to this server. By default, only the printer interfaces. |
 | `command_principal` | string | `node` | Whose permissions this server checks for a command from the server above: `node` or `self`. |
 | `dedup_window` | duration | `5m` | How long the module remembers the id of a command, so a command that arrives twice runs once. |
 | `credential_lifetime` | duration | `24h` | How long the credentials stay valid that this server issues to a server below it. |

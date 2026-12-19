@@ -103,7 +103,7 @@ options:
   - key: shadow
     type: object
     default: "{}"
-    summary: Selects which state of the servers and printers below is copied to this server. The default copies nothing.
+    summary: Selects which state of the servers and printers below is copied to this server. By default, only the printer interfaces.
 
   - key: command_principal
     type: string

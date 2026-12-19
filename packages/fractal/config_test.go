@@ -2,11 +2,14 @@ package main
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/prusa3d/fractal-link/natsbind"
 	"github.com/prusa3d/fractal-link/natsbind/joinwire"
+
+	"github.com/prusa3d/prusa-connect/sdk/fractal"
 )
 
 // smallest is the smallest settings of a server that joins one above it: the
@@ -209,7 +212,7 @@ func TestEverySettingReachesTheTransport(t *testing.T) {
 		"the max pending nodes":      cfg.MaxPendingNodes == 16,
 		"the max joins in flight":    cfg.MaxJoinsInFlight == 4,
 		"the joins per second":       cfg.JoinsPerSecond == 2,
-		"the shadow patterns":        len(cfg.Shadow.Selection.Patterns) == 1,
+		"the shadow patterns":        cfg.Shadow.Selection.Patterns[0] == "*",
 	} {
 		if !ok {
 			t.Errorf("%s is not in the transport configuration", name)
@@ -324,5 +327,30 @@ func TestAKeyThisBuildDoesNotReadRefusesTheRecord(t *testing.T) {
 				t.Fatal("ParseConfig accepted settings it must refuse")
 			}
 		})
+	}
+}
+
+// TestThePrinterInterfacesAreKeptWithNoPatterns: a server with no
+// shadow.patterns still keeps the printer interfaces of every node below, so
+// it can announce the printers below as its own devices (ADR-20261219-3jt
+// rule 5).
+func TestThePrinterInterfacesAreKeptWithNoPatterns(t *testing.T) {
+	t.Parallel()
+
+	held, err := ParseConfig([]byte(`{"node_id":"hq","data_dir":"/data","dedup_window":"1m"}`))
+	if err != nil {
+		t.Fatalf("read the settings: %v", err)
+	}
+
+	cfg, err := held.Binding()
+	if err != nil {
+		t.Fatalf("build the transport configuration: %v", err)
+	}
+
+	got := cfg.Shadow.Selection.Patterns
+	for _, want := range []fractal.Pattern{"Device1", "Printer1", "DeviceName1", "Presence1", "RemoteControl1"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("the shadow selects %v, which lacks %s", got, want)
+		}
 	}
 }
