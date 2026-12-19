@@ -2,6 +2,7 @@
 import type { RunningTransferRow } from '../../data/running-transfers.svelte';
 import { START_PRINT_VERB } from '../../data/services/print';
 import {
+  isReporting,
   printerStateOf,
   projectCommand,
   STATE_PATH,
@@ -82,7 +83,7 @@ export interface PrintTargetOptions {
  * printers listing's rule, written again here over the fields the picker draws.
  */
 const wireStateOf = (device: Device): string | undefined => {
-  if (!device.connected) return 'OFFLINE';
+  if (!isReporting(device)) return 'OFFLINE';
 
   return textAt(device, STATE_PATH);
 };
@@ -102,7 +103,7 @@ const reasonOf = (
   wire: string | undefined,
   options: PrintTargetOptions,
 ): Reason | undefined => {
-  if (!device.connected) return { key: REASON_KEY.offline };
+  if (!isReporting(device)) return { key: REASON_KEY.offline };
   if (options.noStorage?.includes(device.id) === true) {
     return { key: REASON_KEY.noStorage };
   }

@@ -13,7 +13,11 @@
     PrinterIcon,
     type DataRowValue,
   } from '../../primitives';
-  import { jobFallbackOf, stateBadgeVariant } from './presentation';
+  import {
+    jobFallbackOf,
+    notReportingTitleOf,
+    stateBadgeVariant,
+  } from './presentation';
   import type { PrinterFieldId, PrinterRow } from './types';
 
   let {
@@ -49,6 +53,7 @@
       <span class="inline-flex min-w-28">
         <Badge
           variant={row.retired ? 'secondary' : stateBadgeVariant(row.state)}
+          title={row.retired ? undefined : notReportingTitleOf(row)}
           class="font-mono uppercase"
         >
           {stateOf(row)}

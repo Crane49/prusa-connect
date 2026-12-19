@@ -57,5 +57,6 @@
   "printers.title": "Printers",
   "printers.type": "Type",
   "printers.unreadable.heading": "The fleet could not be read",
-  "printers.unreadable.note": "Reload the page. If it keeps failing, this server may be offline or the session may have ended."
+  "printers.unreadable.note": "Reload the page. If it keeps failing, this server may be offline or the session may have ended.",
+  "printers.notReportingSince": "Not reporting since {when}"
 }

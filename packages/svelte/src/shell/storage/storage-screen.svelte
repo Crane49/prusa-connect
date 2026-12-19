@@ -12,6 +12,7 @@
     type MoveResult,
     type StorageMove,
   } from '../../data';
+  import { isReporting } from '../../domain';
   import { compareFiles } from '../../primitives/table/ordering';
   import { describeFault, formatList, t } from '../../i18n';
   import {
@@ -741,7 +742,7 @@
               // Only a printer that is here can be asked.
               void printerStorages?.check(
                 devices
-                  .filter((device) => device.connected)
+                  .filter((device) => isReporting(device))
                   .map((device) => device.id),
               );
             }}

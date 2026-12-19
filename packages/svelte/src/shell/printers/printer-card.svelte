@@ -44,6 +44,7 @@
     cardToneOf,
     formatRemainingCompact,
     jobFallbackOf,
+    notReportingTitleOf,
     printActivityOf,
   } from './presentation';
   import type { PrinterCardProps } from './types';
@@ -168,6 +169,7 @@
               <Badge
                 size="md"
                 variant={stateBadgeVariant(row.state)}
+                title={notReportingTitleOf(row)}
                 class="min-w-28 shrink-0"
               >
                 {stateLabel}

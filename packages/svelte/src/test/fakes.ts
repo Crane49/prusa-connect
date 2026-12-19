@@ -49,6 +49,21 @@ export const fakeDevice = (id: string, name = id): Device => ({
   vendor: 'Prusa',
 });
 
+/**
+ * A printer of a server below this one, held by the last server of `path`,
+ * reporting and open to control from above unless `state` says otherwise.
+ */
+export const fakeRemoteDevice = (
+  id: string,
+  path: readonly string[],
+  name = id,
+): Device => ({
+  ...fakeDevice(id, name),
+  driver: 'fractal',
+  source: { module: 'fractal', path: [...path] },
+  state: { '/remote/connected': true, '/remote/control': true },
+});
+
 /** The members of a device page that no test here varies. */
 export const FAKE_PAGE_REST: Omit<
   components['schemas']['DevicePage'],

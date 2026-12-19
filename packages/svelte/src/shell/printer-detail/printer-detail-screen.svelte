@@ -16,6 +16,8 @@
 
   import { faultOf } from '../../data';
   import {
+    isReporting,
+    notReportingSinceOf,
     PRINTER_STATE_LABEL_KEY,
     printerStateOf,
     STATE_PATH,
@@ -38,6 +40,7 @@
     type DetailTab,
   } from '../../primitives';
   import {
+    notReportingTitleOf,
     printerArtworkOf,
     retiredReasonOf,
     stateBadgeVariant,
@@ -88,7 +91,7 @@
 
   // A disconnected machine reports nothing.
   const state = $derived(
-    device?.connected === true
+    device !== undefined && isReporting(device)
       ? printerStateOf(textAt(device, STATE_PATH) ?? 'UNKNOWN')
       : 'OFFLINE',
   );
@@ -273,6 +276,12 @@
       mono
       size="md"
       variant={retired ? 'secondary' : stateBadgeVariant(state)}
+      title={retired
+        ? undefined
+        : notReportingTitleOf({
+            state,
+            notReportingSince: notReportingSinceOf(device),
+          })}
     >
       {retired ? t('printers.retired') : t(PRINTER_STATE_LABEL_KEY[state])}
     </Badge>

@@ -385,5 +385,6 @@
   "setupWizard.welcome.title": "Bienvenue dans Prusa Connect",
   "addPrinter.wait.replaces.title": "Cette imprimante est déjà ici sous le nom {printer}",
   "addPrinter.wait.replacesUnnamed.title": "Cette imprimante est déjà sur ce serveur",
-  "addPrinter.wait.replaces.note": "Ne la validez que si vous avez demandé à l'imprimante de se connecter à nouveau, par exemple après une réinitialisation d'usine. La validation retire l'accès que l'imprimante a actuellement."
+  "addPrinter.wait.replaces.note": "Ne la validez que si vous avez demandé à l'imprimante de se connecter à nouveau, par exemple après une réinitialisation d'usine. La validation retire l'accès que l'imprimante a actuellement.",
+  "printers.notReportingSince": "Ne répond plus depuis {when}"
 }

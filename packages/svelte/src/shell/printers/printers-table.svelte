@@ -34,7 +34,7 @@
     TableRow,
     TemperatureReading,
   } from '../../primitives';
-  import { stateBadgeVariant } from './presentation';
+  import { notReportingTitleOf, stateBadgeVariant } from './presentation';
   import type { PrinterFieldId, PrinterRow } from './types';
 
   const DIRECTION = { asc: 'ascending', desc: 'descending' } as const;
@@ -146,7 +146,10 @@
                 {t('printers.retired')}
               </Badge>
             {:else}
-              <Badge variant={stateBadgeVariant(row.state)}>
+              <Badge
+                variant={stateBadgeVariant(row.state)}
+                title={notReportingTitleOf(row)}
+              >
                 {t(PRINTER_STATE_LABEL_KEY[row.state])}
               </Badge>
             {/if}

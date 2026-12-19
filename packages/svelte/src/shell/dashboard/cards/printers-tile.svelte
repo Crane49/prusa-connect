@@ -22,7 +22,11 @@
   import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
 
   import { ordered, selected } from '../printers';
-  import { cardToneOf, stateBadgeVariant } from '../../printers/presentation';
+  import {
+    cardToneOf,
+    notReportingTitleOf,
+    stateBadgeVariant,
+  } from '../../printers/presentation';
   import { t } from '../../../i18n';
   import { dashboardContext } from '../context';
   import { printersSettings } from './config';
@@ -147,6 +151,7 @@
                 {/if}
                 <Badge
                   variant={stateBadgeVariant(view.state)}
+                  title={notReportingTitleOf(view)}
                   class="shrink-0 font-mono leading-none tracking-wide uppercase"
                 >
                   {t(PRINTER_STATE_LABEL_KEY[view.state])}

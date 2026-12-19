@@ -5,7 +5,10 @@
   import WifiOffIcon from '@lucide/svelte/icons/wifi-off';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 
-  import { PRINTER_STATE_PROGRESS_TONE } from '../../../domain';
+  import {
+    notReportingSinceOf,
+    PRINTER_STATE_PROGRESS_TONE,
+  } from '../../../domain';
   import {
     formatDate,
     formatDateTime,
@@ -212,12 +215,12 @@
       issues && ((reason: string) => issues.entryOf(reason)),
     ),
   );
-  const departed = $derived(device.departed?.at);
+  const lastHeard = $derived(notReportingSinceOf(device));
   const hasReported = $derived(Object.keys(device.state).length > 0);
   const notReportingNote = $derived.by(() => {
-    if (departed !== undefined) {
+    if (lastHeard !== undefined) {
       return t('printerDetailStatus.notReporting.lastSeen', {
-        when: formatDateTime(departed),
+        when: formatDateTime(lastHeard),
       });
     }
 

@@ -5,6 +5,8 @@ import {
   CHAMBER_PATH,
   CHAMBER_TARGET_PATH,
   activeMaterialOf,
+  isReporting,
+  notReportingSinceOf,
   activeToolOf,
   materialOf,
   toolPath,
@@ -25,7 +27,7 @@ import {
 } from '../../domain';
 import type { DeviceIssueEntry } from '../../data';
 import type { Device } from '../../domain/command';
-import { formatDuration, formatNumber, t } from '../../i18n';
+import { formatDateTime, formatDuration, formatNumber, t } from '../../i18n';
 import { mayRemove } from '../printer-detail/info/permission';
 import {
   PRINTER_MODELS,
@@ -72,7 +74,7 @@ export const printerRowOf = (
   device: Device,
   issueOf?: (reason: string) => DeviceIssueEntry | undefined,
 ): PrinterRow => {
-  const state = device.connected
+  const state = isReporting(device)
     ? printerStateOf(textAt(device, STATE_PATH) ?? 'UNKNOWN')
     : 'OFFLINE';
 
@@ -90,7 +92,7 @@ export const printerRowOf = (
   const candidate = activeTool ?? singleToolOf(device, ids);
   const filamentTool =
     candidate !== undefined &&
-    device.connected &&
+    isReporting(device) &&
     device.tools?.tools[candidate] !== null &&
     device.state[toolPath(candidate, 'enabled')] !== false &&
     !device.tools?.tools[candidate]?.feeder?.slot_count &&
@@ -138,9 +140,23 @@ export const printerRowOf = (
     severity: issue?.severity,
     retired: device.retired,
     removable: mayRemove(device),
+    notReportingSince: notReportingSinceOf(device),
     detailHref: printerHref(device.id),
   };
 };
+
+/**
+ * The words on a printer's state while it is not reporting: since when, when
+ * that is known. A printer that reports, or never said, has none.
+ */
+export const notReportingTitleOf = (
+  row: Pick<PrinterRow, 'state' | 'notReportingSince'>,
+): string | undefined =>
+  row.state === 'OFFLINE' && row.notReportingSince !== undefined
+    ? t('printers.notReportingSince', {
+        when: formatDateTime(row.notReportingSince),
+      })
+    : undefined;
 
 const MODEL_BY_SPELLING: ReadonlyMap<string, PrinterModel> = new Map([
   ...PRINTER_MODELS.map((model) => [model.replaceAll('_', ''), model] as const),

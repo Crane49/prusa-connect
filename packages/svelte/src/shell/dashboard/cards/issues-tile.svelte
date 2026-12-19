@@ -9,7 +9,10 @@
   import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 
   import { needsPerson, ordered, selected } from '../printers';
-  import { stateBadgeVariant } from '../../printers/presentation';
+  import {
+    notReportingTitleOf,
+    stateBadgeVariant,
+  } from '../../printers/presentation';
   import { t } from '../../../i18n';
   import { dashboardContext } from '../context';
   import { tagSettings } from './config';
@@ -69,6 +72,7 @@
                   >
                   <Badge
                     variant={stateBadgeVariant(view.state)}
+                    title={notReportingTitleOf(view)}
                     class="shrink-0"
                   >
                     {t(PRINTER_STATE_LABEL_KEY[view.state])}

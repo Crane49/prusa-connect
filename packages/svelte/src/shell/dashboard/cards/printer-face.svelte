@@ -34,6 +34,7 @@
   import {
     formatRemainingCompact,
     jobFallbackOf,
+    notReportingTitleOf,
     SEVERITY_LABEL_KEY,
     severityBadgeVariant,
     stateBadgeVariant,
@@ -167,6 +168,7 @@
           <Badge
             size="md"
             variant={stateBadgeVariant(view.state)}
+            title={notReportingTitleOf(view)}
             class="shrink-0"
           >
             {stateLabel}

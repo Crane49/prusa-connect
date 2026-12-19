@@ -60,6 +60,11 @@ export interface PrinterRow {
   retired: { reason: string; at: string } | undefined;
   /** Whether this reader may remove the printer from its card. */
   removable: boolean;
+  /**
+   * When the printer was last heard from, as an ISO time, while it is not
+   * reporting and the time is known.
+   */
+  notReportingSince?: string | undefined;
   detailHref: string;
 }
 

@@ -1,5 +1,6 @@
 // The printer as the Status panel reads it.
 import {
+  isReporting,
   capabilityFor,
   JOB_DISPLAY_PATH,
   JOB_PATH_PATH,
@@ -62,7 +63,7 @@ export const wireStateOf = (
   telemetry: TelemetrySource,
   device: Device,
 ): string =>
-  device.connected
+  isReporting(device)
     ? (text(telemetry, device, STATE_PATH) ?? 'UNKNOWN')
     : 'OFFLINE';
 

@@ -4,6 +4,7 @@
   import type { Snippet } from 'svelte';
 
   import {
+    isReporting,
     BED_PATH,
     BED_TARGET_PATH,
     CHAMBER_PATH,
@@ -111,7 +112,7 @@
 
   // The same projection the Controls tab puts every one of its controls.
   const resolve = $derived(
-    commands === undefined || !device.connected
+    commands === undefined || !isReporting(device)
       ? () => ({ kind: 'absent' as const })
       : resolverFor(device, commands, textOf(telemetry, device, STATE_PATH)),
   );
