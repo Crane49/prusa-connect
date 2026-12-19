@@ -423,5 +423,8 @@
   "printers.notReportingSince": "Meldet sich nicht seit {when}",
   "printers.filter.server": "Server",
   "printers.source.local": "Dieser Server",
-  "printers.sort.source": "Server"
+  "printers.sort.source": "Server",
+  "dashboard.settings.server": "Server",
+  "dashboard.settings.serverNone": "Alle Server",
+  "dashboard.settings.serverNote": "Ein Server darunter schließt jeden Server unter ihm ein."
 }

@@ -391,5 +391,8 @@
   "printers.notReportingSince": "Sin informar desde {when}",
   "printers.filter.server": "Servidor",
   "printers.source.local": "Este servidor",
-  "printers.sort.source": "Servidor"
+  "printers.sort.source": "Servidor",
+  "dashboard.settings.server": "Servidor",
+  "dashboard.settings.serverNone": "Todos los servidores",
+  "dashboard.settings.serverNote": "Un servidor de abajo incluye cada servidor bajo él."
 }

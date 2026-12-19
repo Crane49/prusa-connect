@@ -8,8 +8,11 @@
 import type { DeviceIssues } from '../../data';
 import type { ReadonlyFleet } from '../../domain';
 
+import { LOCAL_SOURCE } from '../../data/fleet-listing.svelte';
 import { activeOf } from '../../domain';
-import { type PrinterView, tagsOf, viewOf } from './printers';
+import { t } from '../../i18n';
+import { sourcePathText } from '../../primitives/source-path';
+import { type PrinterView, serversOf, tagsOf, viewOf } from './printers';
 
 /** One choice in a form: a value and the words that name it. */
 export interface Option {
@@ -60,6 +63,20 @@ export class FleetViews {
     tagsOf(activeOf(this.#fleet.devices)).map((tag) => ({
       value: tag,
       label: tag,
+    })),
+  );
+
+  /**
+   * Every server the printers come from, for a form, or none when every
+   * printer is this server's.
+   */
+  readonly servers: readonly Option[] = $derived(
+    serversOf(this.views).map((value) => ({
+      value,
+      label:
+        value === LOCAL_SOURCE
+          ? t('printers.source.local')
+          : sourcePathText(value.split('/')),
     })),
   );
 

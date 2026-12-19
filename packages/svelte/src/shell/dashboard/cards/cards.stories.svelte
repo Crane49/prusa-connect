@@ -154,6 +154,15 @@
   />
 </Story>
 
+<Story name="Printers Of One Server Below" asChild>
+  <TileStory
+    context={withServersBelow}
+    tile={PrintersTile}
+    type="printers"
+    config={{ server: 'brno' }}
+  />
+</Story>
+
 <Story name="Printer Of A Server Below" asChild>
   <TileStory
     context={withServersBelow}

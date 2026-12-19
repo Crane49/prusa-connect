@@ -166,6 +166,18 @@
         options={printers.tags}
         onchange={setter(field.key)}
       />
+    {:else if field.kind === 'server'}
+      <!-- A fleet whose printers are all this server's has no server to pick. -->
+      {#if printers.servers.length > 0 || text(field.key) !== ''}
+        <Pick
+          label={label(field.label)}
+          empty={t('dashboard.settings.serverNone')}
+          note={t('dashboard.settings.serverNote')}
+          value={text(field.key)}
+          options={printers.servers}
+          onchange={setter(field.key)}
+        />
+      {/if}
     {:else if field.kind === 'camera'}
       <Pick
         label={label(field.label)}

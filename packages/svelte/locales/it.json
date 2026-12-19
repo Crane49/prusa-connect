@@ -391,5 +391,8 @@
   "printers.notReportingSince": "Non risponde dal {when}",
   "printers.filter.server": "Server",
   "printers.source.local": "Questo server",
-  "printers.sort.source": "Server"
+  "printers.sort.source": "Server",
+  "dashboard.settings.server": "Server",
+  "dashboard.settings.serverNone": "Tutti i server",
+  "dashboard.settings.serverNote": "Un server sottostante include ogni server sotto di esso."
 }

@@ -65,6 +65,14 @@ const tag = {
   default: '',
 } as const;
 
+/** The printers of one server, with every server under it, or of all. */
+const server = {
+  key: 'server',
+  kind: 'server',
+  label: 'dashboard.settings.server',
+  default: '',
+} as const;
+
 const device = {
   key: 'device',
   kind: 'printer',
@@ -106,6 +114,7 @@ export const CORE_CARDS: readonly CardDeclaration[] = [
     settings: [
       devices,
       tag,
+      server,
       {
         key: 'scope',
         kind: 'choice',
@@ -142,7 +151,7 @@ export const CORE_CARDS: readonly CardDeclaration[] = [
     description: 'dashboard.kind.summary.about',
     size: { w: 12, h: 2 },
     least: { w: 3, h: 2 },
-    settings: [devices, tag],
+    settings: [devices, tag, server],
   },
   {
     id: 'finishing',
@@ -153,6 +162,7 @@ export const CORE_CARDS: readonly CardDeclaration[] = [
     settings: [
       devices,
       tag,
+      server,
       {
         key: 'limit',
         kind: 'number',
@@ -270,6 +280,6 @@ export const CORE_CARDS: readonly CardDeclaration[] = [
     description: 'dashboard.kind.issues.about',
     size: { w: 4, h: 4 },
     least: { w: 3, h: 2 },
-    settings: [devices, tag],
+    settings: [devices, tag, server],
   },
 ];

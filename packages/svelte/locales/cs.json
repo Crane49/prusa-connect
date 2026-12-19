@@ -3626,5 +3626,8 @@
   "printers.notReportingSince": "Nehlásí se od {when}",
   "printers.filter.server": "Server",
   "printers.source.local": "Tento server",
-  "printers.sort.source": "Server"
+  "printers.sort.source": "Server",
+  "dashboard.settings.server": "Server",
+  "dashboard.settings.serverNone": "Všechny servery",
+  "dashboard.settings.serverNote": "Server níž zahrnuje i všechny servery pod ním."
 }

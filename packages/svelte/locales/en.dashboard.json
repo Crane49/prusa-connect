@@ -249,5 +249,8 @@
   "dashboard.unreadable.retry": "Try again",
   "dashboard.visibility.admins": "Administrators only",
   "dashboard.visibility.everyone": "Everybody",
-  "dashboard.visibility.operators": "Operators and administrators"
+  "dashboard.visibility.operators": "Operators and administrators",
+  "dashboard.settings.server": "Server",
+  "dashboard.settings.serverNone": "Every server",
+  "dashboard.settings.serverNote": "A server below takes in every server under it."
 }
