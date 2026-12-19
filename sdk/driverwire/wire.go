@@ -39,6 +39,9 @@ const (
 	MethodSend wirerpc.Method = "driver.send"
 	// MethodClose ends a session.
 	MethodClose wirerpc.Method = "driver.close"
+	// MethodRename gives a session's device a new name. It is sent only to a
+	// session whose Parts has Rename (ADR-20261219-5m2 rule 18).
+	MethodRename wirerpc.Method = "driver.rename"
 )
 
 // The calls a driver module makes on the host. A module names them in its
@@ -57,6 +60,16 @@ const (
 	MethodProgress wirerpc.Method = "driver.progress"
 )
 
+// The calls a link module that is a source of devices makes on the host
+// (ADR-20261219-5m2). The host answers an announce and then opens the
+// device's session with MethodConnect, naming the key as the endpoint address.
+const (
+	// MethodAnnounce says the module has a device.
+	MethodAnnounce wirerpc.Method = "device.announce"
+	// MethodWithdraw says the module no longer has a device.
+	MethodWithdraw wirerpc.Method = "device.withdraw"
+)
+
 // The error codes of this contract.
 const (
 	// CodeFaulted carries a registered fault in the error's data member.
@@ -72,8 +85,11 @@ const (
 const (
 	// MaxPatches is how many patches one MethodState call carries.
 	MaxPatches = 256
-	// MaxPathBytes is the longest storage or state path a call carries.
+	// MaxPathBytes is the longest storage or state path a call carries. It
+	// also bounds the key and the here of MethodAnnounce.
 	MaxPathBytes = 1024
+	// MaxAnnounced is how many devices one module may have announced at once.
+	MaxAnnounced = 2000
 )
 
 // The refusals of this contract.
@@ -96,6 +112,8 @@ type Parts struct {
 	Files     bool `json:"files,omitempty"`
 	Manager   bool `json:"manager,omitempty"`
 	Transfers bool `json:"transfers,omitempty"`
+	// Rename is the session's connectorapi.Renamer.
+	Rename bool `json:"rename,omitempty"`
 }
 
 // ConnectParams are the params of MethodConnect. The host picks the session
@@ -175,6 +193,43 @@ type ContentParams struct {
 type ProgressParams struct {
 	Upload   uint64                `json:"upload"`
 	Progress connectorapi.Progress `json:"progress"`
+}
+
+// RenameParams are the params of MethodRename.
+type RenameParams struct {
+	Session SessionID `json:"session"`
+	Name    string    `json:"name"`
+}
+
+// AnnounceParams are the params of MethodAnnounce.
+type AnnounceParams struct {
+	// Key names the device inside the module, such as the node path
+	// hq/brno/zabovresky/<uuid>. It stays the same for as long as the device
+	// is the same device, and a device that gets a new key is a new device.
+	Key string `json:"key"`
+	// Here is this server's own path in the module's tree, such as hq. The
+	// host shows the part of Key between Here and the last segment as the
+	// path of the server that holds the device.
+	Here string `json:"here"`
+}
+
+// WithdrawReason is why a module withdraws a device.
+type WithdrawReason string
+
+// The reasons of MethodWithdraw.
+const (
+	// WithdrawLost is a device the module cannot reach now. The host ends its
+	// session, and the device is shown as not reporting until it is announced
+	// again.
+	WithdrawLost WithdrawReason = "lost"
+	// WithdrawGone is a device that has left for good. The host retires it.
+	WithdrawGone WithdrawReason = "gone"
+)
+
+// WithdrawParams are the params of MethodWithdraw.
+type WithdrawParams struct {
+	Key    string         `json:"key"`
+	Reason WithdrawReason `json:"reason"`
 }
 
 // decode reads the params of one call.
