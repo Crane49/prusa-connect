@@ -280,6 +280,22 @@ func Run(ctx context.Context, opts Options) error
 
 Run is the whole main of a driver module. It writes the handshake on standard output, answers the host on standard input and output until the host goes, and closes every session on the way out.
 
+### `SourceHandlers` {#driverwire-sourcehandlers}
+
+```go
+func SourceHandlers(source Source) wirerpc.Methods
+```
+
+SourceHandlers answer a link module's announce and withdraw calls with source. A host builds one set for each process of the module, because the count MaxAnnounced bounds is the count of one process.
+
+### `SourceMethods` {#driverwire-sourcemethods}
+
+```go
+func SourceMethods() []wirerpc.Method
+```
+
+SourceMethods are the names SourceHandlers answers, for a manifest's require block.
+
 ### `AnnounceParams` {#driverwire-announceparams}
 
 ```go
@@ -429,6 +445,14 @@ func NewModule(host Peer, log *slog.Logger) *Module
 
 NewModule returns a module that calls the host through host. It serves nothing until Use gives it a driver.
 
+#### `Module.Announce` {#driverwire-module-announce}
+
+```go
+func (m *Module) Announce(ctx context.Context, announced AnnounceParams) error
+```
+
+Announce tells the host the module has a device. The host answers, and then opens the device's session with driver.connect, naming the key as the endpoint address. The module's driver must connect that address from then on.
+
 #### `Module.Close` {#driverwire-module-close}
 
 ```go
@@ -452,6 +476,14 @@ func (m *Module) Use(driver connectorapi.Driver) error
 ```
 
 Use gives the module its driver. The driver must dial, because a printer never reaches a module (ADR-20261123-sat rule 4).
+
+#### `Module.Withdraw` {#driverwire-module-withdraw}
+
+```go
+func (m *Module) Withdraw(ctx context.Context, withdrawn WithdrawParams) error
+```
+
+Withdraw tells the host the module no longer has a device. The host closes the device's session itself, so the module does not end it first.
 
 ### `Options` {#driverwire-options}
 
@@ -556,6 +588,22 @@ type SessionParams struct {
 ```
 
 SessionParams name a session, for a call that takes nothing else.
+
+### `Source` {#driverwire-source}
+
+```go
+type Source interface {
+    // Announce takes one device the module has. It answers before the host
+    // opens the device's session, because the module answers that
+    // driver.connect and is waiting for this answer. A key announced again is
+    // the same device.
+    Announce(ctx context.Context, announced AnnounceParams) error
+    // Withdraw takes one device the module no longer has.
+    Withdraw(ctx context.Context, withdrawn WithdrawParams) error
+}
+```
+
+Source is the host's side of a link module that announces devices (ADR-20261219-5m2). SourceHandlers checks every call against the limits of this contract before Source sees it.
 
 ### `StateParams` {#driverwire-stateparams}
 

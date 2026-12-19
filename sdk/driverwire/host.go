@@ -369,7 +369,12 @@ type (
 	files     struct{ s *remoteSession }
 	manager   struct{ s *remoteSession }
 	transfers struct{ s *remoteSession }
+	renamer   struct{ s *remoteSession }
 )
+
+func (r renamer) Rename(ctx context.Context, name string) error {
+	return r.s.call(ctx, MethodRename, RenameParams{Session: r.s.id, Name: name}, nil)
+}
 
 func (f files) Storages(ctx context.Context) ([]connectorapi.Storage, error) {
 	var held Storages
@@ -422,6 +427,10 @@ func (t transfers) Send(ctx context.Context, up connectorapi.Upload) error {
 }
 
 func expose(s *remoteSession, p Parts) connectorapi.Session {
+	if p.Rename {
+		return exposeRenamer(s, p)
+	}
+
 	f, m, t := files{s}, manager{s}, transfers{s}
 
 	switch p {
@@ -468,4 +477,64 @@ func expose(s *remoteSession, p Parts) connectorapi.Session {
 	}
 
 	return s
+}
+
+// exposeRenamer is expose for a session that also has the Renamer part.
+func exposeRenamer(s *remoteSession, p Parts) connectorapi.Session {
+	f, m, t, r := files{s}, manager{s}, transfers{s}, renamer{s}
+
+	switch {
+	case p.Files && p.Manager && p.Transfers:
+		return struct {
+			*remoteSession
+			files
+			manager
+			transfers
+			renamer
+		}{s, f, m, t, r}
+	case p.Files && p.Manager:
+		return struct {
+			*remoteSession
+			files
+			manager
+			renamer
+		}{s, f, m, r}
+	case p.Files && p.Transfers:
+		return struct {
+			*remoteSession
+			files
+			transfers
+			renamer
+		}{s, f, t, r}
+	case p.Manager && p.Transfers:
+		return struct {
+			*remoteSession
+			manager
+			transfers
+			renamer
+		}{s, m, t, r}
+	case p.Files:
+		return struct {
+			*remoteSession
+			files
+			renamer
+		}{s, f, r}
+	case p.Manager:
+		return struct {
+			*remoteSession
+			manager
+			renamer
+		}{s, m, r}
+	case p.Transfers:
+		return struct {
+			*remoteSession
+			transfers
+			renamer
+		}{s, t, r}
+	}
+
+	return struct {
+		*remoteSession
+		renamer
+	}{s, r}
 }

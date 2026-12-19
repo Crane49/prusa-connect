@@ -86,7 +86,7 @@ func (m *Module) Close() {
 func Methods() []wirerpc.Method {
 	return []wirerpc.Method{
 		MethodConnect, MethodDo, MethodStorages, MethodList,
-		MethodCreateFolder, MethodDeleteFile, MethodDeleteFolder, MethodSend, MethodClose,
+		MethodCreateFolder, MethodDeleteFile, MethodDeleteFolder, MethodSend, MethodClose, MethodRename,
 	}
 }
 
@@ -106,6 +106,7 @@ func (m *Module) Handlers() wirerpc.Methods {
 		MethodDeleteFolder: onManager(m, connectorapi.FileManager.DeleteFolder),
 		MethodSend:         m.send,
 		MethodClose:        m.close,
+		MethodRename:       m.rename,
 	}
 }
 
@@ -274,6 +275,26 @@ func (m *Module) close(_ context.Context, call wirerpc.Call) (any, error) {
 	return nil, wireError(one.session.Close())
 }
 
+func (m *Module) rename(ctx context.Context, call wirerpc.Call) (any, error) {
+	params, err := decode[RenameParams](call)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(params.Name) > MaxPathBytes {
+		return nil, wireError(ErrTooMany)
+	}
+
+	session, err := m.session(params.Session)
+	if err != nil {
+		return nil, err
+	}
+
+	return part[connectorapi.Renamer](session, func(r connectorapi.Renamer) (any, error) {
+		return struct{}{}, r.Rename(ctx, params.Name)
+	})
+}
+
 func (m *Module) send(ctx context.Context, call wirerpc.Call) (any, error) {
 	params, err := decode[SendParams](call)
 	if err != nil {
@@ -347,8 +368,9 @@ func partsOf(s connectorapi.Session) Parts {
 	_, files := s.(connectorapi.Filesystem)
 	_, manager := s.(connectorapi.FileManager)
 	_, transfers := s.(connectorapi.Transfers)
+	_, renames := connectorapi.Renames(s)
 
-	return Parts{Files: files, Manager: manager, Transfers: transfers}
+	return Parts{Files: files, Manager: manager, Transfers: transfers, Rename: renames}
 }
 
 // remoteContent is an upload's bytes, which stay on the host and are read
