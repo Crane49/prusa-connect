@@ -191,3 +191,39 @@ platforms:
   - darwin_amd64
   - darwin_arm64
   - windows_amd64
+
+# The verbs a printer of a server below may accept, as bridge/mapping.json
+# maps them. The host holds the session of each printer below to this set.
+# TestTheManifestDeclaresTheBaselineOfThePrintersBelow keeps it in step.
+devices:
+  baseline:
+    "core.command.beep": {flag: true}
+    "core.command.cancel_printer_ready": {flag: true}
+    "core.command.disable_steppers": {flag: true}
+    "core.command.flash": {flag: true}
+    "core.command.flash#path": {flag: true, kind: "string", required: true}
+    "core.command.home": {flag: true}
+    "core.command.home#axis": {flag: true, kind: "string"}
+    "core.command.load_filament": {flag: true}
+    "core.command.load_filament#filament": {flag: true, kind: "string", required: true}
+    "core.command.mesh_bed_leveling": {flag: true}
+    "core.command.move_e": {flag: true}
+    "core.command.move_e#feedrate": {flag: true, kind: "number", default: "27"}
+    "core.command.move_e#length": {flag: true, kind: "number", required: true}
+    "core.command.pause_print": {flag: true}
+    "core.command.reset_printer": {flag: true}
+    "core.command.resume_print": {flag: true}
+    "core.command.set_bed_temperature": {flag: true}
+    "core.command.set_bed_temperature#bed_temperature": {flag: true, kind: "number", required: true}
+    "core.command.set_flow": {flag: true}
+    "core.command.set_flow#flow": {flag: true, kind: "integer", required: true}
+    "core.command.set_nozzle_temperature": {flag: true}
+    "core.command.set_nozzle_temperature#nozzle_temperature": {flag: true, kind: "number", required: true}
+    "core.command.set_nozzle_temperature#tool": {flag: true, kind: "integer"}
+    "core.command.set_printer_ready": {flag: true}
+    "core.command.set_speed": {flag: true}
+    "core.command.set_speed#speed": {flag: true, kind: "integer", required: true}
+    "core.command.start_print": {flag: true}
+    "core.command.start_print#path": {flag: true, kind: "string", required: true}
+    "core.command.stop_print": {flag: true}
+    "core.command.unload_filament": {flag: true}

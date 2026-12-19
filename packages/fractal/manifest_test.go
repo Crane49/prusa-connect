@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"reflect"
 	"strconv"
@@ -338,5 +339,51 @@ func TestTheManifestAsksForFiles(t *testing.T) {
 	got := asks{declared.Core, declared.Requires, declared.Permissions, declared.Needs}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("module.yaml asks for %+v, want %+v", got, want)
+	}
+}
+
+// TestTheManifestDeclaresTheBaselineOfThePrintersBelow: the devices block of
+// module.yaml holds the verbs the mapping table gives a printer below. The
+// host reads the baseline from module.yaml only, and serves device.announce
+// only to a module that has the block (ADR-20261219-5m2 rule 1).
+func TestTheManifestDeclaresTheBaselineOfThePrintersBelow(t *testing.T) {
+	t.Parallel()
+
+	document, err := os.ReadFile("module.yaml")
+	if err != nil {
+		t.Fatalf("read module.yaml: %v", err)
+	}
+
+	declared, err := manifest.Parse("module.yaml", document, yaml.Unmarshal)
+	if err != nil {
+		t.Fatalf("parse module.yaml: %v", err)
+	}
+
+	if declared.Devices == nil {
+		t.Fatal("module.yaml has no devices block, so the host does not serve device.announce")
+	}
+
+	reverse, err := mappingReverse()
+	if err != nil {
+		t.Fatalf("read the mapping table: %v", err)
+	}
+
+	want, err := json.Marshal(reverse.Baseline())
+	if err != nil {
+		t.Fatalf("marshal the baseline: %v", err)
+	}
+
+	var got, wanted any
+	if err = json.Unmarshal(declared.Devices.Baseline, &got); err != nil {
+		t.Fatalf("read devices.baseline: %v", err)
+	}
+
+	if err = json.Unmarshal(want, &wanted); err != nil {
+		t.Fatalf("read the baseline of the mapping: %v", err)
+	}
+
+	if !reflect.DeepEqual(got, wanted) {
+		t.Errorf("devices.baseline of module.yaml is\n%s\nand the mapping table gives\n%s",
+			declared.Devices.Baseline, want)
 	}
 }
