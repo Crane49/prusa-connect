@@ -31,7 +31,7 @@ const listed = async (source?: string[]): Promise<[string, string][]> => {
     query: { limit: 100, ...(source ? { source } : {}) },
   });
 
-  return page.items
+  return (page.items ?? [])
     .map((device): [string, string] => [
       device.serial,
       (device.source?.path ?? []).join('/'),
