@@ -38,12 +38,20 @@ const stubClient = (
 
       return Promise.resolve({
         subject: request.path.subject,
-        items: held.filter((g) => g.subject === request.path.subject),
+        items: held.filter(
+          (g) =>
+            g.subject === request.path.subject &&
+            g.object.startsWith('device:'),
+        ),
       });
     },
     writeGrant: (request) => {
       calls.writes.push(`+${request.body.relation}`);
-      const made = grant(request.body.relation, request.body.subject);
+      const made = {
+        object: `${request.path.object_type}:${request.path.object_id}`,
+        relation: request.body.relation,
+        subject: request.body.subject,
+      };
       held.push(made);
 
       return Promise.resolve(made);
@@ -55,6 +63,8 @@ const stubClient = (
       }
       const at = held.findIndex(
         (g) =>
+          g.object ===
+            `${request.path.object_type}:${request.path.object_id}` &&
           g.relation === request.query.relation &&
           g.subject === request.query.subject,
       );
@@ -186,5 +196,50 @@ describe('AccessGrants', () => {
 
     expect(store.loaded).toBe(false);
     expect(store.error?.status).toBe(403);
+  });
+
+  describe('control from a server above', () => {
+    const NODE = 'node:brno';
+    const storageViewer: Grant = {
+      object: 'resource_kind:storage',
+      relation: 'viewer',
+      subject: NODE,
+    };
+
+    it('writes operator on the printer and viewer on the storage', async () => {
+      const held: Grant[] = [];
+      const { client, calls } = stubClient(held);
+      const store = deviceStore(client);
+
+      expect(await store.setNodeControl('p1', NODE, true)).toBe(true);
+
+      expect(calls.writes).toEqual(['+operator', '+viewer']);
+      expect(held).toContainEqual(storageViewer);
+      expect(store.direct('p1', NODE)).toEqual(['operator']);
+    });
+
+    it('keeps the storage while another printer still lets the server in', async () => {
+      const held: Grant[] = [
+        grant('operator', NODE),
+        grant('operator', NODE, 'p2'),
+        storageViewer,
+      ];
+      const { client, calls } = stubClient(held);
+
+      await deviceStore(client).setNodeControl('p1', NODE, false);
+
+      expect(calls.writes).toEqual(['-operator']);
+      expect(held).toContainEqual(storageViewer);
+    });
+
+    it('withdraws the storage with the last printer', async () => {
+      const held: Grant[] = [grant('operator', NODE), storageViewer];
+      const { client, calls } = stubClient(held);
+
+      await deviceStore(client).setNodeControl('p1', NODE, false);
+
+      expect(calls.writes).toEqual(['-operator', '-viewer']);
+      expect(held).toEqual([]);
+    });
   });
 });

@@ -397,5 +397,6 @@
   "dashboard.settings.serverNote": "Serwer poniżej obejmuje każdy serwer pod nim.",
   "command.refused.remoteControl": "Serwer {server} nie pozwala na sterowanie z serwerów powyżej.",
   "printerDetailInfo.danger.sourced": "Ta drukarka należy do serwera {path}. Usuń ją tam.",
-  "printerDetailInfo.name.notSent": "Serwer {server} nie wysyła nazwy tej drukarki. Zaktualizuj serwer, aby zmienić jej nazwę stąd."
+  "printerDetailInfo.name.notSent": "Serwer {server} nie wysyła nazwy tej drukarki. Zaktualizuj serwer, aby zmienić jej nazwę stąd.",
+  "printerAccess.parentControl": "Zezwól na sterowanie z serwerów wyżej ({parent} i wszystkich serwerów nad nim)"
 }

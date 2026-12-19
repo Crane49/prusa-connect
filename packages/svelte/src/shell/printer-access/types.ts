@@ -34,6 +34,7 @@ export type AccessGrantsSource = Pick<
   | 'loaded'
   | 'loading'
   | 'setChoice'
+  | 'setNodeControl'
   | 'setOn'
 >;
 
@@ -88,6 +89,12 @@ export interface PrinterAccessCardProps {
   store?: ListingStore;
   /** Called once the caller has become the printer's owner. */
   onOwned?: (() => void) | undefined;
+  /**
+   * The Node ID of the server directly above this one, which the card offers
+   * to let control this printer. Absent while no link joins a server above,
+   * and for a printer of a server below.
+   */
+  parent?: string | undefined;
 }
 
 /** What the person page reads of the server's page of the fleet. */

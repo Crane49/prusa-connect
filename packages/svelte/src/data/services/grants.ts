@@ -62,3 +62,48 @@ export const applyAccessSteps = async (
     }
   }
 };
+
+/** The resource kind whose viewers may read this server's storage. */
+const STORAGE_KIND = 'storage';
+
+/**
+ * Lets a server above control one printer, or stops it. On writes operator on
+ * the printer and viewer on the storage, which a print from above reads its
+ * file through. Off withdraws the operator, and the storage viewer only once
+ * no other printer still lets that server in.
+ */
+export const applyNodeControl = async (
+  client: GrantsClient,
+  deviceId: string,
+  subject: string,
+  on: boolean,
+): Promise<void> => {
+  const device = { object_type: 'device' as const, object_id: deviceId };
+  const storage = {
+    object_type: 'resource_kind' as const,
+    object_id: STORAGE_KIND,
+  };
+  if (on) {
+    await client.writeGrant({
+      path: device,
+      body: { relation: 'operator', subject },
+    });
+    await client.writeGrant({
+      path: storage,
+      body: { relation: 'viewer', subject },
+    });
+
+    return;
+  }
+
+  await client.withdrawGrant({
+    path: device,
+    query: { relation: 'operator', subject },
+  });
+  const left = await readSubjectGrants(client, subject);
+  if (left.some((grant) => grant.relation === 'operator')) return;
+  await client.withdrawGrant({
+    path: storage,
+    query: { relation: 'viewer', subject },
+  });
+};

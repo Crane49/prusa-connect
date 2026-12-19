@@ -40,6 +40,34 @@
   />
 </Story>
 
+<Story name="Under A Server Above, Not Allowed" asChild>
+  <PrinterAccessCard
+    deviceId={PRINTER}
+    callerActions={ADMINISTER}
+    people={fakePeople()}
+    grants={fakeGrants({ ...grantsOnPrinter, 'user:jana': ['owner'] })}
+    self={SUBJECT}
+    parent="brno"
+    {store}
+  />
+</Story>
+
+<Story name="Under A Server Above, Allowed" asChild>
+  <PrinterAccessCard
+    deviceId={PRINTER}
+    callerActions={ADMINISTER}
+    people={fakePeople()}
+    grants={fakeGrants({
+      ...grantsOnPrinter,
+      'user:jana': ['owner'],
+      'node:brno': ['operator'],
+    })}
+    self={SUBJECT}
+    parent="brno"
+    {store}
+  />
+</Story>
+
 <Story name="A Change Is In Flight" asChild>
   <PrinterAccessCard
     deviceId={PRINTER}

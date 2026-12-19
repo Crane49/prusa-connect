@@ -59,6 +59,11 @@ export const fakeGrants = (
 
       return Promise.resolve();
     },
+    setNodeControl: (device, subject, on) => {
+      asked.push(`${device} ${subject} control ${on ? 'on' : 'off'}`);
+
+      return Promise.resolve(true);
+    },
     setOn: (device, subject, _role, on) => {
       asked.push(`${device} ${subject} ${on ? 'on' : 'off'}`);
 

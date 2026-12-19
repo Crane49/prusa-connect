@@ -397,5 +397,6 @@
   "dashboard.settings.serverNote": "Un servidor de abajo incluye cada servidor bajo él.",
   "command.refused.remoteControl": "El servidor {server} no permite el control desde los servidores superiores.",
   "printerDetailInfo.danger.sourced": "Esta impresora pertenece al servidor {path}. Quítala allí.",
-  "printerDetailInfo.name.notSent": "El servidor {server} no envía el nombre de esta impresora. Actualiza el servidor para cambiarle el nombre desde aquí."
+  "printerDetailInfo.name.notSent": "El servidor {server} no envía el nombre de esta impresora. Actualiza el servidor para cambiarle el nombre desde aquí.",
+  "printerAccess.parentControl": "Permitir el control desde los servidores superiores ({parent} y todos los servidores por encima)"
 }

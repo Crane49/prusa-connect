@@ -204,4 +204,39 @@ describe('Link', () => {
     expect(calls.read).toEqual(['fractal']);
     expect(store.items).toHaveLength(1);
   });
+
+  it('names the server above only while a link joins one', async () => {
+    const joined: LinkInstance = {
+      ...linkOf('up'),
+      node_path: 'hq/brno/lab',
+      uplink: { state: 'connected' },
+    };
+    const store = createLink(
+      stubClient([
+        linkOf('down'),
+        joined,
+        { ...joined, name: 'off', uplink: { state: 'not_configured' } },
+      ]).client,
+    );
+
+    expect(store.parent).toBeUndefined();
+    await store.load();
+
+    expect(store.parent).toBe('brno');
+  });
+
+  it('names no server above for a link that joins none', async () => {
+    const store = createLink(
+      stubClient([
+        {
+          ...linkOf('off'),
+          node_path: 'hq/lab',
+          uplink: { state: 'not_configured' },
+        },
+      ]).client,
+    );
+    await store.load();
+
+    expect(store.parent).toBeUndefined();
+  });
 });

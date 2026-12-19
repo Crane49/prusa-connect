@@ -7,6 +7,7 @@ import {
   isMadeUpNameOf,
   isReporting,
   notReportingSinceOf,
+  parentNodeOf,
   sourcePathOf,
 } from './remote';
 
@@ -124,5 +125,16 @@ describe('isMadeUpNameOf', () => {
         serial: '0000',
       }),
     ).toBe(false);
+  });
+});
+
+describe('parentNodeOf', () => {
+  it('reads the server directly above', () => {
+    expect(parentNodeOf('hq/brno/lab')).toBe('brno');
+  });
+
+  it('names none for a root, or before the link joined', () => {
+    expect(parentNodeOf('hq')).toBeUndefined();
+    expect(parentNodeOf(undefined)).toBeUndefined();
   });
 });

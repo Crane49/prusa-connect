@@ -5,6 +5,7 @@
   import {
     AccessGrants,
     type Camera,
+    createLink,
     Cameras,
     CameraSettings,
     DEVICE_REFRESH_FLOOR_MS,
@@ -28,6 +29,7 @@
     controlRefusedByOf,
     activeOf,
     projectCommand,
+    sourcePathOf,
     STATE_PATH,
     takesFileStraight,
     textAt,
@@ -188,6 +190,12 @@
       readDeviceGrants(grants, deviceId, signal),
     ),
   );
+  // The server above, which the Access card offers to let control a printer
+  // of this server. A caller who may not read the links is offered nothing.
+  const link = createLink(client);
+  $effect(() => {
+    void link.load();
+  });
   // The one transfers store of this printer, and this server's own storage,
   // are shared with the other pages that show them.
   const transfers = $derived(ctx.transfers(deviceId));
@@ -1352,6 +1360,9 @@
       grants={access}
       self={ctx.session.principal?.id}
       onOwned={() => void fleet.readDevice(deviceId)}
+      parent={device !== undefined && sourcePathOf(device) === undefined
+        ? link.parent
+        : undefined}
     />
   {/key}
 {/snippet}

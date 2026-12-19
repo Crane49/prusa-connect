@@ -71,3 +71,19 @@ export const isMadeUpNameOf = (device: Device): boolean => {
 
   return device.name === `${device.model} …${tail}`;
 };
+
+/**
+ * The server directly above this one, read from where this server sits in
+ * the tree (`root/…/above/here`). `undefined` for a root, and before the link
+ * has joined.
+ */
+export const parentNodeOf = (
+  nodePath: string | undefined,
+): string | undefined => {
+  const segments = nodePath?.split('/') ?? [];
+
+  return segments.length > 1 ? segments.at(-2) : undefined;
+};
+
+/** The subject a call from that server runs as here. */
+export const nodeSubjectOf = (nodeId: string): string => `node:${nodeId}`;

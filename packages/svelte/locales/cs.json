@@ -3632,5 +3632,6 @@
   "dashboard.settings.serverNote": "Server níž zahrnuje i všechny servery pod ním.",
   "command.refused.remoteControl": "Server {server} nepovoluje ovládání ze serverů nad ním.",
   "printerDetailInfo.danger.sourced": "Tahle tiskárna patří serveru {path}. Odeber ji tam.",
-  "printerDetailInfo.name.notSent": "Server {server} neposílá jméno této tiskárny. Aktualizuj ho, ať ji můžeš přejmenovat odsud."
+  "printerDetailInfo.name.notSent": "Server {server} neposílá jméno této tiskárny. Aktualizuj ho, ať ji můžeš přejmenovat odsud.",
+  "printerAccess.parentControl": "Povolit ovládání ze serverů výše ({parent} a všech serverů nad ním)"
 }
