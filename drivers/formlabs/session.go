@@ -63,7 +63,6 @@ type Session struct {
 	tracker  tracker
 	tree     map[string]json.RawMessage
 	failFrom time.Time
-	ip       string
 	lastFind time.Time
 }
 
@@ -100,7 +99,6 @@ func newSession(
 			wait:      2 * set.dashPoll,
 		},
 		tree: map[string]json.RawMessage{},
-		ip:   first.IPAddress,
 	}
 
 	if dash != nil {
@@ -239,10 +237,6 @@ func (s *Session) read(ctx context.Context) (localDevice, error) {
 
 	device, err := pick(list, s.printer)
 	if err == nil && device.IsConnected {
-		if device.IPAddress != "" {
-			s.ip = device.IPAddress
-		}
-
 		return device, nil
 	}
 
@@ -254,13 +248,17 @@ func (s *Session) read(ctx context.Context) (localDevice, error) {
 	if time.Since(s.lastFind) >= s.settings.discoverEvery {
 		s.lastFind = time.Now()
 
-		target := s.ip
-		if target == "" {
-			target = s.printer
+		if findErr := s.local.discover(ctx); findErr != nil {
+			return localDevice{}, errors.Join(err, findErr)
 		}
 
-		if findErr := s.local.discover(ctx, target); findErr != nil {
-			return localDevice{}, errors.Join(err, findErr)
+		// The search is over, so a printer it found is listed now.
+		if list, err = s.local.list(ctx); err != nil {
+			return localDevice{}, err
+		}
+
+		if device, err = pick(list, s.printer); err == nil && device.IsConnected {
+			return device, nil
 		}
 	}
 

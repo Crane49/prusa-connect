@@ -126,6 +126,7 @@ account covers 25 printers.
 | `PRINTER_NOT_FOUND` | the printer is off or not on the network, or PreFormServer lists more than one printer and the endpoint names none |
 | the printer goes offline after a minute | PreFormServer stopped answering. The server dials again on its own |
 | no print name | the Dashboard is not configured, or the printer is not on your account |
+| "dashboard_client_id and dashboard_client_secret were not accepted" in the log | copy both again from Developer Tools on the Dashboard, with no space before or after, or make a new API client |
 
 ## Test it
 

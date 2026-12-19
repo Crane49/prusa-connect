@@ -235,8 +235,8 @@ func startPreFormServer(t *testing.T, fixture string) string {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(body)
 	})
-	mux.HandleFunc("POST /v1/device/discover/", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"count":0,"devices":[]}`))
+	mux.HandleFunc("POST /v1/device/discover/", func(w http.ResponseWriter, r *http.Request) {
+		refuseANamedSearch(w, r)
 	})
 
 	server := httptest.NewServer(mux)
@@ -289,4 +289,18 @@ func TestTheProfileFileCoversTheDeclaredModel(t *testing.T) {
 			}
 		}
 	}
+}
+
+// refuseANamedSearch answers a discovery request the way PreFormServer 3.66
+// does: 400 for one that names a printer, seen on 2026-12-19, and an empty
+// list for a search of the whole network.
+func refuseANamedSearch(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["printer"] != nil {
+		w.WriteHeader(http.StatusBadRequest)
+
+		return
+	}
+
+	_, _ = w.Write([]byte(`{"count":0,"devices":[]}`))
 }

@@ -1,6 +1,7 @@
 package formlabs
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +18,15 @@ import (
 type switchable struct {
 	body atomic.Pointer[[]byte]
 	down atomic.Bool
+	// lost is a PreFormServer that has restarted: it lists only its virtual
+	// printers until a search of the network finds the real one again.
+	lost     atomic.Bool
+	searches atomic.Int32
 }
+
+// virtualOnly is a list with no real printer, as a PreFormServer that has just
+// started answers.
+const virtualOnly = `{"count":1,"devices":[{"id":"Form 4","product_name":"Form 4","connection_type":"VIRTUAL"}]}`
 
 func (s *switchable) serve(t *testing.T, fixture string) preform {
 	t.Helper()
@@ -32,9 +41,25 @@ func (s *switchable) serve(t *testing.T, fixture string) preform {
 			return
 		}
 
+		if s.lost.Load() {
+			_, _ = w.Write([]byte(virtualOnly))
+
+			return
+		}
+
 		_, _ = w.Write(*s.body.Load())
 	})
-	mux.HandleFunc("POST "+discoverPath, func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("POST "+discoverPath, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["printer"] != nil {
+			// PreFormServer 3.66 refuses a search that names a printer.
+			w.WriteHeader(http.StatusBadRequest)
+
+			return
+		}
+
+		s.searches.Add(1)
+		s.lost.Store(false)
 		_, _ = w.Write([]byte(`{"count":0,"devices":[]}`))
 	})
 
@@ -216,3 +241,29 @@ func TestAPrinterGoneLongerThanTheGraceEndsTheSession(t *testing.T) {
 }
 
 func nopLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
+
+// TestAPrinterPreFormServerForgotIsFoundAgain is a PreFormServer that
+// restarted mid-session, seen on 2026-12-19: it lists no real printer until a
+// search of the network, and it refuses a search that names one. The session
+// searches once and goes on, with no state change in between.
+func TestAPrinterPreFormServerForgotIsFoundAgain(t *testing.T) {
+	t.Parallel()
+
+	server := &switchable{}
+	local := server.serve(t, "1-idle.json")
+	session := startSession(t, local, settings{
+		poll: 20 * time.Millisecond, dashPoll: time.Minute, grace: time.Minute,
+		discoverEvery: 0,
+	})
+
+	until(t, session, cartridgesRoot+"0400000000c001/remaining_ml")
+
+	server.use(t, "2-printing-88min.json")
+	server.lost.Store(true)
+
+	until(t, session, connectorapi.JobIDPath)
+
+	if got := server.searches.Load(); got < 1 {
+		t.Fatalf("the session found the printer again after %d searches; it should have searched", got)
+	}
+}

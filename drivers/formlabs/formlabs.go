@@ -319,7 +319,7 @@ func find(ctx context.Context, local preform, want string) (localDevice, error) 
 		return device, nil
 	}
 
-	if discoverErr := local.discover(ctx, want); discoverErr != nil {
+	if discoverErr := local.discover(ctx); discoverErr != nil {
 		return localDevice{}, discoverErr
 	}
 
