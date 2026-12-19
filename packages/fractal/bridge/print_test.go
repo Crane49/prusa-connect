@@ -770,6 +770,11 @@ func TestPrintFileAsksTheHostFirst(t *testing.T) {
 				t.Fatalf("read the devices: %v", err)
 			}
 
+			// The listing asks for RemoteControl1.allowed. Only the call counts.
+			tc.access.mu.Lock()
+			tc.access.asked = nil
+			tc.access.mu.Unlock()
+
 			_, err = node.owner(t, "Printer1", instanceOne).Invoke(t.Context(),
 				fractalnode.Call{Method: "PrintFile", Params: raws(strconv.Quote(cubeURL())), Caller: "hq"})
 
@@ -835,4 +840,67 @@ func textOf(code fractal.Code) string {
 	text, _ := bridge.TextOf(code)
 
 	return text
+}
+
+// TestRemoteControlIsWhatTheHostAnswersForTheNodeAbove: RemoteControl1.allowed
+// is whether the principal of the node above may operate the printer, asked
+// again at every listing. With no answer the property is left out.
+func TestRemoteControlIsWhatTheHostAnswersForTheNodeAbove(t *testing.T) {
+	t.Parallel()
+
+	access := &fakeAccess{allow: map[string]bool{"operate": true}}
+	node := newNode()
+
+	made, err := bridge.New(bridge.Config{
+		Fleet: newFleet(printer(printerOne, telemetry())), Nodes: node, Mapping: mapping(t),
+		Principal: func(fractal.NodePath) string { return "node:hq" }, Access: access,
+		Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatalf("build the bridge: %v", err)
+	}
+
+	allowed := func() string {
+		if err := made.Sync(t.Context()); err != nil {
+			t.Fatalf("read the devices: %v", err)
+		}
+
+		props, _, err := node.owner(t, "RemoteControl1", instanceOne).Snapshot(t.Context())
+		if err != nil {
+			t.Fatalf("Snapshot returned an error: %v", err)
+		}
+
+		value, sent := props["allowed"]
+		if !sent {
+			return "left out"
+		}
+
+		return string(value)
+	}
+
+	if got := allowed(); got != "true" {
+		t.Errorf("with operate granted, allowed is %s, want true", got)
+	}
+
+	access.mu.Lock()
+	access.allow = nil
+	access.mu.Unlock()
+
+	if got := allowed(); got != "false" {
+		t.Errorf("after operate was revoked, allowed is %s, want false", got)
+	}
+
+	access.mu.Lock()
+	access.err = accessapi.ErrUnknownSubject
+	asked := access.asked[0]
+	access.mu.Unlock()
+
+	if got := allowed(); got != "left out" {
+		t.Errorf("with no answer, allowed is %s, want it left out", got)
+	}
+
+	want := accessapi.CheckParams{Subject: "node:hq", Action: "operate", ObjectType: "device", ObjectID: printerOne}
+	if asked != want {
+		t.Errorf("the host was asked %+v, want %+v", asked, want)
+	}
 }

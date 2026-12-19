@@ -687,6 +687,10 @@ is connected in `Presence1`. When the server above writes a new name, the
 module renames the printer on your server with the same principal as a
 command. A server that predates the rename refuses it.
 
+`RemoteControl1.allowed` tells the server above whether your server lets it
+operate a printer. The module asks your server again at every listing of the
+printers, so a permission you take away shows within `resync_interval`.
+
 ## Permissions for commands from the server above
 
 When the server above sends a command, for example "pause this print", the

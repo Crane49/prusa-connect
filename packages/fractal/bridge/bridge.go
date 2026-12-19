@@ -11,7 +11,8 @@
 // back when the printer is away.
 //
 // The bridge checks no permission. It sends each command to the host with a
-// principal, and the host decides.
+// principal, and the host decides. It asks the host only to publish
+// RemoteControl1.allowed, and to refuse a print before a fetch.
 package bridge
 
 import (
@@ -437,6 +438,7 @@ func (b *Bridge) observe(ctx context.Context, device deviceapi.Device) {
 	}
 
 	node, err := b.nodes.Node(ctx, device.ID)
+	device.State = b.remoteControl(ctx, device.ID, device.State)
 
 	b.mu.Lock()
 	defer b.mu.Unlock()

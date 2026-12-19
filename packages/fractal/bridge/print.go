@@ -16,6 +16,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/event"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	sdkfiles "github.com/prusa3d/prusa-connect/sdk/fractal/files"
+	"github.com/prusa3d/prusa-connect/sdk/fractal/schema"
 )
 
 // The outcomes FetchCounts counts a print of a fractal URL under.
@@ -87,6 +88,42 @@ const (
 	objectKind        = "resource_kind"
 	kindStorage       = "storage"
 )
+
+// remoteControlKey is the key of the state tree where the bridge keeps the
+// answer of remoteControl. No printer path has it, because every printer path
+// starts with "/".
+const remoteControlKey = "remote_control"
+
+// remoteControl asks the host whether a command from the node above may run
+// on one device, as the principal of a requested change. It returns state
+// with the answer under remoteControlKey, and a copy, so the host's record is
+// not written. With no Access, or on an error, the answer is left out.
+func (b *Bridge) remoteControl(
+	ctx context.Context, device string, state map[string]json.RawMessage,
+) map[string]json.RawMessage {
+	if b.access == nil {
+		return state
+	}
+
+	decision, err := b.access.Check(ctx, accessapi.CheckParams{
+		Subject: b.principal(""), Action: actionOperate, ObjectType: objectDevice, ObjectID: device,
+	})
+	if err != nil {
+		b.log.WarnContext(ctx, "the host could not say whether the node above may control a printer",
+			"device", device, "error", err.Error())
+
+		return state
+	}
+
+	out := maps.Clone(state)
+	if out == nil {
+		out = make(map[string]json.RawMessage, 1)
+	}
+
+	out[remoteControlKey] = schema.RawBool(decision.Allowed)
+
+	return out
+}
 
 // mayPrint asks the host what device.print asks, to refuse before the fetch.
 // On any error from the host it allows, and device.print decides afterwards.

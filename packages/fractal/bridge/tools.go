@@ -21,12 +21,17 @@ const (
 	deriveActiveSlot = "activeSlot"
 	// deriveConnected is whether the device is connected to this server.
 	deriveConnected = "connected"
+	// deriveRemoteControl is whether a command from the node above may run on
+	// the device, as the host last answered.
+	deriveRemoteControl = "remoteControl"
 )
 
 // derivations is every name a "derive" member may take.
 //
 //nolint:gochecknoglobals // a fixed set, read-only after init.
-var derivations = map[string]struct{}{deriveHeadMaterial: {}, deriveActiveSlot: {}, deriveConnected: {}}
+var derivations = map[string]struct{}{
+	deriveHeadMaterial: {}, deriveActiveSlot: {}, deriveConnected: {}, deriveRemoteControl: {},
+}
 
 // firstHead is the head every printer has. A machine with one nozzle reports
 // it as head 0.
@@ -44,6 +49,10 @@ func derive(name string, device deviceapi.Device, tool connectorapi.ToolID) (jso
 		return activeSlot(tree)
 	case deriveConnected:
 		return schema.RawBool(device.Connected), true
+	case deriveRemoteControl:
+		raw, ok := device.State[remoteControlKey]
+
+		return raw, ok
 	}
 
 	return nil, false

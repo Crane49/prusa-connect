@@ -74,6 +74,11 @@
       "properties": [{ "name": "connected", "derive": "connected" }]
     },
     {
+      "interface": "RemoteControl1",
+      "instance": "1",
+      "properties": [{ "name": "allowed", "derive": "remoteControl" }]
+    },
+    {
       "interface": "UpgradableDevice1",
       "instance": "1",
       "properties": [
@@ -268,10 +273,6 @@
     {
       "interface": "DeviceIssues1",
       "reason": "The bridge does not publish the issues of a printer yet."
-    },
-    {
-      "interface": "RemoteControl1",
-      "reason": "The bridge does not publish whether the server above may control a printer yet."
     },
     {
       "interface": "Camera1",

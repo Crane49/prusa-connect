@@ -122,6 +122,7 @@ func TestAnInstanceIsNumberedOnItsNode(t *testing.T) {
 		"Device1":           instanceOne,
 		"DeviceName1":       instanceOne,
 		"Presence1":         instanceOne,
+		"RemoteControl1":    instanceOne,
 		"UpgradableDevice1": instanceOne,
 		"Printer1":          instanceOne,
 		"FDMPrinter1":       instanceOne,
