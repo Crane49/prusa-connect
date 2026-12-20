@@ -5,6 +5,7 @@ import (
 	"math"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
@@ -35,7 +36,36 @@ const (
 	printMaterialPath   = "/formlabs/print/material_name"
 	printVolumePath     = "/formlabs/print/volume_ml"
 	printRunStatusPath  = "/formlabs/print/run_status"
+
+	// What only the Dashboard reports about the printer.
+	temperaturePath      = "/formlabs/temperature"
+	buildPlatformPath    = "/formlabs/build_platform"
+	dashboardReadyPath   = "/formlabs/dashboard/ready_to_print"
+	dashboardPingPath    = "/formlabs/dashboard/last_ping"
+	tankNamePath         = "/formlabs/tank/name"
+	tankPrintTimePath    = "/formlabs/tank/print_time_s"
+	tankFirstFillPath    = "/formlabs/tank/first_fill"
+	previousNamePath     = "/formlabs/previous/name"
+	previousOutcomePath  = "/formlabs/previous/outcome"
+	previousFinishedPath = "/formlabs/previous/finished_at"
+	recentEventsPath     = "/formlabs/events"
 )
+
+// The Dashboard's events the tree carries, newest first, and the longest
+// message kept of each. A message is Formlabs' text for a person to read.
+const (
+	eventsShown   = 5
+	eventMaxRunes = 280
+)
+
+// treeEvent is one Dashboard event as the tree carries it.
+type treeEvent struct {
+	At      string `json:"at,omitempty"`
+	Type    string `json:"type,omitempty"`
+	Label   string `json:"label,omitempty"`
+	Action  string `json:"action,omitempty"`
+	Message string `json:"message,omitempty"`
+}
 
 // cartridgeID is the spelling a cartridge id must have to become a path
 // segment. Formlabs' ids are hexadecimal; anything else is left out rather
@@ -127,12 +157,33 @@ func dashboardTree(put func(string, any), r reading, v view) {
 		return
 	}
 
-	putText(put, dashboardStatusPath, r.dash.PrinterStatus.Status)
+	status := r.dash.PrinterStatus
+	putText(put, dashboardStatusPath, status.Status)
 	putText(put, dashboardAliasPath, r.dash.Alias)
+	putLoose(put, dashboardReadyPath, status.ReadyToPrint)
+	putLoose(put, buildPlatformPath, status.BuildPlatformContents)
+	putLoose(put, dashboardPingPath, status.LastPingedAt)
 
-	if tank := r.dash.TankStatus; tank != nil && tank.Tank != nil && tank.Tank.LayersPrinted != nil {
-		put(tankLayersPath, *tank.Tank.LayersPrinted)
+	if celsius, ok := status.CurrentTemperature.get(); ok && !math.IsNaN(celsius) && !math.IsInf(celsius, 0) {
+		put(temperaturePath, math.Round(celsius*10)/10)
 	}
+
+	if tank := r.dash.TankStatus; tank != nil && tank.Tank != nil {
+		if tank.Tank.LayersPrinted != nil {
+			put(tankLayersPath, *tank.Tank.LayersPrinted)
+		}
+
+		putLoose(put, tankNamePath, tank.Tank.DisplayName)
+		putLoose(put, tankFirstFillPath, tank.Tank.FirstFillDate)
+
+		if ms, ok := tank.Tank.PrintTimeMS.get(); ok && ms >= 0 {
+			put(tankPrintTimePath, wholeSeconds(time.Duration(ms*float64(time.Millisecond))))
+		}
+	}
+
+	cartridgeSlots(put, r)
+	previousRun(put, r, v)
+	recentEvents(put, r.events)
 
 	run := r.run()
 	if !v.sameRun || run == nil {
@@ -152,6 +203,79 @@ func dashboardTree(put func(string, any), r reading, v view) {
 
 	if run.VolumeML != nil {
 		put(printVolumePath, roundML(*run.VolumeML))
+	}
+}
+
+// cartridgeSlots adds the Dashboard's slot and name to each cartridge
+// PreFormServer listed under the same id. A cartridge only the Dashboard lists
+// is left out, so the two never disagree on how many there are.
+func cartridgeSlots(put func(string, any), r reading) {
+	slots, _ := r.dash.CartridgeStatus.get()
+
+	for _, slot := range slots {
+		cartridge, ok := slot.Cartridge.get()
+		if !ok {
+			continue
+		}
+
+		id, _ := cartridge.Serial.get()
+		if _, listed := r.local.Cartridges[id]; !listed || !cartridgeID.MatchString(id) {
+			continue
+		}
+
+		root := cartridgesRoot + id + "/"
+		putLoose(put, root+"slot", slot.Slot)
+		putLoose(put, root+"name", cartridge.DisplayName)
+
+		if empty, known := cartridge.IsEmpty.get(); known {
+			put(root+"empty", empty)
+		}
+	}
+}
+
+// previousRun adds the print before this one, when the Dashboard names one
+// that is not the print on the printer now.
+func previousRun(put func(string, any), r reading, v view) {
+	run, ok := r.dash.PreviousPrintRun.get()
+	if !ok || run.GUID == "" || (v.job != nil && v.job.id == run.GUID) {
+		return
+	}
+
+	putText(put, previousNamePath, run.Name)
+	putText(put, previousOutcomePath, run.outcome())
+	putLoose(put, previousFinishedPath, run.PrintFinishedAt)
+}
+
+// recentEvents adds the newest events, each message cut to eventMaxRunes.
+func recentEvents(put func(string, any), events []dashboardEvent) {
+	if len(events) == 0 {
+		return
+	}
+
+	shown := make([]treeEvent, 0, min(len(events), eventsShown))
+
+	for _, event := range events[:min(len(events), eventsShown)] {
+		at, _ := event.CreatedAt.get()
+		kind, _ := event.Type.get()
+		label, _ := event.TypeLabel.get()
+		action, _ := event.Action.get()
+		message, _ := event.Message.get()
+
+		if runes := []rune(message); len(runes) > eventMaxRunes {
+			message = string(runes[:eventMaxRunes]) + "…"
+		}
+
+		shown = append(shown, treeEvent{At: at, Type: kind, Label: label, Action: action, Message: message})
+	}
+
+	put(recentEventsPath, shown)
+}
+
+// putLoose writes a text the Web API sent. A word ending in _NOT_SUPPORTED is
+// the Web API saying the printer has no such reading, so it is left out.
+func putLoose(put func(string, any), path string, value loose[string]) {
+	if text, ok := value.get(); ok && !strings.HasSuffix(text, "_NOT_SUPPORTED") {
+		putText(put, path, text)
 	}
 }
 

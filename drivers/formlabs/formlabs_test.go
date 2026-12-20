@@ -72,10 +72,11 @@ func TestTheDeclaredDefaultsAreTheOnesTheCodeUses(t *testing.T) {
 	t.Parallel()
 
 	want := map[string]string{
-		"timeout":            formlabs.DefaultTimeout.String(),
-		"poll_interval":      formlabs.DefaultPollInterval.String(),
-		"dashboard_interval": formlabs.DefaultDashboardInterval.String(),
-		"dashboard_url":      formlabs.DefaultDashboardURL,
+		"timeout":                   formlabs.DefaultTimeout.String(),
+		"poll_interval":             formlabs.DefaultPollInterval.String(),
+		"dashboard_interval":        formlabs.DefaultDashboardInterval.String(),
+		"dashboard_events_interval": formlabs.DefaultEventsInterval.String(),
+		"dashboard_url":             formlabs.DefaultDashboardURL,
 	}
 
 	for _, option := range formlabs.Doc().Options {
@@ -126,11 +127,12 @@ func TestConfigBlocks(t *testing.T) {
 		ok     bool
 	}{
 		"empty":                       {`{}`, true},
-		"every key":                   {`{"timeout":"3s","poll_interval":"5s","dashboard_client_id":"a","dashboard_client_secret":"b","dashboard_interval":"2m","dashboard_url":"https://api.formlabs.com"}`, true},
+		"every key":                   {`{"timeout":"3s","poll_interval":"5s","dashboard_client_id":"a","dashboard_client_secret":"b","dashboard_interval":"2m","dashboard_events_interval":"5m","dashboard_url":"https://api.formlabs.com"}`, true},
 		"a loopback test dashboard":   {`{"dashboard_url":"http://127.0.0.1:9999"}`, true},
 		"a timeout that is not one":   {`{"timeout":"soon"}`, false},
 		"a poll faster than 2s":       {`{"poll_interval":"1s"}`, false},
 		"a dashboard faster than 30s": {`{"dashboard_interval":"10s"}`, false},
+		"events faster than 30s":      {`{"dashboard_events_interval":"10s"}`, false},
 		"an id with no secret":        {`{"dashboard_client_id":"a"}`, false},
 		"a secret with no id":         {`{"dashboard_client_secret":"b"}`, false},
 		"a dashboard over plain http": {`{"dashboard_url":"http://api.formlabs.com"}`, false},
