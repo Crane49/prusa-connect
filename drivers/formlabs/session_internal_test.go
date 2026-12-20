@@ -1,6 +1,7 @@
 package formlabs
 
 import (
+	"bytes"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -78,6 +79,47 @@ func (s *switchable) use(t *testing.T, fixture string) {
 	}
 
 	s.body.Store(&body)
+}
+
+// recordedFirmware is the version the Form Studio 1 ran when the fixtures were
+// read.
+const recordedFirmware = "1.1.0-3210"
+
+// useFirmware serves fixture as a printer that runs version instead.
+func (s *switchable) useFirmware(t *testing.T, fixture, version string) {
+	t.Helper()
+
+	s.use(t, fixture)
+
+	body := bytes.ReplaceAll(*s.body.Load(), []byte(`"`+recordedFirmware+`"`), []byte(`"`+version+`"`))
+	if bytes.Equal(body, *s.body.Load()) {
+		t.Fatalf("%s names no printer on firmware %s", fixture, recordedFirmware)
+	}
+
+	s.body.Store(&body)
+}
+
+// closed reads patches until the state channel closes, and answers every
+// patch read on the way.
+func closed(t *testing.T, s *Session) []connectorapi.StatePatch {
+	t.Helper()
+
+	var got []connectorapi.StatePatch
+
+	deadline := time.After(10 * time.Second)
+
+	for {
+		select {
+		case patch, ok := <-s.State():
+			if !ok {
+				return got
+			}
+
+			got = append(got, patch)
+		case <-deadline:
+			t.Fatalf("the session is still open; read %v", got)
+		}
+	}
 }
 
 func startSession(t *testing.T, local preform, set settings) *Session {
@@ -265,5 +307,53 @@ func TestAPrinterPreFormServerForgotIsFoundAgain(t *testing.T) {
 
 	if got := server.searches.Load(); got < 1 {
 		t.Fatalf("the session found the printer again after %d searches; it should have searched", got)
+	}
+}
+
+// TestNewFirmwareEndsTheSession is a printer updated while the server runs,
+// seen on 2026-12-20: PreFormServer answered through the update, so the old
+// version stayed on the printer's page until the service restarted. Ending
+// the session makes the host dial again, and Connect reads the new version.
+func TestNewFirmwareEndsTheSession(t *testing.T) {
+	t.Parallel()
+
+	server := &switchable{}
+	local := server.serve(t, "1-idle.json")
+	session := startSession(t, local, settings{
+		poll: 20 * time.Millisecond, dashPoll: time.Minute, grace: time.Minute, discoverEvery: time.Minute,
+	})
+
+	until(t, session, cartridgesRoot+"0400000000c001/remaining_ml")
+	server.useFirmware(t, "1-idle.json", "1.1.1-3226")
+
+	closed(t, session)
+}
+
+// TestAPrintKeepsItsSessionThroughNewFirmware ends the session only once the
+// print is over, so the host reads the print's end before the printer leaves.
+func TestAPrintKeepsItsSessionThroughNewFirmware(t *testing.T) {
+	t.Parallel()
+
+	server := &switchable{}
+	local := server.serve(t, "2-printing-88min.json")
+	session := startSession(t, local, settings{
+		poll: 20 * time.Millisecond, dashPoll: time.Minute, grace: time.Minute, discoverEvery: time.Minute,
+	})
+
+	until(t, session, connectorapi.JobIDPath)
+	server.useFirmware(t, "3-printing-61min.json", "1.1.1-3226")
+
+	// The new time left proves a poll read the new version while printing.
+	for {
+		left, _ := valueOf(t, until(t, session, connectorapi.JobTimeRemainingPath), connectorapi.JobTimeRemainingPath)
+		if left == "3650" {
+			break
+		}
+	}
+
+	server.useFirmware(t, "6-done.json", "1.1.1-3226")
+
+	if state, _ := valueOf(t, closed(t, session), statePath); state != `"FINISHED"` {
+		t.Fatalf("the print ended as %s before the session closed, want FINISHED", state)
 	}
 }
