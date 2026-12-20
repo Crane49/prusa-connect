@@ -15,10 +15,12 @@ import tree from './suite.ts';
 
 let browser: Browser;
 let hq: Server;
+let brno: Server;
 
 beforeAll(async () => {
   browser = await chromium.launch();
   hq = await server(tree, 'hq');
+  brno = await server(tree, 'brno');
 });
 
 afterAll(async () => {
@@ -80,5 +82,47 @@ describe('the printers of the servers below hq', () => {
       fullPage: true,
     });
     await page.context().close();
+  });
+
+  it('list the files of their storages on hq, once their server lets hq operate them', async () => {
+    const idOn = async (at: Server, serial: string): Promise<string> => {
+      const page = await at.core.listDevices({ query: { limit: 100 } });
+      const id = (page.items ?? []).find((one) => one.serial === serial)?.id;
+      if (id === undefined) throw new Error(`${at.name} lists no ${serial}`);
+
+      return id;
+    };
+
+    // brno lists a folder to hq only when hq may operate the printer.
+    const onBrno = await idOn(brno, 'BRNO1-0000');
+    await brno.core.writeGrant({
+      path: { object_type: 'device', object_id: onBrno },
+      body: { relation: 'operator', subject: 'node:hq' },
+    });
+
+    const onHq = await idOn(hq, 'BRNO1-0000');
+    await expect
+      .poll(async () => {
+        const storages = await hq.core.listDeviceStorages({
+          path: { device_id: onHq },
+        });
+
+        return storages.items.map((one) => one.name);
+      }, SETTLE)
+      .toEqual(['usb']);
+
+    // The simulator holds examples/benchy.bgcode on its USB drive. hq keeps
+    // the first listing it read of a folder, and nothing tells it that the
+    // folder changed below, so each poll reads the folder again.
+    await expect
+      .poll(async () => {
+        const listing = await hq.core.listDeviceFiles({
+          path: { device_id: onHq },
+          query: { path: 'usb/examples', refresh: true },
+        });
+
+        return listing.items.map((one) => one.path);
+      }, SETTLE)
+      .toEqual(['usb/examples/benchy.bgcode']);
   });
 });
