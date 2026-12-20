@@ -143,9 +143,10 @@ export {
 } from './state-paths';
 export {
   mayControl,
+  mayListFiles,
   mayTakeFilament,
   mayTakeFiles,
-  onlyReadsStatus,
+  onlyReads,
 } from './offers';
 export {
   cartridgeFill,

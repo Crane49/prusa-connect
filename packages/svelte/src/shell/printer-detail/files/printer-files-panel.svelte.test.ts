@@ -1113,6 +1113,32 @@ describe('PrinterFilesPanel', () => {
     ).toHaveLength(0);
   });
 
+  // A printer whose verbs are all reads lists its files and takes none, so it
+  // has no upload area and no reason for one under the listing.
+  it('draws no upload for a printer that only reads its files', async () => {
+    await render(PrinterFilesPanel, {
+      props: props({
+        device: {
+          ...printer(),
+          capabilities: [
+            'core.command.send_state_info',
+            'core.command.send_info',
+            'core.command.send_file_info',
+          ],
+        },
+        onUpload: () => undefined,
+        uploadBlock: 'noServerStorage',
+      }),
+    });
+
+    await expect.element(page.getByRole('table')).toBeVisible();
+    expect(page.getByText('Upload to usb').elements()).toHaveLength(0);
+    expect(page.getByText('Choose files').elements()).toHaveLength(0);
+    expect(
+      page.getByText('This server has nowhere to keep an upload').elements(),
+    ).toHaveLength(0);
+  });
+
   it('renders a refusal with the registry code and the server line', async () => {
     const fault = Object.assign(new Error('the printer is not answering'), {
       code: 'core.device/NOT_FOUND',

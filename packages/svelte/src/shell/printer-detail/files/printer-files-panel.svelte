@@ -7,6 +7,7 @@
   import {
     type CommandProjection,
     LIFECYCLE_TRANSITIONS,
+    mayTakeFiles,
     projectCommand,
     STATE_PATH,
     textAt,
@@ -196,8 +197,12 @@
   // The empty path is where the panel waits for the drives.
   const canCreateFolder = $derived(!atRoot && allows(CREATE_FOLDER));
 
+  // A printer that only reads lists its files and takes none, so it has no
+  // upload area and no reason under the listing for one.
+  const takesFiles = $derived(mayTakeFiles(device));
+
   // The taker itself rather than a flag.
-  const dropzone = $derived(atRoot ? undefined : onUpload);
+  const dropzone = $derived(atRoot || !takesFiles ? undefined : onUpload);
 
   /** The drive the open folder is on, which is its first path segment. */
   const drive = $derived(files.directory.split('/')[0] ?? '');
@@ -229,7 +234,7 @@
 
   // The root says why on the listing itself, where the drives would be.
   const blocked = $derived(
-    atRoot || dropzone !== undefined ? undefined : uploadBlock,
+    atRoot || !takesFiles || dropzone !== undefined ? undefined : uploadBlock,
   );
 
   // The rule divides the upload from the listing or it divides nothing.
