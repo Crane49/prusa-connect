@@ -172,6 +172,10 @@ var Keys = map[string]config.Key{
 		Doc: "The manifest's require, each checked before a start: a capability, a core range, another " +
 			"module with a range, or a request header the manifest marks required.",
 	},
+	"resources.<kind>.<name>.module.devices.baseline": {
+		Doc: "The verbs every printer a link module announces may accept, from the manifest's devices " +
+			"block. The install records it.",
+	},
 	"resources.<kind>.<name>.module.suggests": {
 		Doc: "The modules this module works better with, each with the reason, from the manifest's suggest. " +
 			"A suggestion installs nothing.",
