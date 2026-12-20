@@ -136,6 +136,23 @@ func TestAModuleExitLeavesItsPrintersDeparted(t *testing.T) {
 	require.Equal(t, id, link.announce(t, zabovresky, "hq"))
 }
 
+// A module that starts again announces its printers again at once, and the
+// fleet may still hold the session of the ended process. The printer arrives
+// again once that session is let go, and the announce is not lost.
+func TestARestartedModuleBringsItsPrinterBackBeforeTheOldSessionEnds(t *testing.T) {
+	t.Parallel()
+
+	plane := planeOn(t, newGraph(t))
+	link := linkOn(t, plane)
+
+	id := link.announce(t, zabovresky, "hq")
+
+	link.stop()
+
+	again := link.restart(t)
+	require.Equal(t, id, again.announce(t, zabovresky, "hq"))
+}
+
 // ADR-20261219-5m2 rule 10: lost ends the session and the printer departs. It
 // is not retired.
 func TestALostPrinterDeparts(t *testing.T) {

@@ -419,6 +419,12 @@ type sourced struct {
 	unit string
 	stop context.CancelFunc
 	done chan struct{}
+	// gone closes when the module process that serves the session ends. It
+	// is nil until the session is dialled.
+	gone <-chan struct{}
+	// after is the session of the same device from an ended module process,
+	// which the fleet still holds. This one arrives once that one is let go.
+	after *sourced
 }
 
 // Announce starts the device's session and answers at once. The module serves
@@ -437,16 +443,22 @@ func (s *linkSource) Announce(_ context.Context, announced driverwire.AnnouncePa
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if one, held := s.held[announced.Key]; held {
-		select {
-		case <-one.done:
-		default:
+	var after *sourced
+
+	if one, held := s.held[announced.Key]; held && !closed(one.done) {
+		if one.gone == nil || !closed(one.gone) {
 			return nil // the same device, and its session is held
 		}
+
+		// A module that started again announces its devices again, and the
+		// fleet may not have let the session of the ended process go yet.
+		after = one
 	}
 
 	ctx, stop := context.WithCancel(fleet.life)
-	one := &sourced{unit: sourcedUnit(s.instance, relativeKey(announced)), stop: stop, done: make(chan struct{})}
+	one := &sourced{
+		unit: sourcedUnit(s.instance, relativeKey(announced)), stop: stop, done: make(chan struct{}), after: after,
+	}
 	s.held[announced.Key] = one
 
 	go s.serve(ctx, announced.Key, one, baseline)
@@ -465,7 +477,16 @@ func (s *linkSource) serve(ctx context.Context, key string, one *sourced, baseli
 	fleet, base, _ := s.parent.bound()
 	log := base.With("resource", s.instance.String(), "key", key)
 
-	session, err := s.connect(ctx, key, one.unit, baseline)
+	if one.after != nil {
+		select {
+		case <-one.after.done:
+			one.after = nil
+		case <-ctx.Done():
+			return
+		}
+	}
+
+	session, err := s.connect(ctx, key, one, baseline)
 	if err != nil {
 		log.WarnContext(ctx, "a printer a link module announced could not be reached", "error", err.Error())
 
@@ -506,7 +527,7 @@ func (s *linkSource) serve(ctx context.Context, key string, one *sourced, baseli
 // connect opens the session at the key, under the unit id the host binds it
 // to. The deadline covers the call and not the session.
 func (s *linkSource) connect(
-	ctx context.Context, key string, unit string, baseline connectorapi.Set,
+	ctx context.Context, key string, one *sourced, baseline connectorapi.Set,
 ) (connectorapi.Session, error) {
 	dialCtx, done := context.WithTimeout(ctx, supervisor.DefaultStartTimeout)
 	defer done()
@@ -516,13 +537,27 @@ func (s *linkSource) connect(
 		return nil, err
 	}
 
+	s.mu.Lock()
+	one.gone = gone
+	s.mu.Unlock()
+
 	session, err := s.parent.client(s.instance).Connect(dialCtx, peer, gone,
 		connectorapi.Endpoint{Address: key}, baseline.Clone())
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", s.instance, err)
 	}
 
-	return &sourcedSession{Session: session, unit: unit}, nil
+	return &sourcedSession{Session: session, unit: one.unit}, nil
+}
+
+// closed is whether the channel is closed.
+func closed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
 }
 
 // forget drops a device whose session has ended, unless an announce has
