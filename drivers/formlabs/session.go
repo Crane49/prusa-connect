@@ -55,8 +55,11 @@ type Session struct {
 	patches  chan connectorapi.StatePatch
 	readings chan localDevice
 	dashNow  chan struct{}
-	dashLast atomic.Pointer[dashSnapshot]
-	dropped  atomic.Uint64
+	// dashFresh tells run the Dashboard has answered, so a print waiting for
+	// its id takes it now and not at the next poll.
+	dashFresh chan struct{}
+	dashLast  atomic.Pointer[dashSnapshot]
+	dropped   atomic.Uint64
 
 	cancel    context.CancelFunc
 	done      chan struct{}
@@ -84,19 +87,20 @@ func newSession(
 	ctx, cancel := context.WithCancel(context.Background())
 
 	s := &Session{
-		identity: identity,
-		caps:     caps,
-		firmware: first.FirmwareVersion,
-		local:    local,
-		dash:     dash,
-		printer:  first.ID,
-		settings: set,
-		log:      log.With("printer", first.ID),
-		patches:  make(chan connectorapi.StatePatch, patchBacklog),
-		readings: make(chan localDevice),
-		dashNow:  make(chan struct{}, 1),
-		cancel:   cancel,
-		done:     make(chan struct{}),
+		identity:  identity,
+		caps:      caps,
+		firmware:  first.FirmwareVersion,
+		local:     local,
+		dash:      dash,
+		printer:   first.ID,
+		settings:  set,
+		log:       log.With("printer", first.ID),
+		patches:   make(chan connectorapi.StatePatch, patchBacklog),
+		readings:  make(chan localDevice),
+		dashNow:   make(chan struct{}, 1),
+		dashFresh: make(chan struct{}, 1),
+		cancel:    cancel,
+		done:      make(chan struct{}),
 		tracker: tracker{
 			printer:   first.ID,
 			dashboard: dash != nil,
@@ -186,6 +190,16 @@ func (s *Session) run(ctx context.Context, first localDevice) {
 			return
 		case device := <-s.readings:
 			s.apply(device)
+		case <-s.dashFresh:
+			// A print found already running, as after a restart, shows nothing
+			// until it has an id, and with a Dashboard the id is the Dashboard's.
+			if !s.tracker.job.on() || s.tracker.job.id != "" {
+				continue
+			}
+
+			if !s.poll(ctx) {
+				return
+			}
 		case <-ticker.C:
 			if !s.poll(ctx) {
 				return
@@ -367,6 +381,11 @@ func (s *Session) dashboardLoop(ctx context.Context) {
 		default:
 			s.dashLast.Store(&dashSnapshot{at: time.Now(), printer: printer, ok: true})
 			logged = false
+
+			select {
+			case s.dashFresh <- struct{}{}:
+			default:
+			}
 		}
 
 		select {
