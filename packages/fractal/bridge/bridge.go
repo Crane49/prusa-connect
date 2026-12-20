@@ -483,7 +483,7 @@ func (b *Bridge) observe(ctx context.Context, device deviceapi.Device) {
 	defer b.coming.Unlock()
 
 	if !device.Connected {
-		b.away(device)
+		b.away(ctx, device)
 
 		return
 	}

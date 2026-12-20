@@ -16,8 +16,9 @@ import (
 // not connected and since when, so the servers above show it as not
 // reporting (ADR-20261219-3jt rule 3). A printer with no node gets none. The
 // record keeps the device, so a call that still arrives is refused with the
-// right code. The caller holds b.coming.
-func (b *Bridge) away(device deviceapi.Device) {
+// right code. The switch of control from above can change while the printer
+// is away, so it is read again. The caller holds b.coming.
+func (b *Bridge) away(ctx context.Context, device deviceapi.Device) {
 	b.mu.Lock()
 
 	entry, held := b.devices[device.ID]
@@ -30,6 +31,10 @@ func (b *Bridge) away(device deviceapi.Device) {
 
 			state[lastSeenKey] = schema.RawInt(b.now().UnixMilli())
 		}
+
+		b.mu.Unlock()
+		state = b.remoteControl(ctx, device.ID, state)
+		b.mu.Lock()
 
 		device.State = state
 		entry.device = device

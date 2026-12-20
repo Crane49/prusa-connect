@@ -845,6 +845,48 @@ func textOf(code fractal.Code) string {
 // TestRemoteControlIsWhatTheHostAnswersForTheNodeAbove: RemoteControl1.allowed
 // is whether the principal of the node above may operate the printer, asked
 // again at every listing. With no answer it keeps the last answer.
+// TestRemoteControlOfAPrinterThatIsAwayIsReadAgain: the switch can change
+// while the printer is offline, and the servers above see the change.
+func TestRemoteControlOfAPrinterThatIsAwayIsReadAgain(t *testing.T) {
+	t.Parallel()
+
+	access := &fakeAccess{allow: map[string]bool{"operate": true}}
+	fleet := newFleet(printer(printerOne, telemetry()))
+	node := newNode()
+
+	made, err := bridge.New(bridge.Config{
+		Fleet: fleet, Nodes: node, Mapping: mapping(t),
+		Principal: func(fractal.NodePath) string { return "node:hq" }, Access: access,
+		Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatalf("build the bridge: %v", err)
+	}
+
+	if err = made.Sync(t.Context()); err != nil {
+		t.Fatalf("read the devices: %v", err)
+	}
+
+	away := fleet.devices[printerOne]
+	away.Connected = false
+	fleet.devices[printerOne] = away
+
+	access.mu.Lock()
+	access.allow = nil
+	access.mu.Unlock()
+
+	made.Touch(t.Context(), printerOne)
+
+	props, _, err := node.owner(t, "RemoteControl1", instanceOne).Snapshot(t.Context())
+	if err != nil {
+		t.Fatalf("Snapshot returned an error: %v", err)
+	}
+
+	if got := string(props["allowed"]); got != "false" {
+		t.Fatalf("after the switch was turned off while away, allowed is %s, want false", got)
+	}
+}
+
 func TestRemoteControlIsWhatTheHostAnswersForTheNodeAbove(t *testing.T) {
 	t.Parallel()
 
