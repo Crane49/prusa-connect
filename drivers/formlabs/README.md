@@ -104,6 +104,10 @@ printer online and registered to your Formlabs account.
 The secret is declared as one, so the API never returns it and the server
 never logs it.
 
+With the Dashboard, a print shows on the printer's page once it has the
+Dashboard's id. A print that was already running when the server started takes
+its id when the Dashboard first answers, usually within seconds.
+
 ## Settings
 
 | key | default | what it does |

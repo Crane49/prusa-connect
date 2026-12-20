@@ -357,3 +357,31 @@ func TestAPrintKeepsItsSessionThroughNewFirmware(t *testing.T) {
 		t.Fatalf("the print ended as %s before the session closed, want FINISHED", state)
 	}
 }
+
+// TestADashboardAnswerNamesARunningPrintAtOnce is a server restarted mid-print:
+// the print shows nothing until it has the Dashboard's id, so the id is taken
+// when the Dashboard answers and not at the next poll.
+func TestADashboardAnswerNamesARunningPrintAtOnce(t *testing.T) {
+	t.Parallel()
+
+	server := &switchable{}
+	local := server.serve(t, "2-printing-88min.json")
+	dash := (&fakeDashboard{}).start(t)
+
+	first, err := find(t.Context(), local, examplePrinter)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	session := newSession(local, dash, first, connectorapi.Identity{Model: Model},
+		connectorapi.Set{VerbSendStateInfo: {Flag: true}}, settings{
+			poll: time.Hour, dashPoll: time.Hour, grace: time.Minute,
+			dashSerial: examplePrinter, discoverEvery: time.Minute,
+		}, nopLogger())
+	t.Cleanup(func() { _ = session.Close() })
+
+	named := until(t, session, connectorapi.JobIDPath)
+	if id, _ := valueOf(t, named, connectorapi.JobIDPath); id != `"g-1"` {
+		t.Fatalf("the print took the id %s, want the Dashboard's g-1", id)
+	}
+}
