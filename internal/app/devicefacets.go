@@ -158,18 +158,18 @@ func (f facets) count(match clauseMatch, facts deviceFacts, tags []string, issue
 
 	// A printer counts under local or under its server and every server above
 	// that one, because choosing any of them lists it.
-	if facts.source == "" {
+	if !facts.sourced {
 		f.source.add(strings.ToLower, sourceLocal, others)
 	}
 
-	for index := range len(facts.source) {
-		if facts.source[index] == '/' {
-			f.source.add(strings.ToLower, facts.source[:index], others)
+	for index := range len(facts.sourcePath) {
+		if facts.sourcePath[index] == '/' {
+			f.source.add(strings.ToLower, facts.sourcePath[:index], others)
 		}
 	}
 
-	if facts.source != "" {
-		f.source.add(strings.ToLower, facts.source, others)
+	if facts.sourced {
+		f.source.add(strings.ToLower, facts.sourcePath, others)
 	}
 
 	// The tag filter is an AND, so a tag's count is the printers carrying

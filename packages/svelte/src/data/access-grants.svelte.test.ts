@@ -72,6 +72,32 @@ const stubClient = (
 
       return Promise.resolve();
     },
+    // The server's own rule: operator on the printer and viewer on the
+    // storage, and the viewer withdrawn with the last printer.
+    setNodeControl: (request) => {
+      const node = request.body.node;
+      const operator = grant('operator', node, request.path.device_id);
+      calls.writes.push(`${request.body.allowed ? '+' : '-'}control`);
+      const without = (kept: (g: Grant) => boolean): void => {
+        const left = held.filter(kept);
+        held.splice(0, held.length, ...left);
+      };
+      if (request.body.allowed) {
+        held.push(operator, {
+          object: 'resource_kind:storage',
+          relation: 'viewer',
+          subject: node,
+        });
+
+        return Promise.resolve();
+      }
+      without((g) => !(g.object === operator.object && g.subject === node));
+      if (!held.some((g) => g.relation === 'operator' && g.subject === node)) {
+        without((g) => g.subject !== node);
+      }
+
+      return Promise.resolve();
+    },
   };
 
   return { client, calls };
@@ -206,14 +232,14 @@ describe('AccessGrants', () => {
       subject: NODE,
     };
 
-    it('writes operator on the printer and viewer on the storage', async () => {
+    it('asks the server once to let the server above in', async () => {
       const held: Grant[] = [];
       const { client, calls } = stubClient(held);
       const store = deviceStore(client);
 
       expect(await store.setNodeControl('p1', NODE, true)).toBe(true);
 
-      expect(calls.writes).toEqual(['+operator', '+viewer']);
+      expect(calls.writes).toEqual(['+control']);
       expect(held).toContainEqual(storageViewer);
       expect(store.direct('p1', NODE)).toEqual(['operator']);
     });
@@ -228,7 +254,7 @@ describe('AccessGrants', () => {
 
       await deviceStore(client).setNodeControl('p1', NODE, false);
 
-      expect(calls.writes).toEqual(['-operator']);
+      expect(calls.writes).toEqual(['-control']);
       expect(held).toContainEqual(storageViewer);
     });
 
@@ -238,7 +264,7 @@ describe('AccessGrants', () => {
 
       await deviceStore(client).setNodeControl('p1', NODE, false);
 
-      expect(calls.writes).toEqual(['-operator', '-viewer']);
+      expect(calls.writes).toEqual(['-control']);
       expect(held).toEqual([]);
     });
   });

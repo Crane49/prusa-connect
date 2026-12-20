@@ -17,7 +17,8 @@ import (
 // reason: a bad value is refused as the parameter it is, and a path a person
 // types is the path they read back in a refusal.
 const (
-	grantsPath = "/api/v1/grants/{object_type}/{object_id}"
+	grantsPath      = "/api/v1/grants/{object_type}/{object_id}"
+	nodeControlPath = "/api/v1/devices/{device_id}/node-control"
 )
 
 // administrableTypes is the enum the object_type parameter publishes: the
@@ -69,6 +70,12 @@ type GrantStore interface {
 	// writes the admin role, and it takes configure_resource on the auth
 	// resource kind.
 	SetOrgRole(ctx context.Context, who authz.Subject, account authz.Subject, role authz.Relation) error
+
+	// SetNodeControl lets the server above, a node principal, control one
+	// printer, or stops it: operator on the printer and viewer on the storage
+	// kind, in one transaction. Off keeps the storage viewer while the node
+	// holds operator on any other printer.
+	SetNodeControl(ctx context.Context, who authz.Subject, device string, node authz.Subject, on bool) error
 }
 
 // Grant is one edge of the graph on the wire: object#relation@subject, in the
@@ -163,6 +170,56 @@ func registerGrants(api huma.API, store GrantStore) {
 	registerListGrants(api, store)
 	registerWriteGrant(api, store)
 	registerWithdrawGrant(api, store)
+	registerSetNodeControl(api, store)
+}
+
+type setNodeControlInput struct {
+	DeviceRef
+
+	Body struct {
+		Node    string `json:"node"    doc:"The server above, as the node principal node:<id>." example:"node:hq" maxLength:"191" minLength:"1"`
+		Allowed bool   `json:"allowed" doc:"Whether that server may control this printer."`
+	}
+}
+
+type setNodeControlOutput struct {
+	Status int
+}
+
+func registerSetNodeControl(api huma.API, store GrantStore) {
+	register(api, huma.Operation{
+		OperationID: "set-node-control",
+		Method:      http.MethodPut,
+		Path:        nodeControlPath,
+		Summary:     "Let a server above control one printer",
+		Description: "Lets the server above, named by its node principal, control this printer, or stops it. " +
+			"Allowed writes operator on the printer and viewer on the storage resource kind, because a " +
+			"print sent from above reads its file through the storage. Not allowed withdraws the operator, " +
+			"and withdraws the storage viewer only when the node holds operator on no printer at all. " +
+			"The server decides that from every printer, not only those the caller administers, and makes " +
+			"both changes in one transaction." + paragraphBreak +
+			"It takes administer on the printer, and the operator grant is decided as write-grant and " +
+			"withdraw-grant decide it. It answers 204 whether or not anything changed.",
+		Tags:          []string{"grants"},
+		DefaultStatus: http.StatusNoContent,
+		Errors:        grantErrors,
+	}, func(ctx context.Context, in *setNodeControlInput) (*setNodeControlOutput, error) {
+		who, err := caller(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		node, err := authz.ParseSubject(in.Body.Node)
+		if err != nil {
+			return nil, err
+		}
+
+		if err = store.SetNodeControl(ctx, who, in.DeviceID, node, in.Body.Allowed); err != nil {
+			return nil, err
+		}
+
+		return &setNodeControlOutput{Status: http.StatusNoContent}, nil
+	})
 }
 
 func registerListGrants(api huma.API, store GrantStore) {

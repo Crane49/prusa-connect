@@ -249,8 +249,11 @@ type deviceFacts struct {
 	lastSeen time.Time
 	retired  bool
 	// source is the path of the server that holds a printer, lowered and
-	// joined with a slash, and empty for a printer connected here.
-	source string
+	// joined with a slash, and sourcePath is that path as the server spells
+	// it. sourced is false for a printer connected here.
+	source     string
+	sourcePath string
+	sourced    bool
 	// connected is what the row's connected field says. A listing ranks on it
 	// because the last state a departed machine reported is not its state now.
 	connected bool
@@ -291,21 +294,25 @@ func (e *device) filterFacts(directory string) deviceFacts {
 		name = sourcedName
 	}
 
-	var source string
-	if from := deviceSourceOf(e.identity.UnitUID); from != nil {
-		source = strings.ToLower(strings.Join(from.Path, "/"))
+	from := deviceSourceOf(e.identity.UnitUID)
+
+	var path string
+	if from != nil {
+		path = strings.Join(from.Path, "/")
 	}
 
 	return deviceFacts{
-		name:      name,
-		model:     e.identity.Model,
-		serial:    serialOf(e.identity),
-		unitUID:   e.identity.UnitUID,
-		state:     jobText(e.state[printerStatePath]),
-		lastSeen:  e.lastSeen,
-		retired:   e.retired != "",
-		source:    source,
-		connected: connected,
+		name:       name,
+		model:      e.identity.Model,
+		serial:     serialOf(e.identity),
+		unitUID:    e.identity.UnitUID,
+		state:      jobText(e.state[printerStatePath]),
+		lastSeen:   e.lastSeen,
+		retired:    e.retired != "",
+		source:     strings.ToLower(path),
+		sourcePath: path,
+		sourced:    from != nil,
+		connected:  connected,
 	}
 }
 
@@ -342,10 +349,10 @@ func (f deviceFilter) admitsSource(facts deviceFacts) bool {
 
 	return slices.ContainsFunc(f.sources, func(wanted string) bool {
 		if wanted == sourceLocal {
-			return facts.source == ""
+			return !facts.sourced
 		}
 
-		return facts.source == wanted || strings.HasPrefix(facts.source, wanted+"/")
+		return facts.sourced && (facts.source == wanted || strings.HasPrefix(facts.source, wanted+"/"))
 	})
 }
 
@@ -496,6 +503,10 @@ func (f deviceFilter) less(a, b candidate) bool {
 	case sortByCamera:
 		return a.camera && !b.camera
 	case sortBySource:
+		if a.facts.sourced != b.facts.sourced {
+			return !a.facts.sourced
+		}
+
 		return a.facts.source < b.facts.source
 	default:
 		return a.row.ID < b.row.ID

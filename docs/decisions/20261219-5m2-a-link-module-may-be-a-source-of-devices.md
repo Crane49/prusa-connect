@@ -47,9 +47,12 @@ ADR-20261219-3jt.
    prefix, as it names any host method.
 3. `device.announce` carries the device's key and `here`. The key is the
    device's path in the link's tree, such as `hq/brno/zabovresky/<uuid>`.
-   `here` is this server's own path in that tree, such as `hq`. The host
-   answers, and then opens the session itself with `driver.connect`, naming
-   the key as the endpoint address.
+   `here` is this server's own path in that tree, such as `hq`. The key is
+   at least two segments below `here`: the server that holds the device,
+   then the device. The host refuses a key whose first segment below `here`
+   is `local` in any case, because rule 15 gives that word to the printers
+   connected here. The host answers, and then opens the session itself with
+   `driver.connect`, naming the key as the endpoint address.
 4. From the session on, the device crosses on the calls of ADR-20261123-sat
    rules 6 to 8. The host checks what the module sends as rule 10 there
    says, with the `devices` baseline as the ceiling.
@@ -91,13 +94,19 @@ ADR-20261219-3jt.
     are removed, and its identity binding is released. The device stays in
     the organization. A `gone` for a key the module process did not announce
     retires the device bound under it too. A restarted module may withdraw a
-    device it announced before the restart.
+    device it announced before the restart. `device.withdraw` carries `here`
+    as the announce did, and the host then retires the device bound under
+    exactly that key. A withdraw without `here` is matched on the end of the
+    key, which an older module sends. An announce of the same key while the
+    retirement runs waits for it, and the printer arrives as a new device.
 12. A module process that exits ends every session it held, as
     ADR-20261123-sat rule 9 says. Its devices are shown as not reporting until the
     module serves again and announces them. A module switched off is the
     same case.
 13. A module that is uninstalled retires every device it announced, as rule
     11 says. So does a module whose install no longer has a `devices` block.
+    The host finds them by their identity bindings, so a device whose entry
+    the host no longer keeps in memory is retired too.
 
 ### what a client sees
 
@@ -122,8 +131,12 @@ ADR-20261219-3jt.
 17. A session may have the optional part `connectorapi.Renamer`. A rename of
     a device whose session has it goes to the session, and the source decides
     whether it is allowed. The name the device then reports in its state at
-    `/name` is the name the host shows. A device from a source has no name of
-    this server's own.
+    `/name` is the name the host shows, without control characters and cut
+    to the length of a name typed here. A device from a source has no name of
+    this server's own. A rename the session refuses with a fault answers that
+    fault. A session that has ended answers `SESSION_ENDED`, a session with
+    no rename part `CAPABILITY_NOT_SUPPORTED`, and any other failure
+    `LINK_NOT_ANSWERING`.
 18. `driver.rename` carries a rename across the wire, and
     `driverwire.Parts.Rename` says a session has the part.
 19. A device from a source that reports no name is shown as its model and
@@ -132,9 +145,10 @@ ADR-20261219-3jt.
 
 ### history
 
-21. A session may have the optional part `connectorapi.HistorySource`. A
-    device from a source may arrive while this server holds no print of it.
-    The host then reads its history page by page. It keeps every print that
+21. A session may have the optional part `connectorapi.HistorySource`. On
+    every arrival of a device from a source the host reads its history page
+    by page, newest first. It stops at the newest print this server holds of
+    the device. It keeps every print that started after that one and
     ended before the arrival. It records every later print from the state,
     as for a printer connected here. The id of a kept print is a version 7
     UUID made from the device id, the print's id at the source and its
@@ -144,6 +158,22 @@ ADR-20261219-3jt.
     `driverwire.Parts.History` says a session has the part. A page carries at
     most `connectorapi.MaxHistoryPage` prints, and every print has an id and
     an end.
+
+### bounds
+
+23. A link module cannot make this server keep an unbounded number of
+    records by announcing new keys. The bounds are constants in
+    `internal/app`, per link instance:
+
+    | constant | value | what happens past it |
+    |---|---|---|
+    | `maxSourcedDevices` | 2 × `MaxAnnounced`, 4000 | an announce of a new key is refused. Devices that are not retired count, whether live or not |
+    | `newSourcedPerWindow` | `MaxAnnounced`, 2000 per hour | an announce of a new key is refused until the hour ends |
+    | `maxRetiredSourced` | `MaxAnnounced`, 2000 | the oldest retired devices are removed, with their records, their prints and their grants |
+    | `maxBackfilledPrints` | 1000 | one history read keeps no more prints |
+    | `maxBackfilledPerInstance` | 100000 | the history reads keep no more prints until this server restarts |
+
+    A key the host already holds is not a new key.
 
 ### the core and Fractal
 
@@ -160,14 +190,20 @@ ADR-20261219-3jt.
 | 7 | `TestAPrinterFromASourceHasAUnitIDNoLocalPrinterTakes`, `TestAServerMovedUnderAnotherKeepsItsRemotePrinters` | exists |
 | 9, 14 | `TestAnAnnouncedPrinterArrivesWithNoOwnerInTheOrg` | exists |
 | 10 | `TestALostPrinterDeparts` | exists |
+| 3 | `TestAModuleCannotAnnounceOverTheLimits`, `TestAServerBelowCalledLocalIsRefused` | exists |
 | 11 | `TestAGonePrinterIsRetiredAndItsGrantsRemoved`, `TestAGonePrinterOfARestartedModuleIsRetired` | exists |
+| 11 | `TestAGoneWithHereRetiresOnlyThatKey` | exists |
+| 11 | `TestAPrinterAnnouncedAgainRightAfterAGoneArrivesAsANewDevice` | exists |
 | 12 | `TestAModuleExitLeavesItsPrintersDeparted` | exists |
-| 13 | `TestAnUninstalledLinkRetiresItsPrinters` | exists |
-| 15 | `TestTheListingFiltersAndOrdersBySource` | exists |
+| 13 | `TestAnUninstalledLinkRetiresItsPrinters`, `TestAnUninstallRetiresAPrinterWhoseEntryWasDropped` | exists |
+| 15 | `TestTheListingFiltersAndOrdersBySource`, `TestTheSourceFilterTellsAPrinterFromASourceFromALocalOne` | exists |
 | 16 | `TestAPrinterFromASourceIsNotRetiredByAPerson`, and `make error-codes-check` | exists |
-| 17, 19 | `TestARenameOfAPrinterFromASourceGoesToItsServer` | exists |
-| 21 | `TestAPrinterFromASourceBringsItsHistoryOnce` | exists |
+| 17, 19 | `TestARenameOfAPrinterFromASourceGoesToItsServer`, `TestARefusedRenameOfAPrinterFromASourceIsAFault` | exists |
+| 17 | `TestTheNameOfAPrinterFromASourceIsBounded` | exists |
+| 21 | `TestAPrinterFromASourceBringsTheHistoryItDoesNotHold` | exists |
 | 22 | `TestTheHistoryOfASessionCrossesTheWire`, `TestAHistoryPageOverTheLimitsIsRefused` in `sdk/driverwire` | exists |
+| 23 | `TestALinkCannotAnnounceNewPrintersPastItsBounds`, `TestTheOldestRetiredPrintersOfALinkArePurged` | exists |
+| 23 | `TestTheHistoryReadsOfALinkAreBounded` | exists |
 | 20 | `internal/arch`: the core imports no package under `sdk/fractal` | exists |
 
 ## rejected

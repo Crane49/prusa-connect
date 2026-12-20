@@ -11622,6 +11622,29 @@
         ],
         "type": "object"
       },
+      "SetNodeControlInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "description": "Whether that server may control this printer.",
+            "type": "boolean"
+          },
+          "node": {
+            "description": "The server above, as the node principal node:\u003cid\u003e.",
+            "examples": [
+              "node:hq"
+            ],
+            "maxLength": 191,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "allowed"
+        ],
+        "type": "object"
+      },
       "SetPrinterAddressInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -21785,7 +21808,7 @@
     },
     "/api/v1/devices/{device_id}/name": {
       "put": {
-        "description": "Writes what an operator calls this device. It is the name every listing and every device read then shows, instead of the model and the serial this server composes one from.\n\nA name is not a tag. A device carries many tags, and nothing in a list of tags says which of them a screen puts at the top of a card. The name is the one value that answers what the machine is called.\n\nThe name survives the machine reconnecting, because it is kept on the device record and written by this operation alone. Sending an empty name takes it off, and the device reads under the model and the serial it reported again. The answer is what the device is called after the write, so a client renders it without a second read.\n\nIt takes administer on the device, which is what replacing the tags takes: naming a machine is an administrative fact about it rather than something the machine did. A rename is published on the event stream as com.prusa.connect.device.record.changed with name among its changed fields.",
+        "description": "Writes what an operator calls this device. It is the name every listing and every device read then shows, instead of the model and the serial this server composes one from.\n\nA name is not a tag. A device carries many tags, and nothing in a list of tags says which of them a screen puts at the top of a card. The name is the one value that answers what the machine is called.\n\nThe name survives the machine reconnecting, because it is kept on the device record and written by this operation alone. Sending an empty name takes it off, and the device reads under the model and the serial it reported again. The answer is what the device is called after the write, so a client renders it without a second read.\n\nIt takes administer on the device, which is what replacing the tags takes: naming a machine is an administrative fact about it rather than something the machine did. A rename is published on the event stream as com.prusa.connect.device.record.changed with name among its changed fields.\n\nA device another server holds is renamed on that server, which decides whether it is allowed. It answers 409 when its session has ended or its server takes no rename, and 503 LINK_NOT_ANSWERING when the link module did not take the rename.",
         "operationId": "set-device-name",
         "parameters": [
           {
@@ -21870,6 +21893,117 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Name a device",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/{device_id}/node-control": {
+      "put": {
+        "description": "Lets the server above, named by its node principal, control this printer, or stops it. Allowed writes operator on the printer and viewer on the storage resource kind, because a print sent from above reads its file through the storage. Not allowed withdraws the operator, and withdraws the storage viewer only when the node holds operator on no printer at all. The server decides that from every printer, not only those the caller administers, and makes both changes in one transaction.\n\nIt takes administer on the printer, and the operator grant is decided as write-grant and withdraw-grant decide it. It answers 204 whether or not anything changed.",
+        "operationId": "set-node-control",
+        "parameters": [
+          {
+            "description": "The device's identity, as the listing reports it.",
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "description": "The device's identity, as the listing reports it.",
+              "examples": [
+                "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetNodeControlInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -21891,10 +22025,11 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Name a device",
+        "summary": "Let a server above control one printer",
         "tags": [
-          "devices"
-        ]
+          "grants"
+        ],
+        "x-sample-excuse": "204. The grants are what the caller asked for, and the grant listing of the printer is where a page reads them back"
       }
     },
     "/api/v1/devices/{device_id}/print": {

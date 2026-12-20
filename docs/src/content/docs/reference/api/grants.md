@@ -375,6 +375,25 @@ The server answers `200`:
 }
 ```
 
+### `set-node-control` {#set-node-control}
+
+`PUT /api/v1/devices/{device_id}/node-control`. Let a server above control one printer.
+
+Lets the server above, named by its node principal, control this printer, or stops it. Allowed writes operator on the printer and viewer on the storage resource kind, because a print sent from above reads its file through the storage. Not allowed withdraws the operator, and withdraws the storage viewer only when the node holds operator on no printer at all. The server decides that from every printer, not only those the caller administers, and makes both changes in one transaction.
+
+It takes administer on the printer, and the operator grant is decided as write-grant and withdraw-grant decide it. It answers 204 whether or not anything changed.
+
+| parameter | in | type | required | description |
+|---|---|---|---|---|
+| `device_id` | path | `string` | yes | The device's identity, as the listing reports it. |
+
+- credential: bearer token. The client method is `setNodeControl`
+- request body: `application/json` (`SetNodeControlInputBody`), required
+- response `204`: No Content, no body
+- errors: `400`, `401`, `403`, `422`, `500`, each a [problem document](../../error-codes.md)
+
+This operation has no sample: 204. The grants are what the caller asked for, and the grant listing of the printer is where a page reads them back.
+
 ### `withdraw-device-verb-grant` {#withdraw-device-verb-grant}
 
 `DELETE /api/v1/grants/device/{object_id}/verbs`. Stop conferring one dangerous verb.

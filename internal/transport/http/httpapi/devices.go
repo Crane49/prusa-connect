@@ -929,9 +929,15 @@ func registerSetDeviceName(api huma.API, fleet DeviceFleet) {
 			"It takes administer on the device, which is what replacing the tags takes: naming a " +
 			"machine is an administrative fact about it rather than something the machine did. A " +
 			"rename is published on the event stream as com.prusa.connect.device.record.changed " +
-			"with name among its changed fields.",
-		Tags:   []string{"devices"},
-		Errors: append([]int{http.StatusBadRequest}, deviceErrors...),
+			"with name among its changed fields." + paragraphBreak +
+			"A device another server holds is renamed on that server, which decides whether it " +
+			"is allowed. It answers 409 when its session has ended or its server takes no rename, " +
+			"and 503 LINK_NOT_ANSWERING when the link module did not take the rename.",
+		Tags: []string{"devices"},
+		Errors: append(
+			[]int{http.StatusBadRequest, http.StatusConflict, http.StatusServiceUnavailable},
+			deviceErrors...,
+		),
 	}, func(ctx context.Context, in *setNameInput) (*setNameOutput, error) {
 		held, err := fleet.SetName(ctx, principalFrom(ctx), in.DeviceID, in.Body.Name)
 		if err != nil {

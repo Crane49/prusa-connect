@@ -1191,8 +1191,32 @@ export interface paths {
          *     The name survives the machine reconnecting, because it is kept on the device record and written by this operation alone. Sending an empty name takes it off, and the device reads under the model and the serial it reported again. The answer is what the device is called after the write, so a client renders it without a second read.
          *
          *     It takes administer on the device, which is what replacing the tags takes: naming a machine is an administrative fact about it rather than something the machine did. A rename is published on the event stream as com.prusa.connect.device.record.changed with name among its changed fields.
+         *
+         *     A device another server holds is renamed on that server, which decides whether it is allowed. It answers 409 when its session has ended or its server takes no rename, and 503 LINK_NOT_ANSWERING when the link module did not take the rename.
          */
         put: operations["set-device-name"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{device_id}/node-control": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Let a server above control one printer
+         * @description Lets the server above, named by its node principal, control this printer, or stops it. Allowed writes operator on the printer and viewer on the storage resource kind, because a print sent from above reads its file through the storage. Not allowed withdraws the operator, and withdraws the storage viewer only when the node holds operator on no printer at all. The server decides that from every printer, not only those the caller administers, and makes both changes in one transaction.
+         *
+         *     It takes administer on the printer, and the operator grant is decided as write-grant and withdraw-grant decide it. It answers 204 whether or not anything changed.
+         */
+        put: operations["set-node-control"];
         post?: never;
         delete?: never;
         options?: never;
@@ -8171,6 +8195,15 @@ export interface components {
         SetNameOutputBody: {
             /** @description What the device is called now. It is the name that was sent, or the name this server composes from the reported model and serial when the request cleared it. */
             name: string;
+        };
+        SetNodeControlInputBody: {
+            /** @description Whether that server may control this printer. */
+            allowed: boolean;
+            /**
+             * @description The server above, as the node principal node:<id>.
+             * @example node:hq
+             */
+            node: string;
         };
         SetPrinterAddressInputBody: {
             /**
@@ -15640,6 +15673,94 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "set-node-control": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The device's identity, as the listing reports it. */
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetNodeControlInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

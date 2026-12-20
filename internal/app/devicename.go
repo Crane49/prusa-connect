@@ -13,6 +13,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -20,6 +21,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/authz"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
+	"github.com/prusa3d/prusa-connect/sdk/driverwire"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
 )
 
@@ -108,7 +110,7 @@ func (d *devices) renameSourced(ctx context.Context, entry *device, name string)
 	}
 
 	if err := entry.renamer.Rename(ctx, name); err != nil {
-		return "", err
+		return "", d.renameRefused(ctx, entry, err)
 	}
 
 	if name == "" {
@@ -116,6 +118,34 @@ func (d *devices) renameSourced(ctx context.Context, entry *device, name string)
 	}
 
 	return name, nil
+}
+
+// renameRefused is the fault a client is given for a rename the link module
+// did not take. A fault the server below raised crosses whole. A session that
+// ended and a part the session lacks are the faults the host raises for them,
+// and any other failure is the link not answering, with its detail logged.
+func (d *devices) renameRefused(ctx context.Context, entry *device, err error) error {
+	if raised, ok := errors.AsType[*fault.Fault](err); ok {
+		return raised
+	}
+
+	switch {
+	case errors.Is(err, driverwire.ErrNoSession):
+		return fault.PrinterSessionEnded.
+			New("the printer's session has ended, so its server cannot be asked to rename it").
+			With(fault.StringParam("device_id", entry.id))
+	case errors.Is(err, driverwire.ErrNotSupported):
+		return connectorapi.CapabilityNotSupported.
+			New("the server that holds the printer does not take a rename")
+	}
+
+	instance, _, _ := sourcedOf(entry.identity.UnitUID)
+
+	d.log.WarnContext(ctx, "the link module did not take the rename of a printer",
+		"resource", instance, "printer", entry.id, "error", err.Error())
+
+	return httpfault.LinkNotAnswering(instance, "the rename was not taken",
+		"the link module did not take the rename. Its log says why")
 }
 
 // setName writes the name onto the entry and marks the record behind it.

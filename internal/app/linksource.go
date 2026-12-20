@@ -26,6 +26,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/driverwire"
+	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
 )
 
 // retirementSourceGone is why a device id stops naming a machine when the link
@@ -83,12 +84,25 @@ func isSourcedUnit(unitUID string) bool {
 // relativeKey is the key without here, which is what stays the same when this
 // server is moved under another one. driverwire has checked that the key is
 // below here.
-func relativeKey(announced driverwire.AnnounceParams) string {
-	if announced.Here == "" {
-		return announced.Key
+func relativeKey(key, here string) string {
+	if here == "" {
+		return key
 	}
 
-	return strings.TrimPrefix(announced.Key, announced.Here+"/")
+	return strings.TrimPrefix(key, here+"/")
+}
+
+// refuseRelative says what is wrong with a key relative to this server, and
+// is empty for one the host takes. Its first segment names a server below
+// this one, and the source filter takes local for the printers connected
+// here, so a server below called local would be listed as both.
+func refuseRelative(relative string) string {
+	first, _, _ := strings.Cut(relative, "/")
+	if strings.EqualFold(first, sourceLocal) {
+		return "a server below this one is called " + sourceLocal + ", which names the printers connected here"
+	}
+
+	return ""
 }
 
 // deviceSourceOf is where a device comes from on the wire, and nil for a printer
@@ -136,12 +150,35 @@ func (e *device) sourcedNameLocked() (string, bool) {
 
 	var named string
 	if raw, held := e.state[sourceNamePath]; held && json.Unmarshal(raw, &named) == nil {
-		if named = strings.TrimSpace(named); named != "" {
+		if named = shownName(named); named != "" {
 			return named, true
 		}
 	}
 
 	return sourcedFallbackName(e.identity, relative), true
+}
+
+// shownName is a name another server reported, held to the bounds a name
+// typed here is held to: no control character and at most maxDeviceNameRunes.
+func shownName(named string) string {
+	named = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return -1
+		}
+
+		return r
+	}, named))
+
+	kept := 0
+	for at := range named {
+		if kept == maxDeviceNameRunes {
+			return strings.TrimSpace(named[:at])
+		}
+
+		kept++
+	}
+
+	return named
 }
 
 // devicesOf decodes and checks a link module's devices block, and returns its
@@ -177,11 +214,18 @@ func (d *devices) sourceArrivals(instance ref.Ref, baseline connectorapi.Set) ar
 	}
 }
 
-// retireSourced retires a device its source says has left for good: the id
-// stops naming a machine, its grants and cameras are removed, and the binding
-// is released, so the printer announced again later is a new device
-// (ADR-20261219-5m2 rule 11). Its history stays readable to the org.
+// retireSourced retires a device its source says has left for good: its
+// grants are removed, the id stops naming a machine, the binding is released,
+// so the printer announced again later is a new device, and its cameras are
+// removed (ADR-20261219-5m2 rule 11). Its history stays readable to the org.
+//
+// The grants go first. A retirement that fails after them leaves the device
+// bound, so the next gone or uninstall finds it and retires it again.
 func (d *devices) retireSourced(ctx context.Context, id string) error {
+	if err := d.graph.WithdrawDeviceGrants(ctx, id); err != nil {
+		return fmt.Errorf("withdraw the grants of %s: %w", id, err)
+	}
+
 	if err := d.retireIdentity(ctx, id, retirementSourceGone, time.Now()); err != nil {
 		return err
 	}
@@ -192,48 +236,31 @@ func (d *devices) retireSourced(ctx context.Context, id string) error {
 		d.dropCameras(ctx, id)
 	}
 
-	if err := d.graph.WithdrawDeviceGrants(ctx, id); err != nil {
-		return fmt.Errorf("withdraw the grants of %s: %w", id, err)
-	}
-
 	d.log.InfoContext(ctx, "a printer another server held was removed there, so it is retired here",
 		"printer", id)
 
 	return nil
 }
 
-// sourcedEntry is one device of a link instance this process holds an entry
-// for, by its key relative to this server.
+// sourcedEntry is one device of a link instance that is not retired, by its
+// key relative to this server.
 type sourcedEntry struct {
 	instance string
 	relative string
 	id       string
 }
 
-// sourcedEntries is every device from a source this process holds an entry
-// for, live or departed, and not retired.
-func (d *devices) sourcedEntries() []sourcedEntry {
-	d.mu.Lock()
+// sourcedEntries is every device from a source that is not retired, read
+// from the identity bindings, so a device whose entry was dropped from the
+// departed table is found too. under narrows it to the unit ids that start
+// with it.
+func (d *devices) sourcedEntries(under string) []sourcedEntry {
+	bound := d.identities.metUnder(under)
+	out := make([]sourcedEntry, 0, len(bound))
 
-	held := make([]*device, 0, len(d.entries)+len(d.departed))
-	for _, table := range []map[string]*device{d.entries, d.departed} {
-		for _, entry := range table {
-			held = append(held, entry)
-		}
-	}
-
-	d.mu.Unlock()
-
-	var out []sourcedEntry
-
-	for _, entry := range held {
-		instance, relative, sourced := sourcedOf(entry.identity.UnitUID)
-		if !sourced {
-			continue
-		}
-
-		if _, _, retired := entry.retirement(); !retired {
-			out = append(out, sourcedEntry{instance: instance, relative: relative, id: entry.id})
+	for key, id := range bound {
+		if instance, relative, sourced := sourcedOf(key); sourced {
+			out = append(out, sourcedEntry{instance: instance, relative: relative, id: id})
 		}
 	}
 
@@ -257,6 +284,10 @@ type moduleSources struct {
 
 	mu      sync.Mutex
 	sources map[ref.Ref]*linkSource
+	// uninstalled is the retirement an uninstall of an instance started, which
+	// closes when it has finished. A device the instance announces again
+	// before then arrives after it, as a new device.
+	uninstalled map[ref.Ref]chan struct{}
 }
 
 // bind fills the holder from the store, the supervision host and the fleet.
@@ -310,6 +341,30 @@ func (m *moduleSources) forModule(instance ref.Ref) driverwire.Source {
 	return one
 }
 
+// retiringOf is the channel that closes when the uninstall of an instance has
+// retired its devices, and nil when none is running.
+func (m *moduleSources) retiringOf(instance ref.Ref) chan struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if pending := m.uninstalled[instance]; pending != nil && !closed(pending) {
+		return pending
+	}
+
+	return nil
+}
+
+// dialers are how a device's session is dialled: the instance's running
+// process, and the host's driver side of it.
+func (m *moduleSources) dialers() (
+	func(context.Context, ref.Ref) (driverwire.Peer, <-chan struct{}, error), func(ref.Ref) *driverwire.Client,
+) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.reach, m.client
+}
+
 // bound is the fleet and the logger, and false before bind ran.
 func (m *moduleSources) bound() (*devices, *slog.Logger, bool) {
 	m.mu.Lock()
@@ -322,7 +377,7 @@ func (m *moduleSources) bound() (*devices, *slog.Logger, bool) {
 // with a devices block, which is how an uninstall reaches the fleet
 // (ADR-20261219-5m2 rule 13). The store calls it holding its lock, so the
 // retirement runs on its own.
-func (m *moduleSources) SyncDeviceSources(_ context.Context, declared []ref.Ref) {
+func (m *moduleSources) SyncDeviceSources(ctx context.Context, declared []ref.Ref) {
 	fleet, log, ready := m.bound()
 	if !ready {
 		return
@@ -333,38 +388,66 @@ func (m *moduleSources) SyncDeviceSources(_ context.Context, declared []ref.Ref)
 		kept[instance.String()] = true
 	}
 
-	var removed []sourcedEntry
+	removed := map[string][]sourcedEntry{}
 
-	for _, held := range fleet.sourcedEntries() {
+	for _, held := range fleet.sourcedEntries(sourcedUnitPrefix()) {
 		if !kept[held.instance] {
-			removed = append(removed, held)
+			removed[held.instance] = append(removed[held.instance], held)
 		}
 	}
 
 	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	for instance, one := range m.sources {
 		if !kept[instance.String()] {
 			delete(m.sources, instance)
 			one.stopAll()
 		}
 	}
-	m.mu.Unlock()
 
-	if len(removed) == 0 {
-		return
+	for name, devices := range removed {
+		instance, err := ref.Parse(name)
+		if err != nil {
+			log.ErrorContext(ctx, "a printer of an uninstalled link module names no instance", "resource", name)
+
+			continue
+		}
+
+		if m.uninstalled == nil {
+			m.uninstalled = map[ref.Ref]chan struct{}{}
+		}
+
+		m.uninstalled[instance] = retireUninstalled(fleet, log, name, devices)
 	}
+}
 
-	go func() {
+// retireUninstalled retires the devices of an uninstalled link instance in the
+// background, then purges past the number kept. The channel it returns closes
+// when that is done.
+func retireUninstalled(fleet *devices, log *slog.Logger, name string, held []sourcedEntry) chan struct{} {
+	done := make(chan struct{})
+
+	fleet.sourcing.Go(func() {
+		defer close(done)
+
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(fleet.life), sourceTimeout)
 		defer cancel()
 
-		for _, held := range removed {
-			if err := fleet.retireSourced(ctx, held.id); err != nil {
+		for _, one := range held {
+			if err := fleet.retireSourced(ctx, one.id); err != nil {
 				log.ErrorContext(ctx, "a printer of an uninstalled link module could not be retired",
-					"resource", held.instance, "printer", held.id, "error", err.Error())
+					"resource", one.instance, "printer", one.id, "error", err.Error())
 			}
 		}
-	}()
+
+		if err := fleet.purgeRetiredSourced(ctx, name); err != nil {
+			log.ErrorContext(ctx, "the retired printers of an uninstalled link module could not be purged",
+				"resource", name, "error", err.Error())
+		}
+	})
+
+	return done
 }
 
 // modulePeer is the session with a module instance's running process, and the
@@ -409,12 +492,24 @@ type linkSource struct {
 
 	mu   sync.Mutex
 	held map[string]*sourced
+	// windowStart and windowNew count the new keys announced in the current
+	// newSourcedWindow.
+	windowStart time.Time
+	windowNew   int
+	// backfilled is how many prints the history reads of this instance kept
+	// since this process started.
+	backfilled int
+	// purging is set while a purge of retired devices runs, and purgeAgain
+	// asks it for one more pass, so a burst of retirements reads the stored
+	// fleet twice and not once per device.
+	purging, purgeAgain bool
 }
 
 var _ driverwire.Source = (*linkSource)(nil)
 
 // sourced is one announced device: the goroutine that holds its session, and
-// the unit id the host binds it to.
+// the unit id the host binds it to. A retiring one holds no session: it
+// stands for the retirement a gone started, which closes done when finished.
 type sourced struct {
 	unit string
 	stop context.CancelFunc
@@ -423,16 +518,27 @@ type sourced struct {
 	// is nil until the session is dialled.
 	gone <-chan struct{}
 	// after is the session of the same device from an ended module process,
-	// which the fleet still holds. This one arrives once that one is let go.
+	// which the fleet still holds, or a retirement still running. This one
+	// arrives once that one is let go.
 	after *sourced
+	// again is an announce that came while the session was being dialled. It
+	// may come from a module process that started after the one being
+	// dialled, so the session is dialled once more when this one ends.
+	again    bool
+	retiring bool
 }
 
 // Announce starts the device's session and answers at once. The module serves
 // the driver.connect the host makes next, and it is waiting for this answer.
-func (s *linkSource) Announce(_ context.Context, announced driverwire.AnnounceParams) error {
-	fleet, _, ready := s.parent.bound()
+func (s *linkSource) Announce(ctx context.Context, announced driverwire.AnnounceParams) error {
+	fleet, log, ready := s.parent.bound()
 	if !ready {
 		return errSourceNotReady
+	}
+
+	relative := relativeKey(announced.Key, announced.Here)
+	if reason := refuseRelative(relative); reason != "" {
+		return &wirerpc.Error{Code: wirerpc.CodeInvalidParams, Message: reason}
 	}
 
 	baseline, err := s.parent.baseline(s.instance)
@@ -440,28 +546,50 @@ func (s *linkSource) Announce(_ context.Context, announced driverwire.AnnouncePa
 		return err
 	}
 
+	unit := sourcedUnit(s.instance, relative)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	var after *sourced
 
 	if one, held := s.held[announced.Key]; held && !closed(one.done) {
-		if one.gone == nil || !closed(one.gone) {
+		switch {
+		case one.retiring:
+			// A gone for the key is still retiring the device, so this one
+			// arrives as a new device once that is done.
+			after = one
+		case one.gone == nil:
+			one.again = true
+
+			return nil
+		case !closed(one.gone):
 			return nil // the same device, and its session is held
+		default:
+			// A module that started again announces its devices again, and the
+			// fleet may not have let the session of the ended process go yet.
+			after = one
 		}
-
-		// A module that started again announces its devices again, and the
-		// fleet may not have let the session of the ended process go yet.
-		after = one
 	}
 
-	ctx, stop := context.WithCancel(fleet.life)
-	one := &sourced{
-		unit: sourcedUnit(s.instance, relativeKey(announced)), stop: stop, done: make(chan struct{}), after: after,
+	if fleet.identities.metDevice(unit) == "" {
+		if err = s.admitNewLocked(fleet, time.Now()); err != nil {
+			log.WarnContext(ctx, "a link module announced a printer over its limits, so it is not taken",
+				"resource", s.instance.String(), "key", announced.Key, "error", err.Error())
+
+			return err
+		}
 	}
+
+	if pending := s.parent.retiringOf(s.instance); after == nil && pending != nil {
+		after = &sourced{done: pending, retiring: true}
+	}
+
+	life, stop := context.WithCancel(fleet.life)
+	one := &sourced{unit: unit, stop: stop, done: make(chan struct{}), after: after}
 	s.held[announced.Key] = one
 
-	go s.serve(ctx, announced.Key, one, baseline)
+	go s.serve(life, announced.Key, one, baseline)
 
 	return nil
 }
@@ -469,7 +597,9 @@ func (s *linkSource) Announce(_ context.Context, announced driverwire.AnnouncePa
 // serve opens one device's session on the module, hands it to the fleet and
 // holds it until the fleet releases it or the device is withdrawn. A session
 // that ends is not opened again: the module announces the device again when
-// it can reach it.
+// it can reach it. The one exception is an announce that came while the
+// session was dialled, which may be from a module process the dial did not
+// reach.
 func (s *linkSource) serve(ctx context.Context, key string, one *sourced, baseline connectorapi.Set) {
 	defer close(one.done)
 	defer s.forget(key, one)
@@ -486,6 +616,19 @@ func (s *linkSource) serve(ctx context.Context, key string, one *sourced, baseli
 		}
 	}
 
+	for {
+		s.hold(ctx, log, fleet, key, one, baseline)
+
+		if ctx.Err() != nil || !s.dialAgain(key, one) {
+			return
+		}
+	}
+}
+
+// hold is one session of the device, from the dial until it ends.
+func (s *linkSource) hold(
+	ctx context.Context, log *slog.Logger, fleet *devices, key string, one *sourced, baseline connectorapi.Set,
+) {
 	session, err := s.connect(ctx, key, one, baseline)
 	if err != nil {
 		log.WarnContext(ctx, "a printer a link module announced could not be reached", "error", err.Error())
@@ -504,7 +647,8 @@ func (s *linkSource) serve(ctx context.Context, key string, one *sourced, baseli
 	}
 
 	id := host.DeviceID(watched.Identity())
-	needed, arrived := fleet.needsHistory(ctx, id), time.Now()
+	cutoff, needed := fleet.newestHeldPrint(ctx, id)
+	arrived := time.Now()
 
 	if err = host.Arrived(ctx, watched); err != nil {
 		log.WarnContext(ctx, "the host did not take a printer a link module announced", "error", err.Error())
@@ -515,13 +659,32 @@ func (s *linkSource) serve(ctx context.Context, key string, one *sourced, baseli
 
 	log.InfoContext(ctx, "a printer a link module announced arrived", "printer", id)
 
-	fleet.backfillSourced(ctx, log, id, watched, needed, arrived)
+	if needed {
+		budget := s.takeHistory()
+		kept := fleet.backfillSourced(ctx, log, id, watched, history{cutoff: cutoff, arrived: arrived, budget: budget})
+		s.returnHistory(budget - kept)
+	}
 
 	select {
 	case <-released:
 	case <-ctx.Done():
 		closeDialled(log, watched)
 	}
+}
+
+// dialAgain takes an announce that came while the session was dialled, and
+// reports whether the device is still this one's to dial.
+func (s *linkSource) dialAgain(key string, one *sourced) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.held[key] != one || !one.again {
+		return false
+	}
+
+	one.again, one.gone = false, nil
+
+	return true
 }
 
 // connect opens the session at the key, under the unit id the host binds it
@@ -532,7 +695,9 @@ func (s *linkSource) connect(
 	dialCtx, done := context.WithTimeout(ctx, supervisor.DefaultStartTimeout)
 	defer done()
 
-	peer, gone, err := s.parent.reach(dialCtx, s.instance)
+	reach, client := s.parent.dialers()
+
+	peer, gone, err := reach(dialCtx, s.instance)
 	if err != nil {
 		return nil, err
 	}
@@ -541,7 +706,7 @@ func (s *linkSource) connect(
 	one.gone = gone
 	s.mu.Unlock()
 
-	session, err := s.parent.client(s.instance).Connect(dialCtx, peer, gone,
+	session, err := client(s.instance).Connect(dialCtx, peer, gone,
 		connectorapi.Endpoint{Address: key}, baseline.Clone())
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", s.instance, err)
@@ -585,26 +750,38 @@ func (s *linkSource) stopAll() {
 // Withdraw ends the device's session, and for gone retires it too
 // (ADR-20261219-5m2 rules 10 and 11). It answers at once: the retirement
 // waits for the session to end, and the session is closed on the module.
+// Until the retirement is done the key holds it, so an announce of the key
+// arrives after it as a new device.
 func (s *linkSource) Withdraw(_ context.Context, withdrawn driverwire.WithdrawParams) error {
 	fleet, log, ready := s.parent.bound()
 	if !ready {
 		return errSourceNotReady
 	}
 
+	gone := withdrawn.Reason == driverwire.WithdrawGone
+	retiring := &sourced{stop: func() {}, done: make(chan struct{}), retiring: true}
+
 	s.mu.Lock()
 	one, held := s.held[withdrawn.Key]
 	delete(s.held, withdrawn.Key)
+
+	if gone {
+		s.held[withdrawn.Key] = retiring
+	}
 	s.mu.Unlock()
 
 	if held {
 		one.stop()
 	}
 
-	if withdrawn.Reason != driverwire.WithdrawGone {
+	if !gone {
 		return nil
 	}
 
-	go func() {
+	fleet.sourcing.Go(func() {
+		defer s.forget(withdrawn.Key, retiring)
+		defer close(retiring.done)
+
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(fleet.life), sourceTimeout)
 		defer cancel()
 
@@ -612,7 +789,7 @@ func (s *linkSource) Withdraw(_ context.Context, withdrawn driverwire.WithdrawPa
 			<-one.done
 		}
 
-		id := s.withdrawnID(fleet, withdrawn.Key)
+		id := s.withdrawnID(fleet, withdrawn)
 		if id == "" {
 			return
 		}
@@ -620,24 +797,33 @@ func (s *linkSource) Withdraw(_ context.Context, withdrawn driverwire.WithdrawPa
 		if err := fleet.retireSourced(ctx, id); err != nil {
 			log.ErrorContext(ctx, "a printer removed at its own server could not be retired here",
 				"resource", s.instance.String(), "printer", id, "error", err.Error())
+
+			return
 		}
-	}()
+
+		s.purge(ctx, fleet, log)
+	})
 
 	return nil
 }
 
-// withdrawnID is the device a withdrawn key names. A withdraw does not carry
-// here, so the key is matched to the relative key a device was bound under,
-// on whole segments. The longest match wins.
-func (s *linkSource) withdrawnID(fleet *devices, key string) string {
+// withdrawnID is the device a withdrawn key names. A withdraw that carries
+// here names the relative key exactly. One that does not is matched to the
+// relative key a device was bound under, on whole segments, and the longest
+// match wins.
+func (s *linkSource) withdrawnID(fleet *devices, withdrawn driverwire.WithdrawParams) string {
+	if withdrawn.Here != "" {
+		return fleet.identities.metDevice(sourcedUnit(s.instance, relativeKey(withdrawn.Key, withdrawn.Here)))
+	}
+
 	var found, matched string
 
-	for _, held := range fleet.sourcedEntries() {
+	for _, held := range fleet.sourcedEntries(s.instance.String() + ":") {
 		if held.instance != s.instance.String() || len(held.relative) <= len(matched) {
 			continue
 		}
 
-		if key == held.relative || strings.HasSuffix(key, "/"+held.relative) {
+		if withdrawn.Key == held.relative || strings.HasSuffix(withdrawn.Key, "/"+held.relative) {
 			found, matched = held.id, held.relative
 		}
 	}

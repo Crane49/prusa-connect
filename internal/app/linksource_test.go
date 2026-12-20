@@ -8,23 +8,30 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"math"
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/prusa3d/prusa-connect/internal/authz"
+	"github.com/prusa3d/prusa-connect/internal/kernel/admission"
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
+	"github.com/prusa3d/prusa-connect/internal/platform/devicestore"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/driverwire"
+	"github.com/prusa3d/prusa-connect/sdk/fault"
 	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
 )
 
@@ -287,10 +294,11 @@ func TestARenameOfAPrinterFromASourceGoesToItsServer(t *testing.T) {
 	require.Equal(t, "MK4 …33c0", device.Name)
 }
 
-// ADR-20261219-5m2 rules 21 and 22: the first arrival of a printer from a
-// source reads the prints that ended before it, and a later arrival reads
-// nothing. A print that ended after the arrival is not taken.
-func TestAPrinterFromASourceBringsItsHistoryOnce(t *testing.T) {
+// ADR-20261219-5m2 rules 21 and 22: an arrival of a printer from a source
+// reads the prints that ended before it and that this server does not hold.
+// A print that ended after the arrival is not taken, and a later arrival
+// reads only up to the newest print it holds, so no print is kept twice.
+func TestAPrinterFromASourceBringsTheHistoryItDoesNotHold(t *testing.T) {
 	t.Parallel()
 
 	graph := newGraph(t)
@@ -298,41 +306,131 @@ func TestAPrinterFromASourceBringsItsHistoryOnce(t *testing.T) {
 	link := linkOn(t, plane)
 
 	ended := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-	link.driver.history = []connectorapi.EndedJob{
-		{
-			ID: "later", DeviceJobID: "18", Path: "usb/late.bgcode", Started: time.Now(),
-			Ended: time.Now().Add(time.Hour), Outcome: "finished",
-		},
-		{
-			ID: "box", DeviceJobID: "17", Path: "usb/box.bgcode", DisplayName: "box.bgcode", State: "FINISHED",
-			Progress: 100, Started: ended.Add(-time.Hour), Ended: ended, Outcome: "finished",
-		},
-		{ID: "cat", DeviceJobID: "16", Path: "usb/cat.bgcode", Started: ended.Add(-3 * time.Hour),
-			Ended: ended.Add(-2 * time.Hour), Outcome: "cancelled"},
+	later := connectorapi.EndedJob{
+		ID: "later", DeviceJobID: "18", Path: "usb/late.bgcode", Started: time.Now(),
+		Ended: time.Now().Add(time.Hour), Outcome: "finished",
 	}
+	box := connectorapi.EndedJob{
+		ID: "box", DeviceJobID: "17", Path: "usb/box.bgcode", DisplayName: "box.bgcode", State: "FINISHED",
+		Progress: 100, Started: ended.Add(-time.Hour), Ended: ended, Outcome: "finished",
+	}
+	cat := connectorapi.EndedJob{
+		ID: "cat", DeviceJobID: "16", Path: "usb/cat.bgcode", Started: ended.Add(-3 * time.Hour),
+		Ended: ended.Add(-2 * time.Hour), Outcome: "cancelled",
+	}
+	link.driver.history = []connectorapi.EndedJob{later, box, cat}
 
 	id := link.announce(t, zabovresky, "hq")
 	viewing(t, graph, id)
 
-	var page httpapi.DeviceJobPage
+	held := func(want int) httpapi.DeviceJobPage {
+		var page httpapi.DeviceJobPage
 
-	require.Eventually(t, func() bool {
-		var err error
-		page, err = plane.JobHistory(t.Context(), operator, id, httpapi.DeviceJobQuery{})
+		require.Eventually(t, func() bool {
+			var err error
+			page, err = plane.JobHistory(t.Context(), operator, id, httpapi.DeviceJobQuery{})
 
-		return err == nil && len(page.Items) == 2
-	}, 5*time.Second, 10*time.Millisecond, "the history of the printer was not read from its server")
+			return err == nil && len(page.Items) == want
+		}, 5*time.Second, 10*time.Millisecond, "the history of the printer was not read from its server")
 
+		return page
+	}
+
+	page := held(2)
 	require.Equal(t, "usb/box.bgcode", page.Items[0].Path)
 	require.Equal(t, "17", page.Items[0].DeviceJobID)
 	require.Equal(t, "usb/cat.bgcode", page.Items[1].Path)
 	require.Equal(t, int32(3), link.driver.reads.Load())
 
 	link.exit(t, id)
+
+	// A print that ran below while the printer was away from here.
+	away := connectorapi.EndedJob{
+		ID: "away", DeviceJobID: "19", Path: "usb/away.bgcode", Started: ended.Add(10 * time.Minute),
+		Ended: ended.Add(20 * time.Minute), Outcome: "finished",
+	}
+
 	again := link.restart(t)
-	again.driver.history = link.driver.history
+	again.driver.history = []connectorapi.EndedJob{later, away, box, cat}
 	require.Equal(t, id, again.announce(t, zabovresky, "hq"))
-	require.Zero(t, again.driver.reads.Load(), "the history was read again on a later arrival")
+
+	page = held(3)
+	require.Equal(t, "usb/away.bgcode", page.Items[0].Path)
+	require.Equal(t, int32(3), again.driver.reads.Load(), "the read went past the newest print held here")
+}
+
+// ADR-20261219-5m2 rule 23: the history reads of one link instance keep at
+// most maxBackfilledPerInstance prints while this process runs.
+func TestTheHistoryReadsOfALinkAreBounded(t *testing.T) {
+	t.Parallel()
+
+	graph := newGraph(t)
+	plane := planeOn(t, graph)
+	link := linkOn(t, plane)
+
+	ended := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	for n := range 5 {
+		link.driver.history = append(link.driver.history, connectorapi.EndedJob{
+			ID: strconv.Itoa(n), Started: ended.Add(-time.Duration(n+1) * time.Hour),
+			Ended: ended.Add(-time.Duration(n) * time.Hour), Outcome: "finished",
+		})
+	}
+
+	source := link.source()
+	source.mu.Lock()
+	source.backfilled = maxBackfilledPerInstance - 2
+	source.mu.Unlock()
+
+	id := link.announce(t, zabovresky, "hq")
+	viewing(t, graph, id)
+
+	require.Eventually(t, func() bool {
+		page, err := plane.JobHistory(t.Context(), operator, id, httpapi.DeviceJobQuery{})
+
+		return err == nil && len(page.Items) == 2
+	}, 5*time.Second, 10*time.Millisecond, "the read did not keep the prints left in the budget")
+
+	jobs := sourcedJobRowsOf(t, plane, id)
+	require.Len(t, jobs, 2, "the read kept more than the budget of the link")
+}
+
+// sourcedJobRowsOf is every print the store holds of one device.
+func sourcedJobRowsOf(t *testing.T, plane *devices, id string) []devicestore.PrinterJob {
+	t.Helper()
+
+	jobs, err := plane.records.DeviceJobs(t.Context(), id, 100)
+	require.NoError(t, err)
+
+	return jobs
+}
+
+// A progress another server reported is held to 0 to 100, as a progress
+// reported here is.
+func TestAProgressReadFromASourceIsClamped(t *testing.T) {
+	t.Parallel()
+
+	ended := time.Now().Add(-time.Hour)
+	read := history{arrived: time.Now()}
+
+	for _, tc := range []struct {
+		name     string
+		reported float64
+		want     float64
+	}{
+		{"over a hundred", 250, 100},
+		{"below zero", -4, 0},
+		{"not a number", math.NaN(), 0},
+		{"in range", 42.5, 42.5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			jobs := []connectorapi.EndedJob{{ID: "j", Ended: ended, Progress: tc.reported}}
+			rows, _ := sourcedJobRows("d", jobs, read)
+			require.Len(t, rows, 1)
+			require.InDelta(t, tc.want, rows[0].Progress, 0)
+		})
+	}
 }
 
 // ADR-20261219-5m2 rule 15: the source filter selects the printers connected
@@ -391,6 +489,14 @@ func TestTheListingFiltersAndOrdersBySource(t *testing.T) {
 	ids, _ = listed(manager, httpapi.DeviceQuery{Sources: []string{"brno/zab"}})
 	require.Empty(t, ids, "a path matched a server whose name it only starts")
 
+	ids, _ = listed(manager, httpapi.DeviceQuery{Search: "zabov"})
+	require.Equal(
+		t,
+		[]string{brno},
+		ids,
+		"the search did not find a printer by the server that holds it, which its unit id names",
+	)
+
 	ids, counts := listed(manager, httpapi.DeviceQuery{Sort: sortBySource})
 	require.Equal(t, []string{local, brno, praha}, ids)
 	require.Equal(t, map[string]int{
@@ -404,6 +510,348 @@ func TestTheListingFiltersAndOrdersBySource(t *testing.T) {
 
 	_, err := plane.List(t.Context(), manager, httpapi.DeviceQuery{Sort: "path"})
 	require.Error(t, err)
+}
+
+// A gone followed at once by an announce of the same key does not retire the
+// new session: the announce waits for the retirement and arrives as a new
+// device (ADR-20261219-5m2 rule 11).
+func TestAPrinterAnnouncedAgainRightAfterAGoneArrivesAsANewDevice(t *testing.T) {
+	t.Parallel()
+
+	graph := newGraph(t)
+	plane := planeOn(t, graph)
+	link := linkOn(t, plane)
+
+	before := link.announce(t, zabovresky, "hq")
+
+	require.NoError(t, link.module.Withdraw(t.Context(), driverwire.WithdrawParams{
+		Key: zabovresky, Reason: driverwire.WithdrawGone, Here: "hq",
+	}))
+
+	after := link.announce(t, zabovresky, "hq")
+	require.NotEqual(t, before, after, "the printer announced again took the retired id")
+
+	requireRetiredAtSourceOnly(t, plane, before)
+
+	plane.sourcing.Wait()
+
+	entry, live := plane.entry(after)
+	require.True(t, live, "the retirement of the old id closed the new session")
+	require.Nil(t, entry.departure())
+
+	_, _, retired := entry.retirement()
+	require.False(t, retired, "the printer announced again was retired")
+}
+
+// Close waits for a retirement a gone started, so it is written before the
+// store closes.
+func TestClosingTheFleetWaitsForARetirementAtSource(t *testing.T) {
+	t.Parallel()
+
+	plane := planeOn(t, newGraph(t))
+	link := linkOn(t, plane)
+
+	id := link.announce(t, zabovresky, "hq")
+
+	require.NoError(t, link.module.Withdraw(t.Context(), driverwire.WithdrawParams{
+		Key: zabovresky, Reason: driverwire.WithdrawGone, Here: "hq",
+	}))
+	plane.Close()
+
+	stored, err := plane.records.DeviceRecords(t.Context())
+	require.NoError(t, err)
+
+	index := slices.IndexFunc(stored, func(record devicestore.DeviceRecord) bool { return record.DeviceID == id })
+	require.NotEqual(t, -1, index, "the printer has no stored record")
+	require.Equal(t, retirementSourceGone, stored[index].RetiredReason, "Close returned before the retirement")
+}
+
+// An announce that comes while the session of the key is still being dialled
+// may come from a module process that started after the one dialled. The
+// session is dialled once more, so the announce is not lost.
+func TestAnAnnounceDuringTheDialOfAnEndedProcessIsNotLost(t *testing.T) {
+	t.Parallel()
+
+	plane := planeOn(t, newGraph(t))
+	link := linkOn(t, plane)
+
+	entered, gate := make(chan struct{}), make(chan struct{})
+	first := link.sources.reach
+
+	link.sources.mu.Lock()
+	link.sources.reach = func(ctx context.Context, instance ref.Ref) (driverwire.Peer, <-chan struct{}, error) {
+		close(entered)
+		<-gate
+
+		return first(ctx, instance)
+	}
+	link.sources.mu.Unlock()
+
+	require.NoError(t, link.module.Announce(t.Context(), driverwire.AnnounceParams{Key: zabovresky, Here: "hq"}))
+	<-entered
+	link.stop()
+
+	again := link.restart(t)
+	require.NoError(t, again.module.Announce(t.Context(), driverwire.AnnounceParams{Key: zabovresky, Here: "hq"}))
+	close(gate)
+
+	again.arrived(t, zabovresky, "hq")
+}
+
+// ADR-20261219-5m2 rule 13: an uninstall retires a printer whose entry the
+// plane no longer holds, as happens to a departed printer past
+// departedLimit, because it reads the identity bindings.
+func TestAnUninstallRetiresAPrinterWhoseEntryWasDropped(t *testing.T) {
+	t.Parallel()
+
+	graph := newGraph(t)
+	plane := planeOn(t, graph)
+	link := linkOn(t, plane)
+
+	id := link.announce(t, zabovresky, "hq")
+	managing(t, graph, id)
+	link.exit(t, id)
+
+	plane.mu.Lock()
+	delete(plane.departed, id)
+	plane.mu.Unlock()
+
+	link.sources.SyncDeviceSources(t.Context(), nil)
+	plane.sourcing.Wait()
+
+	require.Empty(t, plane.identities.metDevice("link:fractal:brno/zabovresky/7d1c0a2e"),
+		"the binding of a printer with no entry was kept")
+	requireNoGrantsOn(t, graph, id)
+}
+
+// ADR-20261219-5m2 rule 11: a gone that carries here retires only the device
+// bound under that exact key, and never another server's printer whose key
+// ends the same.
+func TestAGoneWithHereRetiresOnlyThatKey(t *testing.T) {
+	t.Parallel()
+
+	plane := planeOn(t, newGraph(t))
+	link := linkOn(t, plane)
+
+	id := link.announce(t, "hq/brno/7d1c0a2e", "hq")
+
+	require.NoError(t, link.module.Withdraw(t.Context(), driverwire.WithdrawParams{
+		Key: "hq/zlin/brno/7d1c0a2e", Reason: driverwire.WithdrawGone, Here: "hq",
+	}))
+	plane.sourcing.Wait()
+
+	_, _, retired := plane.entryOf(t, id).retirement()
+	require.False(t, retired, "a gone for another server's key retired this printer")
+}
+
+// A link module cannot announce a printer of a server below called local,
+// which the source filter reads as the printers connected here.
+func TestAServerBelowCalledLocalIsRefused(t *testing.T) {
+	t.Parallel()
+
+	link := linkOn(t, planeOn(t, newGraph(t)))
+
+	require.Error(t, link.module.Announce(t.Context(), driverwire.AnnounceParams{Key: "hq/Local/7d1c0a2e", Here: "hq"}))
+	deeper := driverwire.AnnounceParams{Key: "hq/brno/local/7d1c0a2e", Here: "hq"}
+	require.NoError(t, link.module.Announce(t.Context(), deeper))
+}
+
+// ADR-20261219-5m2 rule 23: a link instance that announces new keys past its
+// bounds is refused, and a key it already holds is not counted again.
+func TestALinkCannotAnnounceNewPrintersPastItsBounds(t *testing.T) {
+	t.Parallel()
+
+	t.Run("new keys in one window", func(t *testing.T) {
+		t.Parallel()
+
+		plane := planeOn(t, newGraph(t))
+		link := linkOn(t, plane)
+
+		held := link.announce(t, zabovresky, "hq")
+		link.exit(t, held)
+		link = link.restart(t)
+
+		source := link.source()
+		source.mu.Lock()
+		source.windowStart, source.windowNew = time.Now(), newSourcedPerWindow
+		source.mu.Unlock()
+
+		require.Error(t, link.module.Announce(t.Context(), driverwire.AnnounceParams{Key: vinohrady, Here: "hq"}))
+		require.Equal(t, held, link.announce(t, zabovresky, "hq"), "a key already held was refused")
+	})
+
+	t.Run("devices held", func(t *testing.T) {
+		t.Parallel()
+
+		plane := planeOn(t, newGraph(t))
+		link := linkOn(t, plane)
+
+		for n := range maxSourcedDevices {
+			id := mintDeviceID()
+			plane.identities.bind(id, "link:fractal:brno/"+strconv.Itoa(n))
+			plane.identities.meet(id)
+		}
+
+		require.Error(t, link.module.Announce(t.Context(), driverwire.AnnounceParams{Key: zabovresky, Here: "hq"}))
+	})
+}
+
+// ADR-20261219-5m2 rule 23: past maxRetiredSourced retired printers of one
+// link, the oldest retirement is removed with its record and its grants.
+func TestTheOldestRetiredPrintersOfALinkArePurged(t *testing.T) {
+	t.Parallel()
+
+	graph := newGraph(t)
+	plane := planeOn(t, graph)
+
+	retiredAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	rows := make([]authz.DeviceRow, 0, maxRetiredSourced+1)
+	records := make([]devicestore.DeviceRecord, 0, maxRetiredSourced+1)
+
+	for n := range maxRetiredSourced + 1 {
+		id := mintDeviceID()
+		rows = append(rows, authz.DeviceRow{ID: id, Name: id})
+		records = append(records, devicestore.DeviceRecord{
+			DeviceID: id, Driver: "link:fractal", UnitUID: "link:fractal:brno/" + strconv.Itoa(n),
+			RetiredReason: retirementSourceGone, RetiredAt: retiredAt.Add(time.Duration(n) * time.Second),
+		})
+	}
+
+	require.NoError(t, graph.UpsertDevices(t.Context(), rows...))
+	require.NoError(t, plane.records.SaveDeviceRecords(t.Context(), records...))
+	viewing(t, graph, records[0].DeviceID)
+
+	require.NoError(t, plane.purgeRetiredSourced(t.Context(), "link:fractal"))
+
+	stored, err := plane.records.DeviceRecords(t.Context())
+	require.NoError(t, err)
+	require.Len(t, stored, maxRetiredSourced)
+	require.False(t, slices.ContainsFunc(stored, func(record devicestore.DeviceRecord) bool {
+		return record.DeviceID == records[0].DeviceID
+	}), "the oldest retirement was kept")
+	requireNoGrantsOn(t, graph, records[0].DeviceID)
+}
+
+// A name another server reports is held to the bounds of a name typed here.
+func TestTheNameOfAPrinterFromASourceIsBounded(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, "Workshop MK4", shownName(" Work\nshop\x00 MK4 "))
+	require.Equal(t, maxDeviceNameRunes, utf8.RuneCountInString(shownName(strings.Repeat("ž", 500))))
+}
+
+// A rename the link module did not take is a fault a client can act on, and
+// never an internal error.
+func TestARefusedRenameOfAPrinterFromASourceIsAFault(t *testing.T) {
+	t.Parallel()
+
+	plane := planeOn(t, newGraph(t))
+	entry := &device{id: "d", identity: connectorapi.Identity{UnitUID: "link:fractal:brno/7d1c0a2e"}}
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		want fault.Code
+	}{
+		{"the session ended", fmt.Errorf("rename: %w", driverwire.ErrNoSession), fault.PrinterSessionEnded.Code()},
+		{"no rename part", fmt.Errorf("rename: %w", driverwire.ErrNotSupported), connectorapi.CapabilityNotSupported.Code()},
+		{"a fault from below", fault.PrinterCommandRejected.New("no"), fault.PrinterCommandRejected.Code()},
+		{"anything else", errors.New("the wire timed out"), httpfault.CodeLinkNotAnswering()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			requireFaultCode(t, plane.renameRefused(t.Context(), entry, tc.err), tc.want)
+		})
+	}
+}
+
+// A registration whose fingerprint is the unit id of a printer from a source
+// binds nothing, so approving it never makes the approver its owner.
+func TestARegistrationCannotClaimAPrinterFromASource(t *testing.T) {
+	t.Parallel()
+
+	graph := newGraph(t)
+	plane := planeOn(t, graph)
+	link := linkOn(t, plane)
+
+	id := link.announce(t, zabovresky, "hq")
+
+	require.NoError(t, plane.registrationApproved(t.Context(),
+		admission.Registration{Fingerprint: "link:fractal:brno/zabovresky/7d1c0a2e"}, manager))
+
+	owners, err := graph.DeviceOwners(t.Context(), id)
+	require.NoError(t, err)
+	require.Empty(t, owners, "an approval made a person the owner of a printer another server holds")
+	require.Equal(t, id, plane.identities.metDevice("link:fractal:brno/zabovresky/7d1c0a2e"))
+}
+
+// A printer from a source is never one connected here, whatever its path,
+// and the facets show a server's name as that server spells it.
+func TestTheSourceFilterTellsAPrinterFromASourceFromALocalOne(t *testing.T) {
+	t.Parallel()
+
+	filter := deviceFilter{sources: []string{sourceLocal}}
+	require.False(t, filter.admitsSource(deviceFacts{sourced: true}), "a printer from a source was listed as local")
+	require.True(t, filter.admitsSource(deviceFacts{}))
+
+	graph := newGraph(t)
+	plane := planeOn(t, graph)
+	link := linkOn(t, plane)
+
+	id := link.announce(t, "hq/Brno/zabovresky/7d1c0a2e", "hq")
+	managing(t, graph, id)
+
+	page, err := plane.List(t.Context(), manager, httpapi.DeviceQuery{})
+	require.NoError(t, err)
+
+	var shown []string
+
+	for _, facet := range page.Filters {
+		if facet.Param == filterSource {
+			for _, value := range facet.Values {
+				shown = append(shown, value.Value)
+			}
+		}
+	}
+
+	require.ElementsMatch(t, []string{"Brno", "Brno/zabovresky"}, shown)
+}
+
+// requireRetiredAtSourceOnly waits for one device to be retired at its source.
+func requireRetiredAtSourceOnly(t *testing.T, plane *devices, id string) {
+	t.Helper()
+
+	require.Eventually(t, func() bool {
+		reason, _, retired := plane.entryOf(t, id).retirement()
+
+		return retired && reason == retirementSourceGone
+	}, 5*time.Second, 10*time.Millisecond, "the printer was not retired")
+}
+
+// requireNoGrantsOn checks that no grant but the org placement is left on a
+// device.
+func requireNoGrantsOn(t *testing.T, graph *authz.Store, id string) {
+	t.Helper()
+
+	tuples, err := graph.Tuples(t.Context())
+	require.NoError(t, err)
+
+	for _, held := range tuples {
+		if held.Object().ID() == id {
+			require.Equal(t, authz.RelOrg, held.Relation(), "a grant on the device stayed")
+		}
+	}
+}
+
+// source is the host's side of this link instance.
+func (l *linkHarness) source() *linkSource {
+	source, ok := l.sources.forModule(l.instance).(*linkSource)
+	if !ok {
+		panic("the link source is not the host's own")
+	}
+
+	return source
 }
 
 // requireRetiredAtSource waits for the retirement a withdraw or an uninstall
@@ -540,7 +988,14 @@ func (l *linkHarness) announce(t *testing.T, key, here string) string {
 
 	require.NoError(t, l.module.Announce(t.Context(), driverwire.AnnounceParams{Key: key, Here: here}))
 
-	unit := sourcedUnit(l.instance, relativeKey(driverwire.AnnounceParams{Key: key, Here: here}))
+	return l.arrived(t, key, here)
+}
+
+// arrived waits until the plane holds the session of an announced printer.
+func (l *linkHarness) arrived(t *testing.T, key, here string) string {
+	t.Helper()
+
+	unit := sourcedUnit(l.instance, relativeKey(key, here))
 
 	var id string
 

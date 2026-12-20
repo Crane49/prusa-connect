@@ -92,6 +92,17 @@ func (d *devices) registrationApproved(
 		return nil
 	}
 
+	if isSourcedUnit(spelling) {
+		// The unit id of a device a link module announced. No printer
+		// connected here is admitted under it, so an approval binds nothing
+		// and never makes the approver an owner of that device.
+		d.log.WarnContext(ctx,
+			"a registration named the unit id of a printer another server holds, so it binds nothing",
+			"approved_by", by)
+
+		return nil
+	}
+
 	previous, met := d.identities.approvalIdentity(spelling, by)
 	if !met {
 		// Nothing has ever arrived under it, so there is no machine to

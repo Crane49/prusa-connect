@@ -217,6 +217,9 @@ type devices struct {
 	// settling is how Close waits for the commands still running, so the
 	// settled frame of a load that ends at shutdown reaches the hub.
 	settling sync.WaitGroup
+	// sourcing is how Close waits for the retirements a link module's
+	// withdraw or uninstall started, so none writes after the store closes.
+	sourcing sync.WaitGroup
 
 	// life ends when Close starts, and every thumbnail walk runs under it.
 	// walks is how Close waits for them.
@@ -478,6 +481,7 @@ func (d *devices) Close() {
 	}
 
 	d.pumps.Wait()
+	d.sourcing.Wait()
 	d.walks.Wait()
 	d.settling.Wait()
 

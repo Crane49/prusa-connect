@@ -2304,6 +2304,8 @@ The name survives the machine reconnecting, because it is kept on the device rec
 
 It takes administer on the device, which is what replacing the tags takes: naming a machine is an administrative fact about it rather than something the machine did. A rename is published on the event stream as com.prusa.connect.device.record.changed with name among its changed fields.
 
+A device another server holds is renamed on that server, which decides whether it is allowed. It answers 409 when its session has ended or its server takes no rename, and 503 LINK_NOT_ANSWERING when the link module did not take the rename.
+
 | parameter | in | type | required | description |
 |---|---|---|---|---|
 | `device_id` | path | `string` | yes | The device's identity, as the listing reports it. |
@@ -2311,7 +2313,7 @@ It takes administer on the device, which is what replacing the tags takes: namin
 - credential: bearer token. The client method is `setDeviceName`
 - request body: `application/json` (`SetNameInputBody`), required
 - response `200`: OK, `application/json` (`SetNameOutputBody`)
-- errors: `400`, `401`, `403`, `404`, `422`, `500`, each a [problem document](../../error-codes.md)
+- errors: `400`, `401`, `403`, `404`, `409`, `422`, `500`, `503`, each a [problem document](../../error-codes.md)
 
 #### Sample {#sample-set-device-name}
 

@@ -153,6 +153,7 @@ var unboundGroups = []struct {
 			"set-allowed-origins",
 			"set-discovery-visibility",
 			"set-module-marketplace",
+			"set-node-control",
 			"set-printer-address",
 			"set-time-server",
 			"start-beta-portal-pairing",

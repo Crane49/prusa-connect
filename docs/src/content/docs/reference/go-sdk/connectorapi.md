@@ -2435,7 +2435,7 @@ type HistorySource interface {
 }
 ```
 
-HistorySource is an optional interface of a Session whose device keeps its own history of prints, such as a printer that another server holds (ADR-20261219-5m2 rule 21). The host reads it once, when the device first arrives, and keeps the prints that ended before that in its own history. A host reaches it with Histories.
+HistorySource is an optional interface of a Session whose device keeps its own history of prints, such as a printer that another server holds (ADR-20261219-5m2 rule 21). The host reads it on each arrival of the device, up to the newest print it already holds, and keeps the prints that ended before the arrival in its own history. A host reaches it with Histories.
 
 #### `Histories` {#connectorapi-histories}
 

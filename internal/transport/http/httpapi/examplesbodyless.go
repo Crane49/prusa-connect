@@ -40,6 +40,7 @@ var bodylessOperations = map[string]string{
 	"reject-registration":        "204, for the same reason the resource delete is",
 	"set-account-password":       "204. A password change that answered a body would be describing the password",
 	"set-account-role":           "204. The role is what the caller sent, and the account listing is where a page reads it back",
+	"set-node-control":           "204. The grants are what the caller asked for, and the grant listing of the printer is where a page reads them back",
 	"revoke-credential":          "204, for the same reason the resource delete is",
 	"approve-app-pairing":        "204. The credential goes to the app on its next poll, and the person's listing is where it shows",
 	"deny-app-pairing":           "204. The app is told on its next poll",
