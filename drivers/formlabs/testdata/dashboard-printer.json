@@ -105,8 +105,7 @@
   "print_settings_name": "Default",
   "print_settings_code": "DEFAULT",
   "form_auto_serial": null,
-  "form_auto_fw_version": null,
-  "harvest_status": null
+  "form_auto_fw_version": null
  },
  "firmware_version": "",
  "location": null,
