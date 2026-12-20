@@ -74,7 +74,7 @@ func (s *Session) List(ctx context.Context, path string) (connectorapi.Listing, 
 			Entries:   []connectorapi.File{folderEntry()},
 		}, nil
 	case path == pictureStorage:
-		runs, err := s.recentRuns(ctx)
+		runs, err := s.recentRuns(ctx, runsFresh)
 		if err != nil {
 			return connectorapi.Listing{}, refused(path, err)
 		}
@@ -124,7 +124,7 @@ func (s *Session) runByID(ctx context.Context, id string) (dashboardRun, bool, e
 		}
 	}
 
-	runs, err := s.recentRuns(ctx)
+	runs, err := s.recentRuns(ctx, runsFresh)
 	if err != nil {
 		return dashboardRun{}, false, err
 	}
@@ -138,12 +138,12 @@ func (s *Session) runByID(ctx context.Context, id string) (dashboardRun, bool, e
 	return dashboardRun{}, false, nil
 }
 
-// recentRuns is the newest runs, read again once runsFresh has passed.
-func (s *Session) recentRuns(ctx context.Context) ([]dashboardRun, error) {
+// recentRuns is the newest runs, read again once fresh has passed.
+func (s *Session) recentRuns(ctx context.Context, fresh time.Duration) ([]dashboardRun, error) {
 	s.pics.mu.Lock()
 	defer s.pics.mu.Unlock()
 
-	if s.pics.runs != nil && time.Since(s.pics.runsAt) < runsFresh {
+	if s.pics.runs != nil && time.Since(s.pics.runsAt) < fresh {
 		return s.pics.runs, nil
 	}
 
@@ -253,4 +253,60 @@ func nothingAt(path string) error {
 			fault.StringParam("reason", ""),
 		).
 		Wrap(errors.Join(connectorapi.ErrListingRefused, connectorapi.ErrNothingAtPath))
+}
+
+// withRunningRun fills in the run on the printer when the printer answer leaves
+// it out. A Form Studio 1 on firmware 1.1.1 answered current_print_run null
+// all through a print on 2026-12-20, while the Web API listed that run as
+// printing. Without it the print has no name, no run id and so no picture.
+//
+// It is asked only while PreFormServer says a print is on. A list that holds
+// no running run is read again at once, because a print that has just started
+// is not in a list read before it, and the tracker gives up waiting for the
+// Dashboard's id after two Dashboard intervals.
+func (s *Session) withRunningRun(ctx context.Context, printer dashboardPrinter) dashboardPrinter {
+	current := printer.PrinterStatus.CurrentPrintRun
+	if current != nil {
+		if thumb, ok := current.Thumbnail.get(); ok && thumb.URL != "" {
+			return printer
+		}
+	}
+
+	runs, err := s.recentRuns(ctx, runsFresh)
+	if err == nil && runningRun(runs) == nil {
+		runs, err = s.recentRuns(ctx, 0)
+	}
+
+	if err != nil {
+		return printer
+	}
+
+	running := runningRun(runs)
+	if running == nil {
+		return printer
+	}
+
+	switch {
+	case current == nil:
+		run := *running
+		printer.PrinterStatus.CurrentPrintRun = &run
+	case current.GUID == running.GUID:
+		// The same run, from the answer that carries its picture.
+		run := *current
+		run.Thumbnail = running.Thumbnail
+		printer.PrinterStatus.CurrentPrintRun = &run
+	}
+
+	return printer
+}
+
+// runningRun is the newest run that is still on the printer, or nil.
+func runningRun(runs []dashboardRun) *dashboardRun {
+	for i := range runs {
+		if runs[i].active() {
+			return &runs[i]
+		}
+	}
+
+	return nil
 }

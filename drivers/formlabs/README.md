@@ -150,8 +150,13 @@ has the rules.
 
 The Web API allows 1500 requests an hour for each user. Each printer costs
 one request every `dashboard_interval` and one every
-`dashboard_events_interval`. At one a minute each, one account covers 12
-printers.
+`dashboard_events_interval`. While it prints, it costs one more a minute for
+its run list, read sooner until the running print is in it. At one a minute
+each, one account covers 8 printers.
+
+A Form Studio 1 on firmware 1.1.1 leaves its running print out of the printer
+answer, so the driver takes that print from the run list instead. That is
+where the print's name, run id and picture come from.
 
 | endpoint option | what it does |
 |---|---|

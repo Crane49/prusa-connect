@@ -75,6 +75,9 @@ type Session struct {
 
 	// pics is the Dashboard storage's held runs and pictures.
 	pics pictures
+	// printing is whether PreFormServer last said a print is on, for the
+	// Dashboard loop, which looks for the running run only then.
+	printing atomic.Bool
 
 	// Owned by run.
 	tracker  tracker
@@ -330,6 +333,7 @@ func (s *Session) apply(device localDevice) {
 
 	wasOn := s.tracker.job.on()
 	v := s.tracker.step(r)
+	s.printing.Store(s.tracker.job.on())
 
 	if configured && !wasOn && s.tracker.job.on() && s.tracker.job.id == "" {
 		// A print the Dashboard has not named yet: ask it now rather than at
@@ -416,6 +420,10 @@ func (s *Session) dashboardLoop(ctx context.Context) {
 					s.log.WarnContext(ctx, "the Formlabs Dashboard did not answer for events", "error", eventsErr.Error())
 					eventsLogged = true
 				}
+			}
+
+			if s.printing.Load() {
+				printer = s.withRunningRun(ctx, printer)
 			}
 
 			s.dashLast.Store(&dashSnapshot{at: time.Now(), printer: printer, ok: true, events: events})
