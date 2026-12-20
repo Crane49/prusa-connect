@@ -125,6 +125,17 @@ A path the printer has no reading for is left out. A Form Studio 1 on firmware
 A print run of status ERROR ends as unknown, because a Form Studio 1 reports
 some finished prints that way.
 
+### Print pictures
+
+With the Dashboard, the printer has a Files tab with one read-only storage,
+`dashboard`. It lists the 20 newest print runs by name, and opening one shows
+Formlabs' picture of the print. The print on the printer is its run on that
+storage, so its picture also shows on the job card. Pictures come from a
+signed Formlabs link that needs no token, so the driver sends none. Each is
+downloaded once and kept in memory. Without the Dashboard the printer has no
+Files tab. [ADR-20261220-372](../../docs/decisions/20261220-372-a-formlabs-print-s-picture-reaches-the-page-through-a-read.md)
+has the rules.
+
 ## Settings
 
 | key | default | what it does |

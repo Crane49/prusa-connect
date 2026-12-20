@@ -12,6 +12,12 @@
       "capabilities": {
         "core.command.send_state_info": {
           "flag": true
+        },
+        "core.command.send_info": {
+          "flag": true
+        },
+        "core.command.send_file_info": {
+          "flag": true
         }
       }
     }

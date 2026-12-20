@@ -24,6 +24,9 @@ const (
 	printerPath = "/developer/v1/printers/"
 	eventsPath  = "/developer/v1/events/"
 
+	// maxPictureBytes bounds one run's picture. Formlabs' are about 120 kB.
+	maxPictureBytes = 4 << 20
+
 	// eventsPage is how many events one read asks for. The newest few are
 	// shown, and a day of one printer's events fits in one page.
 	eventsPage = 50
@@ -96,6 +99,11 @@ type dashboardRun struct {
 
 	ElapsedMS       loose[float64] `json:"elapsed_duration_ms"`
 	PrintFinishedAt loose[string]  `json:"print_finished_at"`
+	// Thumbnail is a signed link to Formlabs' picture of the run. It needs no
+	// token and expires about an hour after the answer that carried it.
+	Thumbnail loose[struct {
+		URL string `json:"thumbnail"`
+	}] `json:"print_thumbnail"`
 }
 
 // dashboardEvent is one event the Web API recorded for a printer.
@@ -272,6 +280,61 @@ func (d *dashboard) events(ctx context.Context, serial string, since time.Time) 
 	})
 
 	return out.Results, nil
+}
+
+// prints reads a printer's newest print runs, newest first as the Web API
+// lists them.
+func (d *dashboard) prints(ctx context.Context, serial string, count int) ([]dashboardRun, error) {
+	var out struct {
+		Results []dashboardRun `json:"results"`
+	}
+
+	path := printerPath + url.PathEscape(serial) + "/prints/?" + url.Values{"per_page": {strconv.Itoa(count)}}.Encode()
+	if err := d.read(ctx, path, &out); err != nil {
+		return nil, err
+	}
+
+	return out.Results, nil
+}
+
+// picture downloads a run's picture from its signed link. The link is
+// Formlabs' own and needs no token, so none is sent: the bearer token goes
+// only to the Web API. Only an https link is followed.
+func (d *dashboard) picture(ctx context.Context, link string) ([]byte, error) {
+	parsed, err := url.Parse(link)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+		return nil, errors.New("formlabs: the picture link is not an https address")
+	}
+
+	callCtx, cancel := context.WithTimeout(ctx, d.timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(callCtx, http.MethodGet, parsed.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("formlabs: build the picture request: %w", err)
+	}
+
+	resp, err := d.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("formlabs: the picture did not download: %w", err)
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("formlabs: the picture link answered %s", resp.Status)
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPictureBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("formlabs: read the picture: %w", err)
+	}
+
+	if len(body) > maxPictureBytes {
+		return nil, fmt.Errorf("formlabs: the picture is over %d bytes", maxPictureBytes)
+	}
+
+	return body, nil
 }
 
 // read reads one route with a token, and replaces the token once if the Web

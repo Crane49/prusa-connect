@@ -73,6 +73,9 @@ type Session struct {
 	done      chan struct{}
 	closeOnce sync.Once
 
+	// pics is the Dashboard storage's held runs and pictures.
+	pics pictures
+
 	// Owned by run.
 	tracker  tracker
 	tree     map[string]json.RawMessage
@@ -82,6 +85,7 @@ type Session struct {
 
 var (
 	_ connectorapi.Session       = (*Session)(nil)
+	_ connectorapi.Filesystem    = (*Session)(nil)
 	_ connectorapi.Outbound      = (*Driver)(nil)
 	_ connectorapi.ShipsProfiles = (*Driver)(nil)
 )

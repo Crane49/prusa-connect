@@ -1,0 +1,247 @@
+package formlabs
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
+	"github.com/prusa3d/prusa-connect/sdk/fault"
+)
+
+// pngBytes is a picture's first bytes: the host checks a picture, and the
+// driver passes what it downloaded through as it came.
+var pngBytes = []byte("\x89PNG\r\n\x1a\nnot a whole picture")
+
+// runsServer is a Dashboard and the picture host behind its signed links, on
+// one TLS server so a link is https as Formlabs' are.
+type runsServer struct {
+	prints   atomic.Int32
+	pictures atomic.Int32
+	// tokenSent is a picture request that carried an Authorization header.
+	tokenSent atomic.Bool
+	// plainAsked counts requests to a picture host on plain http.
+	plainAsked atomic.Int32
+}
+
+func (f *runsServer) start(t *testing.T) *dashboard {
+	t.Helper()
+
+	var server *httptest.Server
+
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		f.plainAsked.Add(1)
+		_, _ = w.Write(pngBytes)
+	}))
+	t.Cleanup(plain.Close)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+tokenPath, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"token","expires_in":86400}`))
+	})
+	mux.HandleFunc("GET "+printerPath+"{serial}/prints/", func(w http.ResponseWriter, _ *http.Request) {
+		f.prints.Add(1)
+
+		_, _ = w.Write([]byte(`{"count": 2, "results": [
+			{"guid": "run-b", "name": "bracket_v4", "status": "FINISHED",
+			 "print_started_at": "2026-12-20T08:22:49-05:00", "print_finished_at": "2026-12-20T09:38:55-05:00",
+			 "print_thumbnail": {"thumbnail": "` + server.URL + `/thumbnails/run-b.png?Signature=x&Expires=1"}},
+			{"guid": "run-a", "name": "bracket_v3", "status": "ERROR",
+			 "print_started_at": "2026-12-18T13:02:29-05:00",
+			 "print_thumbnail": {"thumbnail": "` + plain.URL + `/run-a.png"}}]}`))
+	})
+	mux.HandleFunc("GET /thumbnails/{name}", func(w http.ResponseWriter, r *http.Request) {
+		f.pictures.Add(1)
+
+		if r.Header.Get("Authorization") != "" {
+			f.tokenSent.Store(true)
+		}
+
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngBytes)
+	})
+
+	server = httptest.NewTLSServer(mux)
+	t.Cleanup(server.Close)
+
+	return &dashboard{client: server.Client(), base: server.URL, clientID: "id", clientSecret: "secret", timeout: time.Second}
+}
+
+func picturesSession(t *testing.T, dash *dashboard) *Session {
+	t.Helper()
+
+	server := &switchable{}
+	local := server.serve(t, "1-idle.json")
+
+	first, err := find(t.Context(), local, examplePrinter)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	session := newSession(local, dash, first, connectorapi.Identity{Model: Model},
+		connectorapi.Set{VerbSendStateInfo: {Flag: true}}, settings{
+			poll: time.Hour, dashPoll: time.Hour, grace: time.Minute,
+			dashSerial: examplePrinter, discoverEvery: time.Minute,
+		}, nopLogger())
+	t.Cleanup(func() { _ = session.Close() })
+
+	return session
+}
+
+// TestTheDashboardStorageListsTheNewestRuns lists the runs as read-only files
+// named by run id, with the print's name to show and the time it ended.
+func TestTheDashboardStorageListsTheNewestRuns(t *testing.T) {
+	t.Parallel()
+
+	fake := &runsServer{}
+	session := picturesSession(t, fake.start(t))
+
+	storages, err := session.Storages(t.Context())
+	if err != nil || len(storages) != 1 || storages[0].Name != pictureStorage || !storages[0].ReadOnly {
+		t.Fatalf("the storages are %+v, %v; want one read-only %s", storages, err, pictureStorage)
+	}
+
+	for range 2 {
+		listing, err := session.List(t.Context(), pictureStorage)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(listing.Entries) != 2 {
+			t.Fatalf("the folder lists %+v, want two runs", listing.Entries)
+		}
+
+		newest := listing.Entries[0]
+		ended := time.Date(2026, 12, 20, 14, 38, 55, 0, time.UTC).Unix()
+
+		if newest.Path != "dashboard/run-b" || newest.DisplayName != "bracket_v4" ||
+			newest.Modified != ended || !newest.ReadOnly || newest.Folder {
+			t.Fatalf("the newest run lists as %+v", newest)
+		}
+	}
+
+	if got := fake.prints.Load(); got != 1 {
+		t.Fatalf("two listings read the runs %d times, want once inside a minute", got)
+	}
+}
+
+// TestARunListsWithItsPicture downloads the picture once, without the token,
+// and hands it to the host on the run's own listing.
+func TestARunListsWithItsPicture(t *testing.T) {
+	t.Parallel()
+
+	fake := &runsServer{}
+	session := picturesSession(t, fake.start(t))
+
+	for range 3 {
+		listing, err := session.List(t.Context(), "dashboard/run-b")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if string(listing.Directory.Preview) != string(pngBytes) || listing.Directory.DisplayName != "bracket_v4" {
+			t.Fatalf("the run lists as %+v", listing.Directory)
+		}
+	}
+
+	if got := fake.pictures.Load(); got != 1 {
+		t.Fatalf("three listings downloaded the picture %d times, want once", got)
+	}
+
+	if fake.tokenSent.Load() {
+		t.Fatal("the picture request carried the Web API's token to the picture host")
+	}
+}
+
+// TestALinkThatIsNotHTTPSIsNotFollowed lists the run with no picture.
+func TestALinkThatIsNotHTTPSIsNotFollowed(t *testing.T) {
+	t.Parallel()
+
+	fake := &runsServer{}
+	session := picturesSession(t, fake.start(t))
+
+	listing, err := session.List(t.Context(), "dashboard/run-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if listing.Directory.Preview != nil || fake.plainAsked.Load() != 0 {
+		t.Fatalf("a plain http link was asked %d times and gave %d bytes",
+			fake.plainAsked.Load(), len(listing.Directory.Preview))
+	}
+}
+
+// TestAPathTheStorageDoesNotHoldIsRefused tells a missing run from a path
+// that leaves the storage.
+func TestAPathTheStorageDoesNotHoldIsRefused(t *testing.T) {
+	t.Parallel()
+
+	session := picturesSession(t, (&runsServer{}).start(t))
+
+	for _, path := range []string{"dashboard/no-such-run", "dashboard/run-b/more", "elsewhere"} {
+		_, err := session.List(t.Context(), path)
+		if !errors.Is(err, connectorapi.ErrNothingAtPath) || !fault.HasCode(err, connectorapi.ListingRefused.Code()) {
+			t.Errorf("%s: %v, want a listing refused for nothing at the path", path, err)
+		}
+	}
+
+	if _, err := session.List(t.Context(), "dashboard/../etc"); !fault.HasCode(err, connectorapi.PathNotAllowed.Code()) {
+		t.Errorf("a path out of the storage: %v, want PathNotAllowed", err)
+	}
+}
+
+// TestADashboardPrintIsItsRun points the print's path at its run, so the
+// host's picture request for the print reaches the run, and shows its name.
+func TestADashboardPrintIsItsRun(t *testing.T) {
+	t.Parallel()
+
+	printer := decodePrinter(t, dashboardAnswer)
+	r := load(t, oneRealPrint[1])
+	r.dash = &printer
+
+	track := tracker{printer: examplePrinter, dashboard: true, wait: time.Minute}
+	out := tree(r, track.step(r), true, true)
+
+	for path, want := range map[string]string{
+		connectorapi.JobPathPath:    `"dashboard/g-2"`,
+		connectorapi.JobDisplayPath: `"bracket_v4"`,
+		connectorapi.JobSizePath:    "null",
+	} {
+		if got := treeValue(t, out, path); got != want {
+			t.Errorf("%s is %s, want %s", path, got, want)
+		}
+	}
+}
+
+// TestOnlyADashboardOffersTheFileReads keeps the Files tab off a printer whose
+// driver has no Dashboard, because its only storage would be empty.
+func TestOnlyADashboardOffersTheFileReads(t *testing.T) {
+	t.Parallel()
+
+	server := &switchable{}
+	local := server.serve(t, "1-idle.json")
+	endpoint := connectorapi.Endpoint{Address: local.base, Options: map[string]string{OptionPrinter: examplePrinter}}
+
+	for name, opts := range map[string]Options{
+		"without": {},
+		"with":    {ClientID: "id", ClientSecret: "secret", DashboardURL: "https://dashboard.example"},
+	} {
+		driver := NewDriver(opts)
+
+		session, err := driver.Connect(t.Context(), endpoint, driver.Baseline())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		caps, _ := session.Capabilities()
+		_ = session.Close()
+
+		want := name == "with"
+		if caps.Has(connectorapi.VerbSendFileInfo) != want || caps.Has(connectorapi.VerbSendInfo) != want {
+			t.Errorf("%s a Dashboard the set is %v", name, caps.Keys())
+		}
+	}
+}
