@@ -26,6 +26,17 @@ export type PrinterFieldId =
  * `model` is the machine's own spelling from the handshake, which is what the
  * model facet groups by.
  */
+/** What a resin printer's card shows. */
+export interface PrinterRowResin {
+  /** The resin by name, else by the code its tank or cartridge carries. */
+  material?: string | undefined;
+  /** The emptiest cartridge's resin left, as a whole percentage. */
+  cartridgeLeft?: number | undefined;
+  /** The layer the print is on and how many it has, while it prints. */
+  layer?: number | undefined;
+  layerCount?: number | undefined;
+}
+
 export interface PrinterRow {
   id: string;
   name: string;
@@ -38,6 +49,11 @@ export interface PrinterRow {
   jobName: string | undefined;
   jobThumbnailUrl?: string | undefined;
   jobRunning?: boolean | undefined;
+  /**
+   * A resin printer's readings, shown on its card in place of the nozzle,
+   * the bed and the filament it has none of. Absent for a filament printer.
+   */
+  resin?: PrinterRowResin | undefined;
   remaining?: number | undefined;
   filamentTool?: string | undefined;
   /** Whole percent, or `null` when the machine reports none. */
