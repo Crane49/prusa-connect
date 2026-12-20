@@ -22,7 +22,7 @@ const (
 // Form Studio 1 reports "Not ready" until somebody takes it out. ATTENTION is
 // "Not ready" with no print before it, such as a missing tank.
 func states() connectorapi.StateSet {
-	read := []connectorapi.Capability{VerbSendStateInfo}
+	read := []connectorapi.Capability{VerbSendStateInfo, connectorapi.VerbSendInfo, connectorapi.VerbSendFileInfo}
 
 	return connectorapi.StateSet{
 		States: []connectorapi.DeviceState{

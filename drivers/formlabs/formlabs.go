@@ -277,9 +277,14 @@ func NewDriver(opts Options) *Driver {
 // ProfileFile is this driver's capability profiles, for the host to load.
 func (d *Driver) ProfileFile() []byte { return profiles }
 
-// Baseline is what this driver can do, for any printer: read its state.
+// Baseline is what this driver can do, for any printer: read its state, and
+// list the Dashboard storage, which only a session with a Dashboard has.
 func (d *Driver) Baseline() connectorapi.Set {
-	return connectorapi.Set{VerbSendStateInfo: {Flag: true}}
+	return connectorapi.Set{
+		VerbSendStateInfo:             {Flag: true},
+		connectorapi.VerbSendInfo:     {Flag: true},
+		connectorapi.VerbSendFileInfo: {Flag: true},
+	}
 }
 
 // Connect finds the printer the endpoint names on its PreFormServer and
@@ -322,7 +327,16 @@ func (d *Driver) Connect(
 		discoverEvery: discoverEvery,
 	}
 
-	return newSession(local, d.dash, device, identity, d.Baseline().Intersect(profile), set, d.log), nil
+	caps := d.Baseline().Intersect(profile)
+	if d.dash == nil {
+		// The Dashboard storage is the only storage, so a driver with no
+		// Dashboard offers no file reads and the page draws no Files tab.
+		caps = caps.Clone()
+		delete(caps, connectorapi.VerbSendInfo)
+		delete(caps, connectorapi.VerbSendFileInfo)
+	}
+
+	return newSession(local, d.dash, device, identity, caps, set, d.log), nil
 }
 
 // find lists the printers and picks the one wanted, searching the network once

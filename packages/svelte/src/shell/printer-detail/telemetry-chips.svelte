@@ -14,7 +14,7 @@
     nozzlePath,
     nozzleTargetPath,
     numberAt,
-    onlyReadsStatus,
+    onlyReads,
     PREHEAT_PRESETS,
     activeMaterialOf,
     toolsOf,
@@ -435,7 +435,7 @@
   // nozzle or bed to show unless it reports one. Every other printer keeps
   // both chips, read or not.
   const hasHeater = (chip: HeaterChip): boolean =>
-    chip.settable || chip.current !== undefined || !onlyReadsStatus(device);
+    chip.settable || chip.current !== undefined || !onlyReads(device);
 
   const hasChamber = $derived(
     chamber.settable || chamber.current !== undefined,

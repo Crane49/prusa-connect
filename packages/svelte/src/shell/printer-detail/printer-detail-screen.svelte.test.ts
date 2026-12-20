@@ -163,6 +163,33 @@ describe('PrinterDetailScreen', () => {
       .not.toBeInTheDocument();
   });
 
+  // A Formlabs printer with a Dashboard lists its print runs: a Files tab to
+  // read, and still nothing to control.
+  it('gives a printer that only reads its status and files a Files tab and no Controls', async () => {
+    const base = props();
+    const { container } = await render(PrinterDetailScreen, {
+      props: {
+        ...base,
+        device: {
+          ...base.device!,
+          model: 'Form Studio 1',
+          capabilities: [
+            'core.command.send_state_info',
+            'core.command.send_info',
+            'core.command.send_file_info',
+          ],
+          state: { '/state': 'READY', '/formlabs/status': 'Ready' },
+        },
+      },
+    });
+
+    const labels = [
+      ...container.querySelectorAll('[data-slot="tabs-trigger"]'),
+    ].map((trigger) => trigger.textContent.trim());
+    expect(labels).toEqual(['Now', 'Files', 'Printer', 'History']);
+    expect(container.textContent).not.toContain('Tool 1');
+  });
+
   it('opens the status of a printer asked for on a tab it does not have', async () => {
     const base = props();
     await render(PrinterDetailScreen, {
