@@ -96,6 +96,52 @@ describe('DeviceDetail', () => {
     expect(store.thumbnailUrl('usb/model.stl')).toBeUndefined();
   });
 
+  // A Formlabs printer's Dashboard storage lists runs named by their id, with
+  // no extension, and the driver hands over each run's picture.
+  it('asks for the picture of any file on a printer that only reads', async () => {
+    const formStudio = {
+      id: 'form-01',
+      capabilities: [
+        'core.command.send_state_info',
+        'core.command.send_info',
+        'core.command.send_file_info',
+      ],
+    } as unknown as Device;
+    const { client } = heldClient();
+    const store = new DeviceDetail(
+      { ...client, getDevice: () => Promise.resolve(formStudio) },
+      'form-01',
+    );
+
+    expect(store.thumbnailUrl('dashboard/run-1')).toBeUndefined();
+
+    await store.loadRecord();
+
+    expect(store.thumbnailUrl('dashboard/run-1')).toBe(
+      '/api/v1/devices/form-01/files/thumbnail?path=dashboard%2Frun-1',
+    );
+  });
+
+  it('still asks for no picture of a model on a printer that takes files', async () => {
+    const mk4 = {
+      id: 'mk4-01',
+      capabilities: [
+        'core.command.send_state_info',
+        'core.command.start_print',
+      ],
+    } as unknown as Device;
+    const { client } = heldClient();
+    const store = new DeviceDetail(
+      { ...client, getDevice: () => Promise.resolve(mk4) },
+      'mk4-01',
+    );
+
+    await store.loadRecord();
+
+    expect(store.thumbnailUrl('usb/model.stl')).toBeUndefined();
+    expect(store.thumbnailUrl('dashboard/run-1')).toBeUndefined();
+  });
+
   // A person clicking down a tree leaves a request behind on
   // every click, and an answer nobody dropped overwrites the rows of the
   // folder they are actually looking at.

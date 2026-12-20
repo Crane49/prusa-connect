@@ -2,6 +2,7 @@ import type { EventType, StreamEvent } from '@prusa/connect';
 import { SvelteSet } from 'svelte/reactivity';
 
 import type { Device, PrintObject } from '../domain/command';
+import { onlyReads } from '../domain/offers';
 import { isPrintFile } from '../domain/print-file';
 import type { DeviceStorages } from '../domain/printer-storage';
 import { type DataFault, faultOf } from './fault';
@@ -330,9 +331,13 @@ export class DeviceDetail {
    * undefined for a file that is not a print file. A file the open listing
    * holds is named by the version it was listed at, so the address changes
    * when the file does.
+   *
+   * On a printer that only reads, every file is asked about. Its files are
+   * the runs its driver lists with their pictures, such as a Formlabs
+   * printer's Dashboard storage, and their names carry no G-code extension.
    */
   thumbnailUrl(path: string): string | undefined {
-    if (!isPrintFile(path)) return undefined;
+    if (!isPrintFile(path) && !onlyReads(this.#record)) return undefined;
 
     const listed =
       this.#entries.find((entry) => entry.path === path) ??
