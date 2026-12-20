@@ -245,3 +245,65 @@ func TestOnlyADashboardOffersTheFileReads(t *testing.T) {
 		}
 	}
 }
+
+// TestARunningPrintTheAnswerLeavesOutIsFoundInTheList is the Form Studio 1 of
+// 2026-12-20: the printer answer named no current run all through a print,
+// and the run list named it printing. The first list answered holds only the
+// print before, as a list read just before the print started does.
+func TestARunningPrintTheAnswerLeavesOutIsFoundInTheList(t *testing.T) {
+	t.Parallel()
+
+	var lists atomic.Int32
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+tokenPath, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"token","expires_in":86400}`))
+	})
+	mux.HandleFunc("GET "+printerPath+"{serial}/", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"serial": "s", "printer_status": {"status": "UNKNOWN", "current_print_run": null},
+			"previous_print_run": {"guid": "run-before", "name": "Untitled Project", "status": "FINISHED"}}`))
+	})
+	mux.HandleFunc("GET "+printerPath+"{serial}/prints/", func(w http.ResponseWriter, _ *http.Request) {
+		before := `{"guid": "run-before", "name": "Untitled Project", "status": "FINISHED"}`
+		if lists.Add(1) == 1 {
+			_, _ = w.Write([]byte(`{"results": [` + before + `]}`))
+
+			return
+		}
+
+		_, _ = w.Write([]byte(`{"results": [{"guid": "run-now", "name": "RigMasterHands", "status": "PRINTING",
+			"print_thumbnail": {"thumbnail": "https://thumbnails.example/run-now.png"}}, ` + before + `]}`))
+	})
+
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	dash := &dashboard{client: server.Client(), base: server.URL, clientID: "id", clientSecret: "secret", timeout: time.Second}
+
+	local := &switchable{}
+	preform := local.serve(t, "2-printing-88min.json")
+
+	first, err := find(t.Context(), preform, examplePrinter)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	session := newSession(preform, dash, first, connectorapi.Identity{Model: Model},
+		connectorapi.Set{VerbSendStateInfo: {Flag: true}}, settings{
+			poll: 20 * time.Millisecond, dashPoll: 20 * time.Millisecond, grace: time.Minute,
+			dashSerial: examplePrinter, discoverEvery: time.Minute,
+		}, nopLogger())
+	t.Cleanup(func() { _ = session.Close() })
+
+	patches := until(t, session, connectorapi.JobPathPath)
+
+	for path, want := range map[string]string{
+		connectorapi.JobIDPath:      `"run-now"`,
+		connectorapi.JobPathPath:    `"dashboard/run-now"`,
+		connectorapi.JobDisplayPath: `"RigMasterHands"`,
+	} {
+		if got, _ := valueOf(t, patches, path); got != want {
+			t.Errorf("%s is %s, want %s", path, got, want)
+		}
+	}
+}

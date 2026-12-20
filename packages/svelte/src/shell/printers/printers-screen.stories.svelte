@@ -96,6 +96,37 @@
     },
   ];
 
+  // A resin printer beside a filament one: its card shows the resin, the
+  // cartridge's resin left and the layer, where the other shows its heads.
+  const resin: readonly Device[] = [
+    {
+      ...fakeDevice('form', 'FormStudio1-AquaUtopianPanther'),
+      driver: 'formlabs',
+      model: 'Form Studio 1',
+      state: {
+        '/state': 'PRINTING',
+        '/formlabs/status': 'Printing',
+        '/formlabs/tank/material': 'FLGPGR05',
+        '/formlabs/print/material_name': 'Alpha Grey V1',
+        '/formlabs/print/layer': 6,
+        '/formlabs/print/layer_count': 577,
+        '/formlabs/cartridges/c1/volume_ml': 1000,
+        '/formlabs/cartridges/c1/remaining_ml': 620,
+      },
+      job: {
+        id: 'run-now',
+        device_job_id: 'run-now',
+        display_name: 'RigMasterHands',
+        path: 'dashboard/run-now',
+        progress: 3,
+        running: true,
+        state: 'PRINTING',
+        time_remaining_ms: 4_020_000,
+      },
+    },
+    ...devicesOf(1),
+  ];
+
   const store = fakeListingStore();
 
   const onAdd = () => undefined;
@@ -179,6 +210,15 @@
       total: incomplete.length,
     })}
     printerCount={incomplete.length}
+    {store}
+    {onAdd}
+  />
+</Story>
+
+<Story name="A Resin Printer Beside A Filament One" asChild>
+  <PrintersScreen
+    listing={fakeListing({ ...ADVERTISED, items: resin, total: resin.length })}
+    printerCount={resin.length}
     {store}
     {onAdd}
   />

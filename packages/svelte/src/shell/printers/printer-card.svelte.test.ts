@@ -57,6 +57,45 @@ describe('PrinterCard', () => {
       .toHaveAttribute('href', '/printers/p1');
   });
 
+  // A Form Studio 1 has no nozzle, bed or filament, so its boxes are resin.
+  it('draws a resin printer with its resin, cartridge and layer', async () => {
+    const { container } = await render(PrinterCard, {
+      props: {
+        row: row({
+          nozzle: undefined,
+          bed: undefined,
+          material: undefined,
+          resin: {
+            material: 'Alpha Grey V1',
+            cartridgeLeft: 62,
+            layer: 6,
+            layerCount: 577,
+          },
+        }),
+        shows: everything,
+      },
+    });
+
+    await expect.element(page.getByText('Alpha Grey V1')).toBeVisible();
+    await expect.element(page.getByText('62%')).toBeVisible();
+    await expect.element(page.getByText('6 / 577')).toBeVisible();
+    expect(container.textContent).toContain('Resin left in the cartridge');
+    expect(container.textContent).not.toContain('Nozzle');
+    expect(container.textContent).not.toContain('PETG');
+  });
+
+  it('draws a dash for a resin reading the printer did not give', async () => {
+    const { container } = await render(PrinterCard, {
+      props: { row: row({ resin: {} }), shows: everything },
+    });
+
+    expect(
+      [...container.querySelectorAll('dd')].map((box) =>
+        box.textContent.trim(),
+      ),
+    ).toEqual(['—', '—', '—']);
+  });
+
   it('draws the job and how far it has got', async () => {
     await render(PrinterCard, { props: { row: row(), shows: everything } });
 

@@ -15,7 +15,11 @@
     PRINTER_STATE_PROGRESS_TONE,
     projectLifecycleVerb,
   } from '../../domain';
-  import { formatDuration, t } from '../../i18n';
+  import CylinderIcon from '@lucide/svelte/icons/cylinder';
+  import DropletIcon from '@lucide/svelte/icons/droplet';
+  import LayersIcon from '@lucide/svelte/icons/layers';
+
+  import { formatDuration, formatNumber, t } from '../../i18n';
   import {
     ABOVE_ROW_LINK,
     Badge,
@@ -80,6 +84,9 @@
   const showChamber = $derived(shows('chamber') && row.chamber !== undefined);
 
   const titleId = $props.id();
+
+  const formatPercent = (value: number): string =>
+    formatNumber(value / 100, { style: 'percent', maximumFractionDigits: 0 });
 
   const preview = filamentPreview();
   const filament = $derived(displayedFilamentOf(row, preview));
@@ -318,7 +325,42 @@
   </div>
 
   <CardContent class="flex flex-1 flex-col gap-4">
-    {#if shows('nozzle') || shows('bed') || showChamber || shows('material')}
+    {#if row.resin}
+      <!-- A resin printer has no nozzle, bed or filament: its boxes are the
+           resin, the cartridge's resin left and the layer it prints. -->
+      <dl class="order-last mbs-auto grid grid-cols-3 gap-2 font-mono text-xs">
+        <div class={BOX}>
+          <dt class="sr-only">{t('printers.resin.material')}</dt>
+          <dd class={VALUE}>
+            <DropletIcon aria-hidden="true" class="me-1 size-4" />
+            <span class="truncate"
+              >{#if row.resin.material === undefined}&mdash;{:else}{row.resin
+                  .material}{/if}</span
+            >
+          </dd>
+        </div>
+        <div class={BOX}>
+          <dt class="sr-only">{t('printers.resin.cartridgeLeft')}</dt>
+          <dd class={VALUE}>
+            <CylinderIcon aria-hidden="true" class="me-1 size-4" />
+            {#if row.resin.cartridgeLeft === undefined}&mdash;{:else}{formatPercent(
+                row.resin.cartridgeLeft,
+              )}{/if}
+          </dd>
+        </div>
+        <div class={BOX}>
+          <dt class="sr-only">{t('printers.resin.layer')}</dt>
+          <dd class={VALUE}>
+            <LayersIcon aria-hidden="true" class="me-1 size-4" />
+            {#if row.resin.layer === undefined}&mdash;{:else if row.resin.layerCount === undefined}{row
+                .resin.layer}{:else}{t('printers.resin.layerOf', {
+                layer: row.resin.layer,
+                count: row.resin.layerCount,
+              })}{/if}
+          </dd>
+        </div>
+      </dl>
+    {:else if shows('nozzle') || shows('bed') || showChamber || shows('material')}
       <!-- Four boxes in a row are too narrow for a reading and its target
            until the card is wide, so they wrap two by two before that. -->
       <dl

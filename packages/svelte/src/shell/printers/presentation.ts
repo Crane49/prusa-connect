@@ -17,6 +17,7 @@ import {
   printerStateOf,
   toolsOf,
   reportedToolIds,
+  resinOf,
   STATE_PATH,
   textAt,
   type PrinterSeverityTier,
@@ -36,7 +37,7 @@ import {
   type ListingStore,
   type PrinterModel,
 } from '../../primitives';
-import type { PrinterRow } from './types';
+import type { PrinterRow, PrinterRowResin } from './types';
 
 /**
  * The address of one printer's page, or of one tab on it. A device id may hold
@@ -68,6 +69,42 @@ const singleToolOf = (
  * A disconnected machine reports nothing, so its state is read as OFFLINE
  * rather than as the last thing it said before the socket closed.
  */
+/** The resin readings a resin printer's card shows, or undefined. */
+export const resinRowOf = (device: Device): PrinterRowResin | undefined => {
+  const resin = resinOf(device);
+  if (resin === undefined) return undefined;
+
+  const left = resin.cartridges
+    .filter(
+      (cartridge) =>
+        cartridge.volumeMl !== undefined &&
+        cartridge.volumeMl > 0 &&
+        cartridge.remainingMl !== undefined,
+    )
+    .map((cartridge) =>
+      Math.max(
+        0,
+        Math.min(
+          100,
+          Math.round(
+            ((cartridge.remainingMl ?? 0) / (cartridge.volumeMl ?? 1)) * 100,
+          ),
+        ),
+      ),
+    );
+
+  return {
+    material:
+      resin.printMaterial ??
+      resin.cartridges.find((cartridge) => cartridge.name !== undefined)
+        ?.name ??
+      resin.tankMaterial,
+    cartridgeLeft: left.length > 0 ? Math.min(...left) : undefined,
+    layer: resin.layer,
+    layerCount: resin.layerCount,
+  };
+};
+
 export const printerRowOf = (
   device: Device,
   issueOf?: (reason: string) => DeviceIssueEntry | undefined,
@@ -119,6 +156,7 @@ export const printerRowOf = (
         : undefined,
     filamentTool,
     jobName: jobName === '' ? undefined : jobName,
+    resin: resinRowOf(device),
     progress: typeof progress === 'number' ? Math.round(progress) : null,
     // The head printing now, else head 0: the tree is the only place a
     // nozzle is read.

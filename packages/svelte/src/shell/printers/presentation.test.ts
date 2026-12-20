@@ -7,6 +7,7 @@ import {
   printerModelLabelOf,
   printerProductNameOf,
   printerRowOf,
+  resinRowOf,
   retiredReasonOf,
 } from './presentation';
 
@@ -145,5 +146,44 @@ describe('printerRowOf removable', () => {
     expect(
       printerRowOf({ ...administering, actions: ['observe'] }).removable,
     ).toBe(false);
+  });
+});
+
+describe('resinRowOf', () => {
+  it('reads a resin printer for its card', () => {
+    const device = fakeDevice('form');
+    device.state = {
+      '/formlabs/status': 'Printing',
+      '/formlabs/tank/material': 'FLGPGR05',
+      '/formlabs/print/material_name': 'Alpha Grey V1',
+      '/formlabs/print/layer': 6,
+      '/formlabs/print/layer_count': 577,
+      '/formlabs/cartridges/a/volume_ml': 1000,
+      '/formlabs/cartridges/a/remaining_ml': 620,
+      '/formlabs/cartridges/b/volume_ml': 1000,
+      '/formlabs/cartridges/b/remaining_ml': 905,
+    };
+
+    expect(resinRowOf(device)).toEqual({
+      material: 'Alpha Grey V1',
+      cartridgeLeft: 62,
+      layer: 6,
+      layerCount: 577,
+    });
+  });
+
+  it('names the resin by its tank code between prints', () => {
+    const device = fakeDevice('form');
+    device.state = {
+      '/formlabs/status': 'Ready',
+      '/formlabs/tank/material': 'FLGPGR05',
+    };
+
+    expect(resinRowOf(device)?.material).toBe('FLGPGR05');
+    expect(resinRowOf(device)?.cartridgeLeft).toBeUndefined();
+  });
+
+  it('is undefined for a filament printer', () => {
+    expect(resinRowOf(fakeDevice('mk4'))).toBeUndefined();
   });
 });
