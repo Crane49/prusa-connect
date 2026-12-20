@@ -12,7 +12,7 @@
   "printerDetailStatus.resin.previousEnded": "Ended {when}",
   "printerDetailStatus.resin.previousOutcome.cancelled": "Cancelled",
   "printerDetailStatus.resin.previousOutcome.finished": "Finished",
-  "printerDetailStatus.resin.previousOutcome.unknown": "Ended, outcome not reported",
+  "printerDetailStatus.resin.previousOutcome.unknown": "Ended, outcome unknown",
   "printerDetailStatus.resin.printMaterial": "Printing with",
   "printerDetailStatus.resin.status": "Printer says",
   "printerDetailStatus.resin.tank": "Tank",

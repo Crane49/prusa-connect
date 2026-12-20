@@ -108,7 +108,7 @@ describe('ResinCard', () => {
       .toBeVisible();
     await expect.element(page.getByText('bracket_v3')).toBeVisible();
     await expect
-      .element(page.getByText('Ended, outcome not reported'))
+      .element(page.getByText('Ended, outcome unknown'))
       .toBeVisible();
     await expect
       .element(page.getByRole('heading', { name: 'Recent events' }))
