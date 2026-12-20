@@ -112,13 +112,13 @@ describe('the printers of the servers below hq', () => {
       .toEqual(['usb']);
 
     // The simulator holds examples/benchy.bgcode on its USB drive. hq keeps
-    // the first listing it read of a folder, and nothing tells it that the
-    // folder changed below, so each poll reads the folder again.
+    // the first listing it reads of the folder, and reads it again when the
+    // store of the printer changes below.
     await expect
       .poll(async () => {
         const listing = await hq.core.listDeviceFiles({
           path: { device_id: onHq },
-          query: { path: 'usb/examples', refresh: true },
+          query: { path: 'usb/examples' },
         });
 
         return listing.items.map((one) => one.path);
