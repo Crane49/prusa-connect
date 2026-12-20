@@ -1,6 +1,8 @@
 // The printers of the servers below are printers of hq: its API lists them
 // among its own, each with the path of the server that holds it, and its
-// Printers page shows them with that path (ADR-20261219-5m2, ADR-20261219-3jt).
+// Printers page shows them with that path. A printer retired below, or under a
+// server whose admission hq takes away, leaves hq (ADR-20261219-5m2,
+// ADR-20261219-3jt).
 //
 // The suite runs over a basic tree of its own, trees/basic.ts: hq above brno
 // and praha, and zabovresky below brno, with one printer on each server below
@@ -16,11 +18,13 @@ import tree from './suite.ts';
 let browser: Browser;
 let hq: Server;
 let brno: Server;
+let zabovresky: Server;
 
 beforeAll(async () => {
   browser = await chromium.launch();
   hq = await server(tree, 'hq');
   brno = await server(tree, 'brno');
+  zabovresky = await server(tree, 'zabovresky');
 });
 
 afterAll(async () => {
@@ -39,6 +43,15 @@ const listed = async (source?: string[]): Promise<[string, string][]> => {
       (device.source?.path ?? []).join('/'),
     ])
     .sort();
+};
+
+/** The id the server `at` has for the printer with this serial number. */
+const idOn = async (at: Server, serial: string): Promise<string> => {
+  const page = await at.core.listDevices({ query: { limit: 100 } });
+  const id = (page.items ?? []).find((one) => one.serial === serial)?.id;
+  if (id === undefined) throw new Error(`${at.name} lists no ${serial}`);
+
+  return id;
 };
 
 const BELOW: [string, string][] = [
@@ -85,14 +98,6 @@ describe('the printers of the servers below hq', () => {
   });
 
   it('list the files of their storages on hq, once their server lets hq operate them', async () => {
-    const idOn = async (at: Server, serial: string): Promise<string> => {
-      const page = await at.core.listDevices({ query: { limit: 100 } });
-      const id = (page.items ?? []).find((one) => one.serial === serial)?.id;
-      if (id === undefined) throw new Error(`${at.name} lists no ${serial}`);
-
-      return id;
-    };
-
     // brno lists a folder to hq only when hq may operate the printer.
     const onBrno = await idOn(brno, 'BRNO1-0000');
     await brno.core.writeGrant({
@@ -124,5 +129,28 @@ describe('the printers of the servers below hq', () => {
         return (listing.items ?? []).map((one) => one.path);
       }, SETTLE)
       .toEqual(['usb/examples/benchy.bgcode']);
+  });
+
+  // The cases below take printers away, so they run last.
+  it('leave hq when the server that holds one retires it', async () => {
+    await zabovresky.core.retireDevice({
+      path: { device_id: await idOn(zabovresky, 'ZAB1-0000') },
+    });
+
+    await expect
+      .poll(async () => listed(), SETTLE)
+      .toEqual([
+        ['BRNO1-0000', 'brno'],
+        ['PRAHA1-0000', 'praha'],
+      ]);
+  });
+
+  it('leave hq when hq takes the admission of their server away', async () => {
+    await hq.core.revokeLinkNode({ path: { name: 'fractal', id: 'praha' } });
+
+    await expect
+      .poll(async () => listed(), SETTLE)
+      .toEqual([['BRNO1-0000', 'brno']]);
+    expect(await denied(tree)).toEqual([]);
   });
 });
