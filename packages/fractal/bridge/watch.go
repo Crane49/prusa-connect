@@ -92,6 +92,10 @@ func (b *Bridge) durable(ctx context.Context, events []json.RawMessage) {
 			continue
 		}
 
+		if filesEvent(envelope) {
+			b.markScan(device)
+		}
+
 		if named == nil {
 			named = make(map[string]struct{}, len(events))
 		}

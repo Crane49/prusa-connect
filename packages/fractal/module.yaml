@@ -58,6 +58,10 @@ require:
   # Read the job history of a printer of this server when the server above
   # asks for it with PrintHistory1.List.
   core-device.job_history: "*"
+  # Read the storages and the folders of a printer of this server, as this
+  # server holds them, to publish each storage as ContentStore1 on the node
+  # of the printer.
+  core-device.files: "*"
   core-driver.state: "*"
   core-driver.capabilities: "*"
   core-driver.ended: "*"

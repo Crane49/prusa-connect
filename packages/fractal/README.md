@@ -698,6 +698,21 @@ on a printer, newest first. The module reads the job history of your server as
 itself, as it reads the state it publishes. The server above reads it once,
 when the printer first arrives there, and records the later prints itself.
 
+Each storage of a printer, such as its USB drive, is a `ContentStore1` on the
+node of the printer, under the name of the storage. Its listings are the
+folders and files your server holds of that storage. The module reads them
+with `core-device.files` and sends no command to the printer. It reads them
+with the permissions of a command from the server above, which
+`command_principal` selects. Your server lists a folder only to a principal
+that may operate the printer. The module reads the files again when they
+change on the printer, when that permission changes, and every five minutes. One scan reads at most 256 folders,
+8 levels deep, and 1000 entries in each folder.
+
+A printer gives no digest of its files. The identity of a file there is the
+SHA-256 of the storage name, its path, its length and its time of change, so
+it names no bytes. The server above can list such a file and print it with
+`PrintFile` and its `file` URL, but no server can fetch it.
+
 ## Permissions for commands from the server above
 
 When the server above sends a command, for example "pause this print", the

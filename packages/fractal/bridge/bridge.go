@@ -192,6 +192,11 @@ type Bridge struct {
 	mu      sync.Mutex
 	devices map[string]*deviceEntry
 	dirty   map[string]struct{}
+	// scans has the printers whose storages the next scan reads.
+	scans map[string]struct{}
+	// storeDefinition is the definition of ContentStore1, which each
+	// storage of a printer is published as.
+	storeDefinition *schema.Definition
 
 	files         Files
 	access        Access
@@ -233,6 +238,8 @@ type deviceEntry struct {
 	// they were registered, and held has each of them by instanceKey.
 	instances []*instance
 	held      map[string]*instance
+	// stores are the storages of the printer published on node, by name.
+	stores map[string]*heldStore
 }
 
 // instance is one interface instance of one device.
@@ -281,6 +288,7 @@ func New(cfg Config) (*Bridge, error) {
 		log:       cfg.Logger,
 		devices:   make(map[string]*deviceEntry),
 		dirty:     make(map[string]struct{}),
+		scans:     make(map[string]struct{}),
 
 		files:         cfg.Files,
 		access:        cfg.Access,
@@ -291,6 +299,13 @@ func New(cfg Config) (*Bridge, error) {
 		settledEarly:  make(map[string]event.TransferSettled),
 		fetched:       make(map[string]uint64),
 	}
+
+	definition, err := contentStoreDefinition()
+	if err != nil {
+		return nil, err
+	}
+
+	built.storeDefinition = definition
 
 	built.life, built.end = context.WithCancel(context.Background())
 
@@ -340,6 +355,19 @@ func (b *Bridge) Run(ctx context.Context) error {
 	if err := b.Sync(ctx); err != nil {
 		return err
 	}
+
+	scanning, stopScans := context.WithCancel(ctx)
+	scansDone := make(chan struct{})
+
+	go func() {
+		defer close(scansDone)
+		b.scanLoop(scanning)
+	}()
+
+	defer func() {
+		stopScans()
+		<-scansDone
+	}()
 
 	flushing := time.NewTicker(b.flush)
 	defer flushing.Stop()
@@ -445,8 +473,15 @@ func (b *Bridge) observe(ctx context.Context, device deviceapi.Device) {
 
 	entry, held := b.devices[device.ID]
 	if !held {
-		entry = &deviceEntry{held: make(map[string]*instance)}
+		entry = &deviceEntry{held: make(map[string]*instance), stores: make(map[string]*heldStore)}
 		b.devices[device.ID] = entry
+	}
+
+	// The host lists a folder to the node above only when that node may
+	// operate the printer, so a change of that answer changes what a scan
+	// reads.
+	if string(entry.device.State[remoteControlKey]) != string(device.State[remoteControlKey]) {
+		b.scans[device.ID] = struct{}{}
 	}
 
 	entry.device = device
@@ -472,6 +507,10 @@ func (b *Bridge) observe(ctx context.Context, device deviceapi.Device) {
 		entry.leave()
 	}
 
+	if entry.node != node {
+		b.scans[device.ID] = struct{}{}
+	}
+
 	entry.refused = ""
 	entry.node = node
 	b.dirty[device.ID] = struct{}{}
@@ -491,7 +530,7 @@ func (b *Bridge) away(device deviceapi.Device) {
 
 	entry, held := b.devices[device.ID]
 	if !held {
-		entry = &deviceEntry{held: make(map[string]*instance)}
+		entry = &deviceEntry{held: make(map[string]*instance), stores: make(map[string]*heldStore)}
 		b.devices[device.ID] = entry
 	}
 
@@ -500,6 +539,7 @@ func (b *Bridge) away(device deviceapi.Device) {
 	entry.changed = fractal.TimestampOf(b.now())
 	entry.leave()
 	delete(b.dirty, device.ID)
+	delete(b.scans, device.ID)
 
 	b.mu.Unlock()
 
@@ -512,6 +552,7 @@ func (e *deviceEntry) leave() {
 	e.node = nil
 	e.instances = nil
 	e.held = make(map[string]*instance)
+	e.stores = make(map[string]*heldStore)
 }
 
 // register registers, on the node of one printer, the interface instances
@@ -597,6 +638,7 @@ func (b *Bridge) forget(id string) {
 	entry.changed = fractal.TimestampOf(b.now())
 	entry.leave()
 	delete(b.dirty, id)
+	delete(b.scans, id)
 
 	b.mu.Unlock()
 
