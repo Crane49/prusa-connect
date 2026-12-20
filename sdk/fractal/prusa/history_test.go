@@ -3,6 +3,7 @@ package prusa_test
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/prusa3d/prusa-connect/sdk/fractal/prusa"
@@ -41,16 +42,12 @@ func TestHistoryPage_roundTrip(t *testing.T) {
 func TestDecodeHistoryPage_refusals(t *testing.T) {
 	t.Parallel()
 
-	many := `{"jobs":[`
+	jobs := make([]string, 0, prusa.MaxHistoryJobs+1)
 	for index := range prusa.MaxHistoryJobs + 1 {
-		if index > 0 {
-			many += ","
-		}
-
-		many += `{"id":"` + strconv.Itoa(index) + `","ended":1}`
+		jobs = append(jobs, `{"id":"`+strconv.Itoa(index)+`","ended":1}`)
 	}
 
-	many += `],"next":null}`
+	many := `{"jobs":[` + strings.Join(jobs, ",") + `],"next":null}`
 
 	for name, text := range map[string]string{
 		"not json": `jobs`,

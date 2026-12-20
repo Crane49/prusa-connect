@@ -105,6 +105,10 @@ func deviceSourceOf(unitUID string) *httpapi.DeviceSource {
 	return &httpapi.DeviceSource{Module: instance, Path: segments[:len(segments)-1]}
 }
 
+// fallbackNameTailRunes is how many trailing runes of a serial or key segment
+// end a fallback name.
+const fallbackNameTailRunes = 4
+
 // sourcedFallbackName is the name of a device from a source that reports none:
 // its model and the last four characters of its serial, or of its own key
 // segment when it has no serial (ADR-20261219-5m2 rule 19).
@@ -114,8 +118,8 @@ func sourcedFallbackName(identity connectorapi.Identity, relative string) string
 		tail = relative[strings.LastIndex(relative, "/")+1:]
 	}
 
-	if runes := []rune(tail); len(runes) > 4 {
-		tail = string(runes[len(runes)-4:])
+	if runes := []rune(tail); len(runes) > fallbackNameTailRunes {
+		tail = string(runes[len(runes)-fallbackNameTailRunes:])
 	}
 
 	return strings.TrimSpace(identity.Model + " …" + tail)

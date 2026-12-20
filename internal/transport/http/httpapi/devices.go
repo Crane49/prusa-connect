@@ -495,15 +495,15 @@ type DeviceFilterValue struct {
 // offers it.
 type DeviceFilter struct {
 	Param     string              `json:"param"                enum:"search,state,model,severity,tag,source" doc:"The query parameter this filter is sent as."`
-	Kind      string              `json:"kind"                 enum:"multi,text"                      doc:"multi takes a comma-separated list of values; text takes one string."`
-	Values    []DeviceFilterValue `json:"values,omitempty"                                            doc:"For multi: the values present among the printers this caller may see, and every value the request selected."`
-	MaxLength int                 `json:"max_length,omitempty"                                        doc:"For text: the longest value the server accepts."`
+	Kind      string              `json:"kind"                 enum:"multi,text"                             doc:"multi takes a comma-separated list of values; text takes one string."`
+	Values    []DeviceFilterValue `json:"values,omitempty"                                                   doc:"For multi: the values present among the printers this caller may see, and every value the request selected."`
+	MaxLength int                 `json:"max_length,omitempty"                                               doc:"For text: the longest value the server accepts."`
 }
 
 // DeviceSort is one field the listing may be ordered by.
 type DeviceSort struct {
 	Field        string `json:"field"         enum:"urgency,name,model,state,last_seen,id,camera,source" doc:"The value the listing's sort parameter takes to order by this field."`
-	DefaultOrder string `json:"default_order" enum:"asc,desc"                                     doc:"The direction a person reading this field expects first."`
+	DefaultOrder string `json:"default_order" enum:"asc,desc"                                            doc:"The direction a person reading this field expects first."`
 }
 
 // DeviceLink is how well this server and one printer are understanding each

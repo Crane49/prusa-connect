@@ -130,8 +130,8 @@ func sourcedJobID(device, job string, started time.Time) string {
 	copy(id[:6], ms[2:])
 	copy(id[6:], sum[:10])
 
-	id[6] = id[6]&0x0f | 0x70
-	id[8] = id[8]&0x3f | 0x80
+	id[6] = id[6]&lowNibble | uuidVersion7
+	id[8] = id[8]&variantBits | uuidVariant
 
 	return id.String()
 }

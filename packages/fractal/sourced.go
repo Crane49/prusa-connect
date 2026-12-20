@@ -69,8 +69,6 @@ var (
 	errNoPrinterNode = errors.New("the key names no printer node below this server")
 	// errVerbNotOffered is a command for a verb the session does not offer.
 	errVerbNotOffered = errors.New("the printer does not offer this verb")
-	// errSessionClosed is a call on a session that is closed.
-	errSessionClosed = errors.New("the session is closed")
 	// errHistoryRefused is a history the printer node did not answer with a
 	// page.
 	errHistoryRefused = errors.New("the printer below answered no page of its history")
@@ -197,7 +195,7 @@ func (s *source) Connect(ctx context.Context, endpoint connectorapi.Endpoint, pr
 
 	s.mu.Lock()
 	if old, held := s.sessions[session.key]; held {
-		defer old.Close() //nolint:errcheck // Close of a session never fails.
+		defer old.Close()
 	}
 
 	s.sessions[session.key] = session
@@ -325,7 +323,12 @@ func (s *source) childRevoked(ctx context.Context, here fractal.NodePath, id fra
 }
 
 // withdrawUnder withdraws every announced printer under one child.
-func (s *source) withdrawUnder(ctx context.Context, here fractal.NodePath, id fractal.NodeID, reason driverwire.WithdrawReason) {
+func (s *source) withdrawUnder(
+	ctx context.Context,
+	here fractal.NodePath,
+	id fractal.NodeID,
+	reason driverwire.WithdrawReason,
+) {
 	child, err := here.Child(id)
 	if err != nil {
 		return
@@ -658,11 +661,17 @@ func (p *sourced) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 		return connectorapi.Result{}, err
 	}
 
+	return resultOf(res), nil
+}
+
+// resultOf is the answer to a command: a printer that refuses a call answers
+// with a result that is not OK, which is not a failure of the call itself.
+func resultOf(res fractal.RES) connectorapi.Result {
 	if res.Error != nil {
-		return connectorapi.Result{OK: false, MachineReason: res.Error.Message}, nil
+		return connectorapi.Result{OK: false, MachineReason: res.Error.Message}
 	}
 
-	return connectorapi.Result{OK: true, Raw: res.Result}, nil
+	return connectorapi.Result{OK: true, Raw: res.Result}
 }
 
 // desire sends a change of properties down the tree. The node below answers
@@ -804,135 +813,3 @@ func (p *sourced) Dropped() uint64 { return p.dropped.Load() }
 
 // Refused is zero: the shadow has already checked every value.
 func (p *sourced) Refused() uint64 { return 0 }
-
-// Storages returns the content stores of the printer node, read-only.
-func (p *sourced) Storages(context.Context) ([]connectorapi.Storage, error) {
-	var out []connectorapi.Storage
-
-	for key := range p.live.store.Interfaces(p.path) {
-		if key.Interface != fractalfiles.InterfaceName {
-			continue
-		}
-
-		storage := connectorapi.Storage{
-			Mountpoint: "/" + string(key.Instance), Name: string(key.Instance), ReadOnly: true,
-		}
-
-		if raw, ok := p.live.store.Prop(key, freeProp); ok {
-			if free, err := schema.ReadInt(raw); err == nil {
-				storage.FreeSpace, storage.FreeSpaceKnown = free, true
-			}
-		}
-
-		out = append(out, storage)
-	}
-
-	slices.SortFunc(out, func(a, b connectorapi.Storage) int { return strings.Compare(a.Name, b.Name) })
-
-	return out, nil
-}
-
-// List returns one directory of a content store of the printer node. It walks
-// from the root listing of the store, one List call per folder.
-func (p *sourced) List(ctx context.Context, path string) (connectorapi.Listing, error) {
-	if err := connectorapi.RefusePathEscape(path); err != nil {
-		return connectorapi.Listing{}, err //nolint:wrapcheck // the fault the contract names.
-	}
-
-	path = strings.Trim(path, "/")
-	if path == "" {
-		return p.root(ctx)
-	}
-
-	// Also a folder the store does not hold yet: the host keeps the failure
-	// until the store changes.
-	p.listedFolder(path)
-
-	segments := strings.Split(path, "/")
-	key := shadow.Key{Node: p.path, Interface: fractalfiles.InterfaceName, Instance: fractal.InstanceID(segments[0])}
-
-	raw, ok := p.live.store.Prop(key, rootHashProp)
-	if !ok || schema.IsNull(raw) {
-		return connectorapi.Listing{}, nothingAt(path)
-	}
-
-	text, err := schema.ReadString(raw)
-	if err != nil {
-		return connectorapi.Listing{}, nothingAt(path)
-	}
-
-	id, err := fractalfiles.ParseText(text)
-	if err != nil {
-		return connectorapi.Listing{}, nothingAt(path)
-	}
-
-	listing, err := p.listing(ctx, key, id)
-	if err != nil {
-		return connectorapi.Listing{}, err
-	}
-
-	for _, segment := range segments[1:] {
-		next := slices.IndexFunc(listing.Entries, func(entry fractalfiles.Entry) bool {
-			return entry.Name == segment && entry.Kind == fractalfiles.KindDirectory
-		})
-		if next < 0 {
-			return connectorapi.Listing{}, nothingAt(path)
-		}
-
-		if listing, err = p.listing(ctx, key, listing.Entries[next].Hash); err != nil {
-			return connectorapi.Listing{}, err
-		}
-	}
-
-	out := connectorapi.Listing{
-		Directory: connectorapi.File{Path: path, Name: segments[len(segments)-1], Folder: true, ReadOnly: true},
-	}
-
-	for _, entry := range listing.Entries {
-		file := connectorapi.File{Path: path + "/" + entry.Name, Name: entry.Name, ReadOnly: true}
-		if entry.Kind == fractalfiles.KindDirectory {
-			file.Folder = true
-		} else {
-			file.Size = int64(min(entry.Size, uint64(1)<<62))
-		}
-
-		out.Entries = append(out.Entries, file)
-	}
-
-	return out, nil
-}
-
-// root lists the storages as the folders of the root.
-func (p *sourced) root(ctx context.Context) (connectorapi.Listing, error) {
-	storages, err := p.Storages(ctx)
-	if err != nil {
-		return connectorapi.Listing{}, err
-	}
-
-	out := connectorapi.Listing{Directory: connectorapi.File{Folder: true, ReadOnly: true}}
-	for _, storage := range storages {
-		out.Entries = append(out.Entries, connectorapi.File{Path: storage.Name, Name: storage.Name, Folder: true, ReadOnly: true})
-	}
-
-	return out, nil
-}
-
-// listing reads one listing of a content store of the printer node.
-func (p *sourced) listing(ctx context.Context, key shadow.Key, id fractalfiles.Identity) (fractalfiles.Listing, error) {
-	data, err := listStore(ctx, p.live.down, storeAddress{node: key.Node, instance: key.Instance, id: id})
-	if err != nil {
-		return fractalfiles.Listing{}, fmt.Errorf("%w: %w", connectorapi.ErrListingRefused, err)
-	}
-
-	listing, err := fractalfiles.DecodeListing(data)
-	if err != nil {
-		return fractalfiles.Listing{}, fmt.Errorf("%w: %w", connectorapi.ErrListingRefused, err)
-	}
-
-	return listing, nil
-}
-
-// nothingAt is the error of a path the printer holds nothing at.
-func nothingAt(path string) error {
-	return fmt.Errorf("%w: %w: %s", connectorapi.ErrListingRefused, connectorapi.ErrNothingAtPath, path)
-}

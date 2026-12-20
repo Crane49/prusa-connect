@@ -207,7 +207,7 @@ func TestAPrinterBelowReportsItsStateAndItsLink(t *testing.T) {
 	}
 
 	if identity := session.Identity(); identity.Model != "MK4" || identity.Serial != "SN0001" ||
-		identity.Firmware.String() != "6.1.3" || identity.UnitUID != belowPrinter {
+		identity.Firmware != connectorapi.NewFirmwareLabel("6.1.3") || identity.UnitUID != belowPrinter {
 		t.Errorf("the identity is %+v", identity)
 	}
 
@@ -215,8 +215,8 @@ func TestAPrinterBelowReportsItsStateAndItsLink(t *testing.T) {
 		made.session(belowPrinter).changed(key)
 	}
 
-	if got := drain(session); got[remoteConnectedPath] != `false` {
-		t.Errorf("a stale node reports %s at %s, want false", got[remoteConnectedPath], remoteConnectedPath)
+	if stale := drain(session); stale[remoteConnectedPath] != `false` {
+		t.Errorf("a stale node reports %s at %s, want false", stale[remoteConnectedPath], remoteConnectedPath)
 	}
 }
 
@@ -233,14 +233,14 @@ func TestACommandToAPrinterBelowGoesDownTheTree(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 
-	if result, err := session.Do(t.Context(), connectorapi.Command{Verb: "core.command.pause_print"}); err != nil ||
+	if result, doErr := session.Do(t.Context(), connectorapi.Command{Verb: "core.command.pause_print"}); doErr != nil ||
 		!result.OK {
-		t.Fatalf("pause: %+v, %v", result, err)
+		t.Fatalf("pause: %+v, %v", result, doErr)
 	}
 
 	speed := connectorapi.Command{Verb: "core.command.set_speed", Args: map[string]string{"speed": "120"}}
-	if result, err := session.Do(t.Context(), speed); err != nil || !result.OK {
-		t.Fatalf("speed: %+v, %v", result, err)
+	if result, doErr := session.Do(t.Context(), speed); doErr != nil || !result.OK {
+		t.Fatalf("speed: %+v, %v", result, doErr)
 	}
 
 	renamer, ok := connectorapi.Renames(session)
@@ -248,8 +248,8 @@ func TestACommandToAPrinterBelowGoesDownTheTree(t *testing.T) {
 		t.Fatal("the session takes no rename")
 	}
 
-	if err := renamer.Rename(t.Context(), "Lab MK4"); err != nil {
-		t.Fatalf("rename: %v", err)
+	if renameErr := renamer.Rename(t.Context(), "Lab MK4"); renameErr != nil {
+		t.Fatalf("rename: %v", renameErr)
 	}
 
 	if len(down.calls) != 1 || down.calls[0].Method != "PauseJob" || down.calls[0].Target != belowPrinter {
@@ -380,8 +380,8 @@ func TestTheFilesOfAPrinterBelowAreListed(t *testing.T) {
 	}
 
 	start := connectorapi.Command{Verb: "core.command.start_print", Args: map[string]string{"path": "usb/box.bgcode"}}
-	if result, err := session.Do(t.Context(), start); err != nil || !result.OK {
-		t.Fatalf("print: %+v, %v", result, err)
+	if result, doErr := session.Do(t.Context(), start); doErr != nil || !result.OK {
+		t.Fatalf("print: %+v, %v", result, doErr)
 	}
 
 	last := down.calls[len(down.calls)-1]

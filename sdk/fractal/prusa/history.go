@@ -87,7 +87,12 @@ func DecodeHistoryPage(text string) (HistoryPage, error) {
 
 func (p HistoryPage) check() error {
 	if len(p.Jobs) > MaxHistoryJobs {
-		return fmt.Errorf("%w: %d prints, and a page carries at most %d", ErrBadHistoryPage, len(p.Jobs), MaxHistoryJobs)
+		return fmt.Errorf(
+			"%w: %d prints, and a page carries at most %d",
+			ErrBadHistoryPage,
+			len(p.Jobs),
+			MaxHistoryJobs,
+		)
 	}
 
 	for _, job := range p.Jobs {

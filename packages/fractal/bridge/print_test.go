@@ -861,13 +861,13 @@ func TestRemoteControlIsWhatTheHostAnswersForTheNodeAbove(t *testing.T) {
 	}
 
 	allowed := func() string {
-		if err := made.Sync(t.Context()); err != nil {
-			t.Fatalf("read the devices: %v", err)
+		if syncErr := made.Sync(t.Context()); syncErr != nil {
+			t.Fatalf("read the devices: %v", syncErr)
 		}
 
-		props, _, err := node.owner(t, "RemoteControl1", instanceOne).Snapshot(t.Context())
-		if err != nil {
-			t.Fatalf("Snapshot returned an error: %v", err)
+		props, _, snapErr := node.owner(t, "RemoteControl1", instanceOne).Snapshot(t.Context())
+		if snapErr != nil {
+			t.Fatalf("Snapshot returned an error: %v", snapErr)
 		}
 
 		value, sent := props["allowed"]

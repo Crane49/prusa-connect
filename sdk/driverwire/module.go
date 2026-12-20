@@ -353,12 +353,12 @@ func (m *Module) history(ctx context.Context, call wirerpc.Call) (any, error) {
 	}
 
 	return part[connectorapi.HistorySource](session, func(h connectorapi.HistorySource) (any, error) {
-		page, err := h.History(ctx, params.After)
-		if err == nil {
-			err = checkHistory(page)
+		page, historyErr := h.History(ctx, params.After)
+		if historyErr == nil {
+			historyErr = checkHistory(page)
 		}
 
-		return page, err
+		return page, historyErr
 	})
 }
 

@@ -1120,8 +1120,7 @@ func validEndpoint(endpoint string) error {
 
 	for i := range len(endpoint) {
 		if endpoint[i] <= ' ' || endpoint[i] == 0x7f {
-			return fmt.Errorf("service.events endpoint %q carries a character the wire will not take",
-				endpoint)
+			return fmt.Errorf("service.events endpoint %q carries a character the wire will not take", endpoint)
 		}
 	}
 

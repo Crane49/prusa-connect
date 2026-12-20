@@ -343,7 +343,9 @@ func typed(t schema.ValueType, text string) (json.RawMessage, error) {
 // Identity returns the identity of a printer node from its Device1 and
 // UpgradableDevice1 properties. read returns one property of the node's first
 // instance of an interface.
-func (r *Reverse) Identity(read func(fractal.InterfaceName, fractal.PropertyName) json.RawMessage) connectorapi.Identity {
+func (r *Reverse) Identity(
+	read func(fractal.InterfaceName, fractal.PropertyName) json.RawMessage,
+) connectorapi.Identity {
 	var out connectorapi.Identity
 
 	for _, iface := range r.mapping.interfaces {
@@ -394,8 +396,12 @@ func (r *Reverse) State(
 			kind = connectorapi.ToolTypeFeederSlot
 		}
 
-		out = append(out,
-			connectorapi.StatePatch{Path: connectorapi.ToolPath(tool, connectorapi.ToolEnabled), Value: json.RawMessage("true")},
+		out = append(
+			out,
+			connectorapi.StatePatch{
+				Path:  connectorapi.ToolPath(tool, connectorapi.ToolEnabled),
+				Value: json.RawMessage("true"),
+			},
 			connectorapi.StatePatch{Path: connectorapi.ToolPath(tool, connectorapi.ToolType), Value: jsonString(kind)},
 		)
 	}

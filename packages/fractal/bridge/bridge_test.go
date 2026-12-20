@@ -952,8 +952,8 @@ func TestAPrinterThisModuleAnnouncedGetsNoNode(t *testing.T) {
 		t.Fatalf("build the bridge: %v", err)
 	}
 
-	if err := made.Sync(t.Context()); err != nil {
-		t.Fatalf("read the devices: %v", err)
+	if syncErr := made.Sync(t.Context()); syncErr != nil {
+		t.Fatalf("read the devices: %v", syncErr)
 	}
 
 	if got, want := node.nodes(), []string{printerOne}; !reflect.DeepEqual(got, want) {
