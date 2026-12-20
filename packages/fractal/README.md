@@ -713,6 +713,10 @@ SHA-256 of the storage name, its path, its length and its time of change, so
 it names no bytes. The server above can list such a file and print it with
 `PrintFile` and its `file` URL, but no server can fetch it.
 
+When the root hash of such a store changes, the server above reads again each
+folder of the store that it holds. The module tells the host with
+`core-driver.files_changed`.
+
 ## Permissions for commands from the server above
 
 When the server above sends a command, for example "pause this print", the

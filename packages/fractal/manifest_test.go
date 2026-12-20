@@ -325,7 +325,8 @@ func TestTheManifestAsksForFiles(t *testing.T) {
 			{Capability: "device.command"}, {Capability: "device.files"}, {Capability: "device.get"},
 			{Capability: "device.job_history"}, {Capability: "device.list"},
 			{Capability: "device.print"}, {Capability: "device.rename"}, {Capability: "device.withdraw"},
-			{Capability: "driver.capabilities"}, {Capability: "driver.ended"}, {Capability: "driver.state"},
+			{Capability: "driver.capabilities"}, {Capability: "driver.ended"},
+			{Capability: "driver.files_changed"}, {Capability: "driver.state"},
 			{Capability: "storage.list"}, {Capability: "storage.read"}, {Capability: "storage.stat"},
 		},
 		Needs: manifest.Needs{

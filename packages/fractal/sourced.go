@@ -191,6 +191,8 @@ func (s *source) Connect(ctx context.Context, endpoint connectorapi.Endpoint, pr
 	session := &sourced{
 		src: s, live: live, key: endpoint.Address, path: path, profile: profile.Clone(),
 		state: make(chan connectorapi.StatePatch, sessionPatches), sent: make(map[string]string),
+		files:  make(chan connectorapi.FileChange, sessionFileChanges),
+		listed: make(map[string]struct{}), roots: make(map[string]string),
 	}
 
 	s.mu.Lock()
@@ -435,6 +437,11 @@ type sourced struct {
 	sent  map[string]string
 	caps  connectorapi.Set
 	epoch uint64
+	// files carries the rescans of listed folders, listed has every folder
+	// the host listed, and roots the last root hash of each content store.
+	files  chan connectorapi.FileChange
+	listed map[string]struct{}
+	roots  map[string]string
 
 	dropped atomic.Uint64
 }
@@ -456,6 +463,7 @@ func (p *sourced) refresh() {
 	}
 
 	p.recount(keys)
+	p.watchStores(keys)
 
 	for _, key := range keys {
 		p.send(p.patchesOf(key))
@@ -473,6 +481,7 @@ func (p *sourced) changed(key shadow.Key) {
 	}
 
 	p.recount(keys)
+	p.watchStores([]shadow.Key{key})
 	p.send(p.patchesOf(key))
 	p.send(p.remote())
 }
@@ -834,6 +843,10 @@ func (p *sourced) List(ctx context.Context, path string) (connectorapi.Listing, 
 	if path == "" {
 		return p.root(ctx)
 	}
+
+	// Also a folder the store does not hold yet: the host keeps the failure
+	// until the store changes.
+	p.listedFolder(path)
 
 	segments := strings.Split(path, "/")
 	key := shadow.Key{Node: p.path, Interface: fractalfiles.InterfaceName, Instance: fractal.InstanceID(segments[0])}

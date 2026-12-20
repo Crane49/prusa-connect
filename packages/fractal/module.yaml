@@ -65,6 +65,9 @@ require:
   core-driver.state: "*"
   core-driver.capabilities: "*"
   core-driver.ended: "*"
+  # Tell the host that the files of a printer below changed, so it reads
+  # again a folder it holds.
+  core-driver.files_changed: "*"
 
 # What the module needs beyond the API. The operator approves each of them.
 # Only a server with a files block uses them, and the module refuses to start

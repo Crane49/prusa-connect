@@ -17,6 +17,7 @@
 - The Fractal module publishes the job history of each printer as `PrintHistory1`, and reads it from the printers of the servers below.
 - The Fractal module publishes each storage of a printer as `ContentStore1` on the node of the printer, so the server above lists its files and prints them. The module now requires `core-device.files`.
 - [sdk] A driver module reports changes of the files of a session with the `driver.files_changed` wire call. The host takes them as it takes the file changes of a local driver.
+- The Files tab of a printer of a server below shows a change of the files on the printer without a refresh. The Fractal module now requires `core-driver.files_changed`.
 
 ### Changed
 - The heater chips and the filament menu at the top of a printer page are shut for a person who may not operate the printer. Their title gives the reason. The same holds for a printer whose server below does not allow control from above, and there the material chips are shut too.

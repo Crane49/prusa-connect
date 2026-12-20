@@ -443,3 +443,81 @@ func TestTheHistoryOfAPrinterBelowIsReadPageByPage(t *testing.T) {
 		t.Errorf("a node with no history answered %+v, %v", page, err)
 	}
 }
+
+// TestAChangedStoreBelowRescansTheListedFolders: when the root hash of a
+// content store of a printer below moves, the session sends a rescan of each
+// folder of that store the host listed, and of no other folder.
+func TestAChangedStoreBelowRescansTheListedFolders(t *testing.T) {
+	t.Parallel()
+
+	made, store, down, _ := newTestSource(t)
+
+	listing, err := fractalfiles.Listing{Entries: []fractalfiles.Entry{{
+		Name: "box.bgcode", Kind: fractalfiles.KindFile, Size: 2048, Hash: fractalfiles.Sum([]byte("box")),
+	}}}.Encode()
+	if err != nil {
+		t.Fatalf("encode the listing: %v", err)
+	}
+
+	key := shadow.Key{Node: belowPrinter, Interface: fractalfiles.InterfaceName, Instance: "usb"}
+	reportRoot := func(root fractalfiles.Identity) {
+		report(t, store, belowPrinter, "ContentStore1", "usb", `{"rootHash":"`+root.Text()+
+			`","mediaPresent":true,"removable":true,"capacity":null,"free":null}`)
+	}
+
+	reportRoot(fractalfiles.Sum(listing))
+
+	session, err := made.Connect(t.Context(), connectorapi.Endpoint{Address: belowPrinter}, made.Baseline())
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	down.answers = map[fractal.MethodName]json.RawMessage{
+		"List": json.RawMessage(strconv.Quote(base64.RawURLEncoding.EncodeToString(listing))),
+	}
+
+	files, _ := session.(connectorapi.Filesystem)
+	if _, err = files.List(t.Context(), "usb"); err != nil {
+		t.Fatalf("list usb: %v", err)
+	}
+
+	// A folder the store does not hold is read again too, so the host does
+	// not keep the failure.
+	if _, err = files.List(t.Context(), "usb/later"); err == nil {
+		t.Fatal("a folder the store does not hold was listed")
+	}
+
+	watch, ok := session.(interface {
+		FilesChanged() <-chan connectorapi.FileChange
+	})
+	if !ok {
+		t.Fatal("the session has no FilesChanged")
+	}
+
+	// A report that leaves the root hash as it was rescans nothing.
+	made.session(belowPrinter).changed(key)
+
+	reportRoot(fractalfiles.Sum([]byte("another listing")))
+	made.session(belowPrinter).changed(key)
+
+	rescanned := map[string]bool{}
+
+	for range 2 {
+		select {
+		case change := <-watch.FilesChanged():
+			rescanned[change.File.Path] = change.File.Folder && change.Rescan
+		default:
+			t.Fatalf("a moved root hash sent only %v", rescanned)
+		}
+	}
+
+	if !rescanned["usb"] || !rescanned["usb/later"] {
+		t.Errorf("the rescans are %v, want usb and usb/later", rescanned)
+	}
+
+	select {
+	case change := <-watch.FilesChanged():
+		t.Errorf("the session sent another change %+v", change)
+	default:
+	}
+}
