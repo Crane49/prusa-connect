@@ -37,10 +37,17 @@ type Module struct {
 }
 
 // held is one session the module serves, with the last capability epoch it
-// told the host.
+// told the host. done is closed when the module stops serving it.
 type held struct {
 	session connectorapi.Session
 	epoch   uint64
+	done    chan struct{}
+}
+
+// fileWatch is a session that reports changes of its own files, as a local
+// driver does.
+type fileWatch interface {
+	FilesChanged() <-chan connectorapi.FileChange
 }
 
 // NewModule returns a module that calls the host through host. It serves
@@ -141,7 +148,7 @@ func (m *Module) connect(ctx context.Context, call wirerpc.Call) (any, error) {
 	}
 
 	caps, epoch := session.Capabilities()
-	one := &held{session: session, epoch: epoch}
+	one := &held{session: session, epoch: epoch, done: make(chan struct{})}
 
 	m.mu.Lock()
 	if m.closed {
@@ -155,6 +162,10 @@ func (m *Module) connect(ctx context.Context, call wirerpc.Call) (any, error) {
 	m.mu.Unlock()
 
 	go m.pump(params.Session, one)
+
+	if watch, ok := session.(fileWatch); ok {
+		go m.pumpFiles(params.Session, one, watch.FilesChanged())
+	}
 
 	return Connected{
 		Identity: session.Identity(), Capabilities: caps, Epoch: epoch, Parts: partsOf(session),
@@ -191,6 +202,8 @@ func (m *Module) pump(id SessionID, one *held) {
 		}
 	}
 
+	close(one.done)
+
 	m.mu.Lock()
 	_, ours := m.sessions[id]
 	delete(m.sessions, id)
@@ -199,6 +212,33 @@ func (m *Module) pump(id SessionID, one *held) {
 	// A session the host closed is not reported: the host already knows.
 	if ours {
 		m.report(MethodEnded, EndedParams{Session: id})
+	}
+}
+
+// pumpFiles sends one session's file changes to the host until the module
+// stops serving the session.
+func (m *Module) pumpFiles(id SessionID, one *held, changes <-chan connectorapi.FileChange) {
+	for {
+		var batch []connectorapi.FileChange
+
+		select {
+		case <-one.done:
+			return
+		case change := <-changes:
+			batch = append(batch, change)
+		}
+
+	drain:
+		for len(batch) < MaxFileChanges {
+			select {
+			case more := <-changes:
+				batch = append(batch, more)
+			default:
+				break drain
+			}
+		}
+
+		m.report(MethodFilesChanged, FilesChangedParams{Session: id, Changes: batch})
 	}
 }
 

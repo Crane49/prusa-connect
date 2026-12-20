@@ -62,6 +62,10 @@ const (
 	MethodContent wirerpc.Method = "driver.content"
 	// MethodProgress reports how far an upload has gone.
 	MethodProgress wirerpc.Method = "driver.progress"
+	// MethodFilesChanged carries changes of a session's files, as a local
+	// driver reports them with FilesChanged. A module sends it for a session
+	// that has a FilesChanged method.
+	MethodFilesChanged wirerpc.Method = "driver.files_changed"
 )
 
 // The calls a link module that is a source of devices makes on the host
@@ -94,6 +98,8 @@ const (
 	MaxPathBytes = 1024
 	// MaxAnnounced is how many devices one module may have announced at once.
 	MaxAnnounced = 2000
+	// MaxFileChanges is how many changes one MethodFilesChanged call carries.
+	MaxFileChanges = 256
 )
 
 // The refusals of this contract.
@@ -187,6 +193,12 @@ type CapabilitiesParams struct {
 type EndedParams struct {
 	Session SessionID `json:"session"`
 	Reason  string    `json:"reason,omitempty"`
+}
+
+// FilesChangedParams are the params of MethodFilesChanged.
+type FilesChangedParams struct {
+	Session SessionID                 `json:"session"`
+	Changes []connectorapi.FileChange `json:"changes"`
 }
 
 // ContentParams are the params of MethodContent.

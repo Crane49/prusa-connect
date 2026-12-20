@@ -196,6 +196,34 @@ func TestAContentThatCannotOpenIsAnErrorOnTheWire(t *testing.T) {
 }
 
 // A session whose module goes away ends.
+// A file change the module's session reports reaches the host's session, as
+// a local driver's FilesChanged does.
+func TestAFileChangeCrossesTheWire(t *testing.T) {
+	t.Parallel()
+
+	driver := &memDriver{}
+	session := connect(t, overTheWire(t, driver))
+
+	watch, ok := session.(interface {
+		FilesChanged() <-chan connectorapi.FileChange
+	})
+	if !ok {
+		t.Fatal("the host's session has no FilesChanged")
+	}
+
+	sent := connectorapi.FileChange{File: connectorapi.File{Path: "usb/models", Folder: true}, Rescan: true}
+	driver.last().files <- sent
+
+	select {
+	case got := <-watch.FilesChanged():
+		if got.File.Path != sent.File.Path || !got.File.Folder || !got.Rescan {
+			t.Fatalf("the host got %+v, want %+v", got, sent)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the file change never reached the host")
+	}
+}
+
 func TestASessionEndsWithItsModule(t *testing.T) {
 	t.Parallel()
 
@@ -310,6 +338,7 @@ func (d *memDriver) Connect(
 	s := &memSession{
 		caps: d.Baseline().Intersect(profile), offset: d.offset,
 		states: make(chan connectorapi.StatePatch, 1), done: make(chan struct{}),
+		files: make(chan connectorapi.FileChange, 1),
 	}
 	s.states <- connectorapi.StatePatch{Path: "/state", Value: json.RawMessage(`"IDLE"`)}
 
@@ -333,6 +362,7 @@ type memSession struct {
 	states chan connectorapi.StatePatch
 	done   chan struct{}
 	once   sync.Once
+	files  chan connectorapi.FileChange
 
 	mu  sync.Mutex
 	got bytes.Buffer
@@ -357,6 +387,8 @@ func (s *memSession) Do(ctx context.Context, cmd connectorapi.Command) (connecto
 }
 
 func (s *memSession) State() <-chan connectorapi.StatePatch { return s.states }
+
+func (s *memSession) FilesChanged() <-chan connectorapi.FileChange { return s.files }
 
 func (s *memSession) end() { s.once.Do(func() { close(s.states) }) }
 

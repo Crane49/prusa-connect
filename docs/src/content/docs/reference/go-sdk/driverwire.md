@@ -168,6 +168,14 @@ const MethodProgress wirerpc.Method = "driver.progress"
 
 MethodProgress reports how far an upload has gone.
 
+### `MethodFilesChanged` {#driverwire-methodfileschanged}
+
+```go
+const MethodFilesChanged wirerpc.Method = "driver.files_changed"
+```
+
+MethodFilesChanged carries changes of a session's files, as a local driver reports them with FilesChanged. A module sends it for a session that has a FilesChanged method.
+
 ### `MethodAnnounce` {#driverwire-methodannounce}
 
 ```go
@@ -231,6 +239,14 @@ const MaxAnnounced = 2000
 ```
 
 MaxAnnounced is how many devices one module may have announced at once.
+
+### `MaxFileChanges` {#driverwire-maxfilechanges}
+
+```go
+const MaxFileChanges = 256
+```
+
+MaxFileChanges is how many changes one MethodFilesChanged call carries.
 
 ### `ErrNoSession` {#driverwire-errnosession}
 
@@ -434,6 +450,17 @@ type EndedParams struct {
 ```
 
 EndedParams are the params of MethodEnded.
+
+### `FilesChangedParams` {#driverwire-fileschangedparams}
+
+```go
+type FilesChangedParams struct {
+    Session SessionID                 `json:"session"`
+    Changes []connectorapi.FileChange `json:"changes"`
+}
+```
+
+FilesChangedParams are the params of MethodFilesChanged.
 
 ### `HistoryParams` {#driverwire-historyparams}
 

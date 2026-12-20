@@ -17,6 +17,10 @@ import (
 // them. The oldest is dropped past it, as connectorapi.Session asks.
 const stateBuffer = 256
 
+// filesBuffer is how many file changes a session holds for a host that has
+// not read them. The oldest is dropped past it.
+const filesBuffer = 64
+
 // closeTimeout bounds the call that tells a module a session is closed.
 const closeTimeout = 5 * time.Second
 
@@ -38,7 +42,9 @@ func NewClient() *Client {
 
 // HostMethods are the names Handlers answers, for a manifest's require block.
 func HostMethods() []wirerpc.Method {
-	return []wirerpc.Method{MethodState, MethodCapabilities, MethodEnded, MethodContent, MethodProgress}
+	return []wirerpc.Method{
+		MethodState, MethodCapabilities, MethodEnded, MethodContent, MethodProgress, MethodFilesChanged,
+	}
 }
 
 // Handlers answer the calls the module makes on the host.
@@ -49,6 +55,7 @@ func (c *Client) Handlers() wirerpc.Methods {
 		MethodEnded:        c.ended,
 		MethodContent:      c.content,
 		MethodProgress:     c.progress,
+		MethodFilesChanged: c.filesChanged,
 	}
 }
 
@@ -63,6 +70,7 @@ func (c *Client) Connect(
 	s := &remoteSession{
 		client: c, peer: peer, id: c.next, ceiling: profile,
 		states: make(chan connectorapi.StatePatch, stateBuffer), done: make(chan struct{}),
+		files: make(chan connectorapi.FileChange, filesBuffer),
 	}
 	c.sessions[s.id] = s
 	c.mu.Unlock()
@@ -131,6 +139,34 @@ func (c *Client) state(_ context.Context, call wirerpc.Call) (any, error) {
 
 	for _, patch := range params.Patches {
 		s.push(patch)
+	}
+
+	return struct{}{}, nil
+}
+
+func (c *Client) filesChanged(_ context.Context, call wirerpc.Call) (any, error) {
+	params, err := decode[FilesChangedParams](call)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(params.Changes) > MaxFileChanges {
+		return nil, wireError(ErrTooMany)
+	}
+
+	for _, change := range params.Changes {
+		if change.File.Path == "" || len(change.File.Path) > MaxPathBytes {
+			return nil, &wirerpc.Error{Code: wirerpc.CodeInvalidParams, Message: "a change names no file path"}
+		}
+	}
+
+	s, err := c.find(params.Session)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, change := range params.Changes {
+		s.pushFile(change)
 	}
 
 	return struct{}{}, nil
@@ -249,6 +285,7 @@ type remoteSession struct {
 	caps     connectorapi.Set
 	epoch    uint64
 	states   chan connectorapi.StatePatch
+	files    chan connectorapi.FileChange
 	ended    bool
 	done     chan struct{}
 }
@@ -294,6 +331,34 @@ func (s *remoteSession) push(patch connectorapi.StatePatch) {
 
 		select {
 		case <-s.states:
+		default:
+		}
+	}
+}
+
+// FilesChanged carries the file changes the module reported for the session.
+// It never closes, and carries nothing for a module that reports none.
+func (s *remoteSession) FilesChanged() <-chan connectorapi.FileChange { return s.files }
+
+// pushFile hands one file change to the host. It never blocks: past the
+// buffer the oldest change is dropped.
+func (s *remoteSession) pushFile(change connectorapi.FileChange) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.ended {
+		return
+	}
+
+	for {
+		select {
+		case s.files <- change:
+			return
+		default:
+		}
+
+		select {
+		case <-s.files:
 		default:
 		}
 	}
