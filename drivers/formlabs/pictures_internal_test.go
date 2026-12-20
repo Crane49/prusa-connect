@@ -1,6 +1,7 @@
 package formlabs
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -305,5 +306,144 @@ func TestARunningPrintTheAnswerLeavesOutIsFoundInTheList(t *testing.T) {
 		if got, _ := valueOf(t, patches, path); got != want {
 			t.Errorf("%s is %s, want %s", path, got, want)
 		}
+	}
+}
+
+// endedRuns is the run list as a Form Studio 1 gives it once a print is over:
+// the run that just ended, and one from earlier in the day.
+func endedRuns(t *testing.T, extra string) []dashboardRun {
+	t.Helper()
+
+	var runs []dashboardRun
+	if err := json.Unmarshal([]byte(`[
+		{"guid": "run-now", "name": "RigMasterHands", "status": "FINISHED",
+		 "print_finished_at": "2026-12-18T14:35:02-05:00"},`+extra+`
+		{"guid": "run-before", "name": "Untitled Project", "status": "FINISHED",
+		 "print_finished_at": "2026-12-18T09:38:55-05:00"}]`), &runs); err != nil {
+		t.Fatal(err)
+	}
+
+	return runs
+}
+
+// replayUnnamed replays the recorded print through a driver with a Dashboard
+// that never names it while it runs, so the print takes an id of its own.
+func replayUnnamed(t *testing.T) (*tracker, reading) {
+	t.Helper()
+
+	track := &tracker{printer: examplePrinter, dashboard: true, wait: time.Minute}
+
+	var last reading
+	for _, step := range oneRealPrint {
+		last = load(t, step)
+		track.step(last)
+	}
+
+	if track.job == nil || track.job.on() || track.job.name != "" || track.job.id == "" {
+		t.Fatalf("the replay left the print as %+v, want one ended with an id and no name", track.job)
+	}
+
+	return track, last
+}
+
+// TestAPrintTheDashboardNamesAfterItsEndTakesThatName is a Form Studio 1
+// print: the Web API lists its run only once it is over. The print keeps the
+// id its row is filed under and takes the run's name and picture path.
+func TestAPrintTheDashboardNamesAfterItsEndTakesThatName(t *testing.T) {
+	t.Parallel()
+
+	track, last := replayUnnamed(t)
+	id := track.job.id
+
+	last.at = last.at.Add(time.Minute)
+	last.runs = endedRuns(t, "")
+	v := track.step(last)
+
+	if track.job.id != id {
+		t.Fatalf("the print's id moved from %s to %s, which files it under another row", id, track.job.id)
+	}
+
+	out := tree(last, v, true, true)
+
+	for path, want := range map[string]string{
+		connectorapi.JobPathPath:    `"dashboard/run-now"`,
+		connectorapi.JobDisplayPath: `"RigMasterHands"`,
+		connectorapi.JobIDPath:      `"` + id + `"`,
+	} {
+		if got := treeValue(t, out, path); got != want {
+			t.Errorf("%s is %s, want %s", path, got, want)
+		}
+	}
+}
+
+// TestTwoRunsEndingTogetherNameNeither leaves the print unnamed rather than
+// guess between two runs that ended within the window.
+func TestTwoRunsEndingTogetherNameNeither(t *testing.T) {
+	t.Parallel()
+
+	track, last := replayUnnamed(t)
+
+	last.at = last.at.Add(time.Minute)
+	last.runs = endedRuns(t, `
+		{"guid": "run-other", "name": "Caps", "status": "ERROR",
+		 "print_finished_at": "2026-12-18T14:40:00-05:00"},`)
+	track.step(last)
+
+	if track.job.name != "" || track.job.run != "" {
+		t.Fatalf("two runs in the window named the print %q, run %q", track.job.name, track.job.run)
+	}
+}
+
+// TestASessionNamesAnEndedPrintFromTheRunList runs the whole loop: the printer
+// answer never names the print, the print takes an id of its own, and once it
+// ends the run list carries the finished run, which names it.
+func TestASessionNamesAnEndedPrintFromTheRunList(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+tokenPath, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"token","expires_in":86400}`))
+	})
+	mux.HandleFunc("GET "+printerPath+"{serial}/", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"serial": "s", "printer_status": {"status": "UNKNOWN", "current_print_run": null}}`))
+	})
+	mux.HandleFunc("GET "+printerPath+"{serial}/prints/", func(w http.ResponseWriter, _ *http.Request) {
+		finished := time.Now().UTC().Format(time.RFC3339)
+		_, _ = w.Write([]byte(`{"results": [{"guid": "run-now", "name": "RigMasterHands", "status": "FINISHED",
+			"print_finished_at": "` + finished + `"}]}`))
+	})
+
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	dash := &dashboard{client: server.Client(), base: server.URL, clientID: "id", clientSecret: "secret", timeout: time.Second}
+
+	local := &switchable{}
+	preform := local.serve(t, "2-printing-88min.json")
+
+	first, err := find(t.Context(), preform, examplePrinter)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	session := newSession(preform, dash, first, connectorapi.Identity{Model: Model},
+		connectorapi.Set{VerbSendStateInfo: {Flag: true}}, settings{
+			poll: 20 * time.Millisecond, dashPoll: 20 * time.Millisecond, grace: time.Minute,
+			dashSerial: examplePrinter, discoverEvery: time.Minute,
+		}, nopLogger())
+	t.Cleanup(func() { _ = session.Close() })
+
+	// The run list has the finished run all along, so a print still on must
+	// not take it: it waits for an id of its own.
+	id, _ := valueOf(t, until(t, session, connectorapi.JobIDPath), connectorapi.JobIDPath)
+	if id == `"run-now"` {
+		t.Fatal("a print still on took a run the list says is finished")
+	}
+
+	local.use(t, "6-done.json")
+
+	named := until(t, session, connectorapi.JobDisplayPath)
+	if name, _ := valueOf(t, named, connectorapi.JobDisplayPath); name != `"RigMasterHands"` {
+		t.Fatalf("the ended print is named %s, want RigMasterHands", name)
 	}
 }

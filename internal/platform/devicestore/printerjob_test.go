@@ -200,6 +200,56 @@ func TestAFinishedPrintIsNotReopenedByALaterWrite(t *testing.T) {
 	})
 }
 
+// TestAnUnnamedPrintTakesItsNameAfterItsEnd is a Form Studio 1 print: the
+// Formlabs Dashboard names it only once it is over, so its row ended with no
+// path and no name. The write that names it fills both, and moves nothing
+// else the end froze.
+func TestAnUnnamedPrintTakesItsNameAfterItsEnd(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := newStore(t, e)
+		aRegisteredDevice(t, store, "p-form", "Form")
+
+		ended := aRunningJob("p-form", "FormStudio1-20261220T2103Z")
+		ended.Path, ended.DisplayName = "", ""
+		ended.State = "FINISHED"
+		ended.Progress = 100
+		ended.Outcome = "finished"
+		ended.Ended = startedAt.Add(time.Hour)
+
+		require.NoError(t, store.SaveDeviceJobs(t.Context(), ended))
+
+		named := ended
+		named.Path, named.DisplayName = "dashboard/run-now", "RigMasterHands"
+		named.State, named.Progress, named.Outcome = "PRINTING", 8, ""
+		named.Ended = startedAt.Add(2 * time.Hour)
+
+		require.NoError(t, store.SaveDeviceJobs(t.Context(), named))
+
+		found, err := store.DeviceJobs(t.Context(), "p-form", currentAndLast)
+		require.NoError(t, err)
+		require.Len(t, found, 1)
+
+		require.Equal(t, "dashboard/run-now", found[0].Path)
+		require.Equal(t, "RigMasterHands", found[0].DisplayName)
+		require.Equal(t, "FINISHED", found[0].State, "naming the print reopened it")
+		require.InDelta(t, 100.0, found[0].Progress, 0.0001)
+		require.Equal(t, "finished", found[0].Outcome)
+		require.True(t, found[0].Ended.Equal(ended.Ended), "naming the print moved its end")
+
+		// A second name does not replace the first.
+		renamed := named
+		renamed.Path, renamed.DisplayName = "dashboard/other", "Other"
+		require.NoError(t, store.SaveDeviceJobs(t.Context(), renamed))
+
+		found, err = store.DeviceJobs(t.Context(), "p-form", currentAndLast)
+		require.NoError(t, err)
+		require.Equal(t, "RigMasterHands", found[0].DisplayName)
+		require.Equal(t, "dashboard/run-now", found[0].Path)
+	})
+}
+
 // TestTheJobsReadAnswersTheCurrentPrintAndTheOneBefore is what the route is
 // for. A machine that has printed twice and is printing a third time reports
 // the third as current and the second as last, and never reports one row as

@@ -200,6 +200,18 @@ func (r *dashboardRun) paused() bool {
 	return r != nil && (r.Status == runPaused || r.Status == runPausing)
 }
 
+// finishedAt is when the Web API says the run ended, and whether it said.
+func (r *dashboardRun) finishedAt() (time.Time, bool) {
+	text, ok := r.PrintFinishedAt.get()
+	if !ok {
+		return time.Time{}, false
+	}
+
+	at, err := time.Parse(time.RFC3339Nano, text)
+
+	return at, err == nil
+}
+
 // elapsed is how long the Web API says the run has printed, and whether it
 // said so.
 func (r *dashboardRun) elapsed() (time.Duration, bool) {

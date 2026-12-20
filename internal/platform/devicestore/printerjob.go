@@ -35,6 +35,10 @@ const (
 	// restored state tree matches it to the same print and writes it again.
 	// Without the COALESCE that write would move the end of a print that
 	// finished before the shutdown to the moment the process started.
+	// unnamedRow is the stored row holding neither a path nor a name. Both
+	// SET clauses read the row as it was before this write.
+	unnamedRow = ` OR (COALESCE(printer_job.path, '') = '' AND COALESCE(printer_job.display_name, '') = '')`
+
 	upsertPrinterJobPrefix = `INSERT INTO printer_job
 		(printer_job_id, device_id, device_job_id, path, display_name, size, state,
 		 progress, time_remaining, started, ended, objects, outcome)
@@ -53,11 +57,17 @@ const (
 	// terminal words belongs to the machine's dialect and this table must not
 	// hold a copy of it. A row with an end is done. A row without one takes
 	// every reading it is given.
+	//
+	// One exception: an ended row that holds neither a path nor a name takes
+	// both from a later write. A printer that names a print only once it is
+	// over, as a Form Studio 1 does through the Formlabs Dashboard, names it
+	// after its end. Nothing is overwritten, because there was nothing there,
+	// and every other column stays as the end left it. See ADR-20261220-yqp.
 	upsertPrinterJobSuffix = `
 		ON CONFLICT (printer_job_id) DO UPDATE SET
-			path = CASE WHEN printer_job.ended IS NULL THEN excluded.path
+			path = CASE WHEN printer_job.ended IS NULL` + unnamedRow + ` THEN excluded.path
 				ELSE printer_job.path END,
-			display_name = CASE WHEN printer_job.ended IS NULL THEN excluded.display_name
+			display_name = CASE WHEN printer_job.ended IS NULL` + unnamedRow + ` THEN excluded.display_name
 				ELSE printer_job.display_name END,
 			size = CASE WHEN printer_job.ended IS NULL THEN excluded.size
 				ELSE printer_job.size END,
