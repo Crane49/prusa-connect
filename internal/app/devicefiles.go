@@ -506,13 +506,23 @@ func (d *devices) forgetBelowResolved(entry *device, parent string) {
 // rescan reads again, in the background, a held folder the printer said
 // changed in more ways than one event names. Its rows answer until the read
 // lands.
+//
+// A folder whose parents are not held under its path, or that is not held
+// itself, is forgotten with every folder under it, so the next read of it asks
+// the printer. A session of a server below names its folders by the paths
+// this server holds them under, and its first read of a folder may have
+// failed before the store below was read.
 func (d *devices) rescan(entry *device, at string) {
 	folder, resolved := d.listings.resolve(entry.id, at)
 	if !resolved {
+		d.listings.invalidate(entry.id, at)
+
 		return
 	}
 
 	if _, held := d.listings.get(entry.id, folder); !held {
+		d.listings.invalidate(entry.id, folder)
+
 		return
 	}
 
