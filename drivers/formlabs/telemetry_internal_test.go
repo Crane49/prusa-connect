@@ -38,7 +38,7 @@ const dashboardAnswer = `{
     {"cartridge_slot": "BACK", "cartridge": {"serial": "only-on-the-dashboard", "display_name": "Clear V5"}}
   ],
   "previous_print_run": {"guid": "g-1", "name": "bracket_v3", "status": "FINISHED",
-    "print_finished_at": "2026-12-20T12:00:00Z"}
+    "print_finished_at": "2026-12-20T12:00:00Z", "volume_ml": 37.82, "layer_count": 577}
 }`
 
 func decodePrinter(t *testing.T, body string) dashboardPrinter {
@@ -86,6 +86,8 @@ func TestTheDashboardTelemetryReachesTheTree(t *testing.T) {
 		previousNamePath:                        `"bracket_v3"`,
 		previousOutcomePath:                     `"finished"`,
 		previousFinishedPath:                    `"2026-12-20T12:00:00Z"`,
+		previousVolumePath:                      "37.8",
+		previousLayersPath:                      "577",
 		cartridgesRoot + "0400000000c001/slot":  `"FRONT"`,
 		cartridgesRoot + "0400000000c001/name":  `"Grey V5"`,
 		cartridgesRoot + "0400000000c001/empty": "false",
@@ -114,7 +116,7 @@ func TestAFieldOfAnotherTypeCostsOnlyItself(t *testing.T) {
   ],`, `"display_name": "Clear V5"}}
   ]},`,
 		`"previous_print_run": {`, `"previous_print_run": [{`,
-		`"2026-12-20T12:00:00Z"}`, `"2026-12-20T12:00:00Z"}]`,
+		`"layer_count": 577}`, `"layer_count": 577}]`,
 	).Replace(dashboardAnswer)
 
 	printer := decodePrinter(t, body)
