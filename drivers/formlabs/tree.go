@@ -92,8 +92,8 @@ func tree(r reading, v view, dashboardConfigured, dashboardReachable bool) map[s
 
 		// A print the Dashboard named is its run on the Dashboard storage, so
 		// the host reads its picture there. The name is what a person reads.
-		if job.name != "" {
-			put(connectorapi.JobPathPath, pictureStorage+"/"+job.id)
+		if job.name != "" && job.run != "" {
+			put(connectorapi.JobPathPath, pictureStorage+"/"+job.run)
 			put(connectorapi.JobDisplayPath, job.name)
 			put(connectorapi.JobSizePath, nil)
 		}

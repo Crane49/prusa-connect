@@ -23,6 +23,9 @@ type reading struct {
 	dash *dashboardPrinter
 	// events is the Dashboard's recent events for the printer, newest first.
 	events []dashboardEvent
+	// runs is the Dashboard's newest runs, read only while a print that ended
+	// waits for its name.
+	runs []dashboardRun
 }
 
 // run is the Dashboard's current print run, nil when there is none.
@@ -40,6 +43,11 @@ type print struct {
 	// Dashboard to name it.
 	id   string
 	name string
+	// run is the Dashboard's run this print is. It is the id for a print the
+	// Dashboard named while it ran, and set later for one it named after.
+	run string
+	// endedAt is when this driver saw the print end, zero while it is on.
+	endedAt time.Time
 	// firstSeen starts the wait for the Dashboard's id.
 	firstSeen time.Time
 	// observed is when this driver saw the print start, zero when the print
@@ -50,6 +58,11 @@ type print struct {
 }
 
 func (p *print) on() bool { return p != nil && p.outcome == "" }
+
+// endedRunWindow is how far apart the Dashboard's end of a run and this
+// driver's end of a print may be for the run to name the print. PreFormServer
+// is read every poll interval and the Dashboard's clock is its own.
+const endedRunWindow = 15 * time.Minute
 
 // view is what one reading means for the state tree.
 type view struct {
@@ -168,7 +181,44 @@ func (t *tracker) step(r reading) view {
 		}
 	}
 
+	t.nameEnded(r)
+
 	return t.measure(r, run, state)
+}
+
+// nameEnded names a print that ended without a name, from the run that ended
+// within endedRunWindow of it. A Form Studio 1 on firmware 1.1.1 names a run
+// to the Web API only once it is over. The print keeps its own id, which its
+// row is filed under. Two runs in the window name it with neither.
+func (t *tracker) nameEnded(r reading) {
+	job := t.job
+	if job == nil || job.on() || job.name != "" || job.endedAt.IsZero() {
+		return
+	}
+
+	var match *dashboardRun
+
+	for i := range r.runs {
+		run := &r.runs[i]
+		if run.GUID == "" || run.Name == "" || run.active() {
+			continue
+		}
+
+		finished, ok := run.finishedAt()
+		if !ok || finished.Sub(job.endedAt).Abs() > endedRunWindow {
+			continue
+		}
+
+		if match != nil {
+			return
+		}
+
+		match = run
+	}
+
+	if match != nil {
+		job.name, job.run = match.Name, match.GUID
+	}
 }
 
 // begin opens a print.
@@ -187,13 +237,13 @@ func (t *tracker) adopt(r reading, run *dashboardRun) {
 	job := t.job
 
 	if job.id == "" && run.active() {
-		job.id, job.name = run.GUID, run.Name
+		job.id, job.name, job.run = run.GUID, run.Name, run.GUID
 
 		return
 	}
 
 	if job.id != "" && job.name == "" && run.active() && run.GUID == job.id {
-		job.name = run.Name
+		job.name, job.run = run.Name, run.GUID
 	}
 
 	if job.id == "" && (!t.dashboard || r.at.Sub(job.firstSeen) >= t.wait) {
@@ -210,6 +260,7 @@ func (t *tracker) end(r reading, run *dashboardRun, fallback connectorapi.JobOut
 	}
 
 	job.outcome = fallback
+	job.endedAt = r.at
 
 	if run == nil || run.GUID != job.id {
 		return

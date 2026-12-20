@@ -39,6 +39,9 @@ type dashSnapshot struct {
 	// events is the last events read that succeeded, newest first. A failed
 	// read keeps the one before it.
 	events []dashboardEvent
+	// runs is the newest runs, read while a print that ended waits for its
+	// name.
+	runs []dashboardRun
 }
 
 // Session is one Formlabs printer, read through PreFormServer every poll
@@ -78,6 +81,9 @@ type Session struct {
 	// printing is whether PreFormServer last said a print is on, for the
 	// Dashboard loop, which looks for the running run only then.
 	printing atomic.Bool
+	// naming is whether a print that ended waits for its name, for the
+	// Dashboard loop, which reads the runs for it only then.
+	naming atomic.Bool
 
 	// Owned by run.
 	tracker  tracker
@@ -328,12 +334,15 @@ func (s *Session) apply(device localDevice) {
 			printer := snap.printer
 			r.dash = &printer
 			r.events = snap.events
+			r.runs = snap.runs
 		}
 	}
 
 	wasOn := s.tracker.job.on()
 	v := s.tracker.step(r)
 	s.printing.Store(s.tracker.job.on())
+	job := s.tracker.job
+	s.naming.Store(configured && job != nil && !job.on() && job.name == "")
 
 	if configured && !wasOn && s.tracker.job.on() && s.tracker.job.id == "" {
 		// A print the Dashboard has not named yet: ask it now rather than at
@@ -426,7 +435,14 @@ func (s *Session) dashboardLoop(ctx context.Context) {
 				printer = s.withRunningRun(ctx, printer)
 			}
 
-			s.dashLast.Store(&dashSnapshot{at: time.Now(), printer: printer, ok: true, events: events})
+			// A run is listed only once it is over, so the list is read again
+			// each Dashboard interval while an ended print waits for it.
+			var runs []dashboardRun
+			if s.naming.Load() {
+				runs, _ = s.recentRuns(ctx, s.settings.dashPoll)
+			}
+
+			s.dashLast.Store(&dashSnapshot{at: time.Now(), printer: printer, ok: true, events: events, runs: runs})
 
 			select {
 			case s.dashFresh <- struct{}{}:
