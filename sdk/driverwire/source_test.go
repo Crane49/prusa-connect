@@ -14,8 +14,8 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
 )
 
-// keyHere is a printer of zabovresky below brno, as hq's link module names it.
-const keyHere = "hq/brno/zabovresky/7d1c"
+// zabovreskyPrinter is the key hq's link module gives a printer of zabovresky.
+const zabovreskyPrinter = "hq/brno/zabovresky/7d1c"
 
 // heard is a host's Source that keeps what it was told.
 type heard struct {
@@ -104,23 +104,26 @@ func TestAnAnnouncedDeviceCrossesTheWire(t *testing.T) {
 	driver := &namingDriver{renamed: make(chan string, 1)}
 	s := overTheWireSource(t, driver)
 
-	if err := s.module.Announce(t.Context(), driverwire.AnnounceParams{Key: keyHere, Here: "hq"}); err != nil {
+	if err := s.module.Announce(
+		t.Context(),
+		driverwire.AnnounceParams{Key: zabovreskyPrinter, Here: "hq"},
+	); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := s.heard.announced; len(got) != 1 || got[0].Key != keyHere || got[0].Here != "hq" {
+	if got := s.heard.announced; len(got) != 1 || got[0].Key != zabovreskyPrinter || got[0].Here != "hq" {
 		t.Fatalf("the host heard %+v", got)
 	}
 
 	session, err := s.client.Connect(t.Context(), s.host, s.host.Done(),
-		connectorapi.Endpoint{Address: keyHere}, nil)
+		connectorapi.Endpoint{Address: zabovreskyPrinter}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() { _ = session.Close() })
 
-	if driver.address() != keyHere {
+	if driver.address() != zabovreskyPrinter {
 		t.Fatalf("the module connected %q", driver.address())
 	}
 
@@ -141,7 +144,10 @@ func TestAnAnnouncedDeviceCrossesTheWire(t *testing.T) {
 		t.Fatalf("the module was renamed to %q", got)
 	}
 
-	err = s.module.Withdraw(t.Context(), driverwire.WithdrawParams{Key: keyHere, Reason: driverwire.WithdrawGone})
+	err = s.module.Withdraw(
+		t.Context(),
+		driverwire.WithdrawParams{Key: zabovreskyPrinter, Reason: driverwire.WithdrawGone},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +177,7 @@ func TestARefusedAnnounceReachesTheModule(t *testing.T) {
 	s := overTheWireSource(t, &memDriver{})
 	s.heard.refuse = connectorapi.ErrDeviceRefused
 
-	err := s.module.Announce(t.Context(), driverwire.AnnounceParams{Key: keyHere, Here: "hq"})
+	err := s.module.Announce(t.Context(), driverwire.AnnounceParams{Key: zabovreskyPrinter, Here: "hq"})
 	if err == nil {
 		t.Fatal("the module did not learn the host refused the device")
 	}
@@ -202,7 +208,7 @@ func TestAModuleCannotAnnounceOverTheLimits(t *testing.T) {
 
 	for name, params := range map[string]driverwire.WithdrawParams{
 		"an empty key":      {Key: "", Reason: driverwire.WithdrawLost},
-		"an unknown reason": {Key: keyHere, Reason: "moved"},
+		"an unknown reason": {Key: zabovreskyPrinter, Reason: "moved"},
 	} {
 		if err := s.module.Withdraw(t.Context(), params); err == nil {
 			t.Errorf("%s: the host took it", name)
@@ -340,7 +346,13 @@ func TestTheHistoryOfASessionCrossesTheWire(t *testing.T) {
 
 	s := overTheWireSource(t, &historyDriver{pages: map[string]connectorapi.HistoryPage{"": first, "a": second}})
 
-	session, err := s.client.Connect(t.Context(), s.host, s.host.Done(), connectorapi.Endpoint{Address: keyHere}, nil)
+	session, err := s.client.Connect(
+		t.Context(),
+		s.host,
+		s.host.Done(),
+		connectorapi.Endpoint{Address: zabovreskyPrinter},
+		nil,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +405,7 @@ func TestAHistoryPageOverTheLimitsIsRefused(t *testing.T) {
 			s := overTheWireSource(t, &historyDriver{pages: map[string]connectorapi.HistoryPage{"": page}})
 
 			session, err := s.client.Connect(t.Context(), s.host, s.host.Done(),
-				connectorapi.Endpoint{Address: keyHere}, nil)
+				connectorapi.Endpoint{Address: zabovreskyPrinter}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
