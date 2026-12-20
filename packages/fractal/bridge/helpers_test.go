@@ -562,6 +562,10 @@ func telemetry() map[string]json.RawMessage {
 		"/job/progress":                      json.RawMessage(`37`),
 		"/job/time_printing":                 json.RawMessage(`1800`),
 		"/job/time_remaining":                json.RawMessage(`2400`),
+		"/job/path":                          json.RawMessage(`"/usb/box.bgcode"`),
+		"/job/display":                       json.RawMessage(`"Box.bgcode"`),
+		"/job/size":                          json.RawMessage(`1048576`),
+		"/job/outcome":                       json.RawMessage(`"cancelled"`),
 	}
 }
 

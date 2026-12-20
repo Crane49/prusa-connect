@@ -74,6 +74,7 @@ func TestAValueWithNoWordReadsBackAsNull(t *testing.T) {
 		"blocked":              {"Printer1", fractal.Props{"state": json.RawMessage(`"BLOCKED"`)}, "/state", `"IDLE"`},
 		"other filament":       {"FDMPrinterHead1", fractal.Props{"material": json.RawMessage(`"OTHER"`)}, materialPath, `null`},
 		"a heater that is off": {"FDMPrinter1", fractal.Props{"targetBed": json.RawMessage(`null`)}, "/temperature/bed_target", `0`},
+		"a print that runs":    {"PrintOutcome1", fractal.Props{"outcome": json.RawMessage(`null`)}, "/job/outcome", `null`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -90,6 +91,27 @@ func TestAValueWithNoWordReadsBackAsNull(t *testing.T) {
 
 			t.Fatalf("no patch for %s", row.path)
 		})
+	}
+}
+
+// TestAPrintThatEndedKeepsItsNumber: PrintJob1 reads null once the print
+// ends, and the number of the print is not read back as gone, so the server
+// above ends the print it numbers. The progress is read back as null.
+func TestAPrintThatEndedKeepsItsNumber(t *testing.T) {
+	t.Parallel()
+
+	patches := reversed(t).State("PrintJob1", "1", fractal.Props{
+		"currentJobID": json.RawMessage(`null`),
+		"progress":     json.RawMessage(`null`),
+	})
+
+	got := map[string]string{}
+	for _, patch := range patches {
+		got[patch.Path] = string(patch.Value)
+	}
+
+	if want := map[string]string{"/job/progress": "null"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the ended print reads back as %v, want %v", got, want)
 	}
 }
 

@@ -131,6 +131,46 @@ describe('the printers of the servers below hq', () => {
       .toEqual(['usb/examples/benchy.bgcode']);
   });
 
+  it('record a print hq starts and stops with its file and how it ended', async () => {
+    // hq may operate the printer since the case above.
+    const onHq = await idOn(hq, 'BRNO1-0000');
+    const send = (verb: string, args?: Record<string, string>) =>
+      hq.core.sendDeviceCommand({
+        path: { device_id: onHq },
+        body: { verb, key: crypto.randomUUID(), ...(args ? { args } : {}) },
+      });
+
+    await send('core.command.set_printer_ready');
+    await expect
+      .poll(
+        async () =>
+          (await hq.core.getDevice({ path: { device_id: onHq } })).state[
+            '/state'
+          ],
+        SETTLE,
+      )
+      .toBe('READY');
+
+    await send('core.command.start_print', { path: '/usb/tangle.bgcode' });
+    await expect
+      .poll(
+        async () =>
+          (await hq.core.getDevice({ path: { device_id: onHq } })).job?.path,
+        SETTLE,
+      )
+      .toBe('/usb/tangle.bgcode');
+
+    await send('core.command.stop_print');
+    await expect
+      .poll(async () => {
+        const page = await hq.core.listJobs({ query: { limit: 1 } });
+        const job = page.items?.[0];
+
+        return [job?.display_name, job?.outcome];
+      }, SETTLE)
+      .toEqual(['tangle.bgcode', 'cancelled']);
+  });
+
   // The cases below take printers away, so they run last.
   it('leave hq when the server that holds one retires it', async () => {
     await zabovresky.core.retireDevice({

@@ -28,7 +28,8 @@ material would be a line in each file, and the copies could differ.
 
 ## The interfaces of a printer on a server below
 
-`DeviceName1`, `Presence1`, `RemoteControl1` and `PrintHistory1` are not in the
+`DeviceName1`, `Presence1`, `RemoteControl1`, `PrintHistory1`, `PrintFile1`
+and `PrintOutcome1` are not in the
 specification of 2026-10-20. A server that holds a printer publishes them on
 the printer's node. A server above then shows that printer as one of its own
 devices. [ADR-20261219-3jt](../../../docs/decisions/20261219-3jt-fractal-shows-the-printers-of-the-servers-below-as-devices.md) rule 12

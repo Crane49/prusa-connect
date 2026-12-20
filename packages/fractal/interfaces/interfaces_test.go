@@ -15,7 +15,7 @@ var declared = []fractal.InterfaceName{
 	"Device1", "UpgradableDevice1", "Printer1", "Controller1", "FDMPrinter1",
 	"SLAPrinter1", "FDMPrinterHead1", "PrintJob1", "FDMPrintJob1",
 	"FilamentSlot1", "Chamber1", "DeviceName1", "Presence1",
-	"RemoteControl1", "PrintHistory1",
+	"RemoteControl1", "PrintHistory1", "PrintFile1", "PrintOutcome1",
 }
 
 // TestThisModuleServesThePrusaInterfaces: every interface the specification

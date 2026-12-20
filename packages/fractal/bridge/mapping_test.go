@@ -133,6 +133,8 @@ func TestAnInstanceIsNumberedOnItsNode(t *testing.T) {
 		"FDMPrinterHead1":   instanceTwo,
 		"PrintJob1":         instanceOne,
 		"PrintHistory1":     instanceOne,
+		"PrintFile1":        instanceOne,
+		"PrintOutcome1":     instanceOne,
 		"FDMPrintJob1":      instanceOne,
 		"FilamentSlot1":     instanceTwo,
 	}
@@ -287,7 +289,9 @@ func TestAPropertyThatIsNeverNullHasToBeProvided(t *testing.T) {
 			{"interface":"DeviceName1","reason":"none"},
 			{"interface":"Presence1","reason":"none"},
 			{"interface":"RemoteControl1","reason":"none"},
-			{"interface":"PrintHistory1","reason":"none"}
+			{"interface":"PrintHistory1","reason":"none"},
+			{"interface":"PrintFile1","reason":"none"},
+			{"interface":"PrintOutcome1","reason":"none"}
 		]}`
 
 	_, err := bridge.ParseMapping(registry(t), []byte(table))

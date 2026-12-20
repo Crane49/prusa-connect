@@ -417,7 +417,17 @@ func (r *Reverse) State(
 			continue
 		}
 
-		out = append(out, connectorapi.StatePatch{Path: path, Value: mapped.back(props[prop])})
+		value := mapped.back(props[prop])
+
+		// A printer keeps the number of its last print after the print ends,
+		// and the host ends the print's row on the reading that still names
+		// it. PrintJob1 reads null outside a print, so a null number keeps
+		// the one before.
+		if path == connectorapi.JobIDPath && schema.IsNull(value) {
+			continue
+		}
+
+		out = append(out, connectorapi.StatePatch{Path: path, Value: value})
 	}
 
 	return out

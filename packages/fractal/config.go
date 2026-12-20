@@ -365,7 +365,7 @@ func printerInterfaces() []fractal.Pattern {
 	return []fractal.Pattern{
 		"Device1", "Printer1", "FDMPrinter1", "FDMPrinterHead1", "FilamentSlot1",
 		"PrintJob1", "FDMPrintJob1", "UpgradableDevice1", "DeviceName1", "Presence1",
-		"RemoteControl1", "PrintHistory1",
+		"RemoteControl1", "PrintHistory1", "PrintFile1", "PrintOutcome1",
 	}
 }
 

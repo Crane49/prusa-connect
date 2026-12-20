@@ -21,7 +21,8 @@ again. The package exports one value, `Files`, an embedded filesystem. There
 is one file for each interface: `Device1`, `UpgradableDevice1`, `Controller1`,
 `Printer1`, `PrintJob1`, `FDMPrinter1`, `FDMPrinterHead1`, `FDMPrintJob1`,
 `FilamentSlot1`, `Chamber1` and `SLAPrinter1`. A printer on a server below
-also has `DeviceName1`, `Presence1`, `RemoteControl1` and `PrintHistory1`.
+also has `DeviceName1`, `Presence1`, `RemoteControl1`, `PrintHistory1`,
+`PrintFile1` and `PrintOutcome1`.
 The enumerations that more than
 one interface uses, such as `PrinterState` and `FDMMaterial`, are together in
 `enums.json`.

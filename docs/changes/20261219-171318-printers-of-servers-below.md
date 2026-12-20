@@ -4,7 +4,7 @@
 - [sdk] A link module announces and withdraws its devices with `driverwire.Module.Announce` and `Withdraw`, and a host answers both with `driverwire.SourceHandlers`. A module session that implements `Renamer` now takes a rename over the wire with `driver.rename`.
 - A device record in `GET /api/v1/devices` may carry `source`, the path of the server below that holds the printer.
 - The printers a link module announces are listed in `GET /api/v1/devices` with no owner and with `source` set. The listing filters and orders them by `source`, and a person cannot retire one: the server refuses with `DEVICE_SOURCED`.
-- [sdk] `sdk/fractal/prusa` has four new interfaces of a printer on a server below: `DeviceName1`, `Presence1`, `RemoteControl1` and `PrintHistory1`, with the enumeration `HistoryOutcome`.
+- [sdk] `sdk/fractal/prusa` has six new interfaces of a printer on a server below: `DeviceName1`, `Presence1`, `RemoteControl1`, `PrintHistory1`, `PrintFile1` and `PrintOutcome1`, with the enumeration `HistoryOutcome`.
 - [sdk] The schema of a Fractal interface may describe a method with `description`.
 - The Fractal module keeps a copy of the printer interfaces of every server below, whatever `shadow.patterns` selects.
 - A server with the Fractal module shows the printers of every server below it among its own printers, and sends them commands. The server that holds a printer decides whether a command runs.
@@ -15,7 +15,7 @@
 - [sdk] A driver session can carry the history of its device through the optional `HistorySource` part, and `driver.history` carries a page of it over the wire.
 - [sdk] `sdk/fractal/prusa` reads and writes the page `PrintHistory1.List` returns with `HistoryPage`.
 - A printer of a server below brings the prints that ended there before it arrived into the job history of this server, once.
-- The Fractal module publishes the job history of each printer as `PrintHistory1`, and reads it from the printers of the servers below.
+- The Fractal module publishes the job history of each printer as `PrintHistory1`, the file of its print as `PrintFile1` and how the print ended as `PrintOutcome1`. It reads them from the printers of the servers below.
 - The Fractal module publishes each storage of a printer as `ContentStore1` on the node of the printer, so the server above lists its files and prints them. The module now requires `core-device.files`.
 - [sdk] A driver module reports changes of the files of a session with the `driver.files_changed` wire call. The host takes them as it takes the file changes of a local driver.
 - The Files tab of a printer of a server below shows a change of the files on the printer without a refresh. The Fractal module now requires `core-driver.files_changed`.

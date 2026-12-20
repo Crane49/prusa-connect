@@ -110,6 +110,8 @@ func TestAPrinterNodeHasOnePrinter(t *testing.T) {
 			"DeviceName1":       instanceOne,
 			"Presence1":         instanceOne,
 			"PrintHistory1":     instanceOne,
+			"PrintFile1":        instanceOne,
+			"PrintOutcome1":     instanceOne,
 			"RemoteControl1":    instanceOne,
 			"UpgradableDevice1": instanceOne,
 			"Printer1":          instanceOne,
@@ -972,7 +974,7 @@ func TestAPrinterWhoseNodeWasReplacedIsRegisteredAgain(t *testing.T) {
 		got.Resent = reflect.DeepEqual(again[1].props, first[0].props)
 	}
 
-	if want := (outcome{Instances: 11, Reports: 2, Resent: true}); !reflect.DeepEqual(got, want) {
+	if want := (outcome{Instances: 13, Reports: 2, Resent: true}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after the node was replaced: %+v, want %+v", got, want)
 	}
 }

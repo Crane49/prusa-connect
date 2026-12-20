@@ -102,11 +102,16 @@ so that such a device works like a local printer.
     | `Presence1` | `connected` bool; `lastSeen` int, Unix ms, may be null | 0 or 1 |
     | `RemoteControl1` | `allowed` bool | 0 or 1 |
     | `PrintHistory1` | method `List(after)` returns a page of finished jobs | 0 or 1 |
+    | `PrintFile1` | `path`, `displayName` string; `size` int, bytes; each may be null | 0 or 1 |
+    | `PrintOutcome1` | `outcome` `HistoryOutcome`, null while a print runs | 0 or 1 |
 
     A page of `PrintHistory1.List` is JSON text. The `description` of the
     method in its definition file gives its format. The `state` of a print is
     a `PrinterState`, and its `outcome` a `HistoryOutcome`: `FINISHED`,
-    `FAILED` or `CANCELLED`. The issues and the cameras of a printer get an
+    `FAILED` or `CANCELLED`. `PrintFile1` names the file of the current
+    or last print, which `PrintJob1` does not carry. `PrintOutcome1` says how
+    the last print ended. A server above reads it before `Printer1.state`
+    says the print is over. The issues and the cameras of a printer get an
     interface when a server publishes them, not before.
 13. Each new interface follows these rules:
     - an interface has one concern, and a node may have any number of
