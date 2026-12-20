@@ -21,6 +21,8 @@ type reading struct {
 	// dash is the Dashboard's last answer, nil when no Dashboard is configured
 	// or its last answer is too old to trust.
 	dash *dashboardPrinter
+	// events is the Dashboard's recent events for the printer, newest first.
+	events []dashboardEvent
 }
 
 // run is the Dashboard's current print run, nil when there is none.
@@ -213,16 +215,11 @@ func (t *tracker) end(r reading, run *dashboardRun, fallback connectorapi.JobOut
 		return
 	}
 
-	switch run.Status {
-	case runFinished:
-		job.outcome = connectorapi.JobFinished
-	case runAborted, runAborting:
-		job.outcome = connectorapi.JobCancelled
-	case runError, runResolution:
-		// A Form Studio 1 can report a print it finished as failed, a
-		// firmware fault seen on 2026-12-18, so an error ends the print as
-		// unknown rather than as a failure that raises an alarm.
-		job.outcome = connectorapi.JobUnknown
+	// A Form Studio 1 can report a print it finished as failed, a firmware
+	// fault seen on 2026-12-18, so an error ends the print as unknown rather
+	// than as a failure that raises an alarm. dashboardRun.outcome holds that.
+	if outcome := run.outcome(); outcome != "" {
+		job.outcome = outcome
 	}
 }
 
@@ -275,6 +272,12 @@ func (t *tracker) measure(r reading, run *dashboardRun, state connectorapi.State
 
 	if !start.IsZero() && r.at.After(start) {
 		out.printing = r.at.Sub(start)
+	}
+
+	// The Dashboard's own count, for a run whose start it did not give or
+	// gave on a clock this one disagrees with.
+	if elapsed, ok := run.elapsed(); ok && out.sameRun && out.printing <= 0 {
+		out.printing = elapsed
 	}
 
 	switch {

@@ -16,6 +16,9 @@ import (
 // patchBacklog bounds how many patches may wait for the host to read them.
 const patchBacklog = 64
 
+// eventsWindow is how far back the Dashboard's events are read.
+const eventsWindow = 24 * time.Hour
+
 // settings is what one session runs by. The driver fills it from its config
 // block and the endpoint.
 type settings struct {
@@ -24,6 +27,8 @@ type settings struct {
 	grace         time.Duration
 	dashSerial    string
 	discoverEvery time.Duration
+	// eventsEvery is how often the Dashboard's events are read. Zero reads none.
+	eventsEvery time.Duration
 }
 
 // dashSnapshot is the Dashboard's last answer about this printer.
@@ -31,6 +36,9 @@ type dashSnapshot struct {
 	at      time.Time
 	printer dashboardPrinter
 	ok      bool
+	// events is the last events read that succeeded, newest first. A failed
+	// read keeps the one before it.
+	events []dashboardEvent
 }
 
 // Session is one Formlabs printer, read through PreFormServer every poll
@@ -312,6 +320,7 @@ func (s *Session) apply(device localDevice) {
 		if snap.ok && r.at.Sub(snap.at) <= 3*s.settings.dashPoll {
 			printer := snap.printer
 			r.dash = &printer
+			r.events = snap.events
 		}
 	}
 
@@ -358,12 +367,18 @@ func (s *Session) report(patch connectorapi.StatePatch) {
 }
 
 // dashboardLoop asks the Dashboard about the printer every Dashboard interval,
-// and at once when run asks, until ctx ends.
+// and at once when run asks, until ctx ends. Every events interval it also
+// reads the printer's events of the last eventsWindow.
 func (s *Session) dashboardLoop(ctx context.Context) {
 	ticker := time.NewTicker(s.settings.dashPoll)
 	defer ticker.Stop()
 
-	logged := false
+	logged, eventsLogged := false, false
+
+	var (
+		events   []dashboardEvent
+		eventsAt time.Time
+	)
 
 	for {
 		printer, err := s.dash.printer(ctx, s.settings.dashSerial)
@@ -372,15 +387,34 @@ func (s *Session) dashboardLoop(ctx context.Context) {
 		case ctx.Err() != nil:
 			return
 		case err != nil:
-			s.dashLast.Store(&dashSnapshot{at: time.Now()})
+			s.dashLast.Store(&dashSnapshot{at: time.Now(), events: events})
 
 			if !logged {
 				s.log.WarnContext(ctx, "the Formlabs Dashboard did not answer", "error", err.Error())
 				logged = true
 			}
 		default:
-			s.dashLast.Store(&dashSnapshot{at: time.Now(), printer: printer, ok: true})
 			logged = false
+
+			if s.settings.eventsEvery > 0 && time.Since(eventsAt) >= s.settings.eventsEvery {
+				// A failed read waits the whole interval too, so a refusal is
+				// not asked again every Dashboard interval.
+				eventsAt = time.Now()
+
+				got, eventsErr := s.dash.events(ctx, s.settings.dashSerial, eventsAt.Add(-eventsWindow))
+
+				switch {
+				case eventsErr == nil:
+					events, eventsLogged = got, false
+				case ctx.Err() != nil:
+					return
+				case !eventsLogged:
+					s.log.WarnContext(ctx, "the Formlabs Dashboard did not answer for events", "error", eventsErr.Error())
+					eventsLogged = true
+				}
+			}
+
+			s.dashLast.Store(&dashSnapshot{at: time.Now(), printer: printer, ok: true, events: events})
 
 			select {
 			case s.dashFresh <- struct{}{}:

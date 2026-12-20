@@ -8,10 +8,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 )
 
 // The Formlabs Web API routes this driver reads. Its reference is
@@ -19,6 +22,11 @@ import (
 const (
 	tokenPath   = "/developer/v1/o/token/"
 	printerPath = "/developer/v1/printers/"
+	eventsPath  = "/developer/v1/events/"
+
+	// eventsPage is how many events one read asks for. The newest few are
+	// shown, and a day of one printer's events fits in one page.
+	eventsPage = 50
 
 	// tokenMargin renews a token this long before it expires, so a request
 	// never carries one that lapses on the way. Tokens last a day.
@@ -31,6 +39,11 @@ var errDashboardRefused = errors.New("formlabs: the Dashboard refused the reques
 
 // dashboardPrinter is one printer as the Web API describes it. Only the
 // fields this driver shows are declared.
+//
+// The reference gives the later fields by example only, with no types. Each of
+// those is a loose value, so one field of another type reads as absent and
+// does not cost the print's name and layers, which the rest of the answer
+// carries.
 type dashboardPrinter struct {
 	Serial          string `json:"serial"`
 	Alias           string `json:"alias"`
@@ -38,14 +51,35 @@ type dashboardPrinter struct {
 	PrinterStatus   struct {
 		Status          string        `json:"status"`
 		CurrentPrintRun *dashboardRun `json:"current_print_run"`
+
+		CurrentTemperature    loose[float64] `json:"current_temperature"`
+		ReadyToPrint          loose[string]  `json:"ready_to_print"`
+		BuildPlatformContents loose[string]  `json:"build_platform_contents"`
+		LastPingedAt          loose[string]  `json:"last_pinged_at"`
 	} `json:"printer_status"`
 	TankStatus *struct {
 		Tank *struct {
 			Serial        string `json:"serial"`
 			Material      string `json:"material"`
 			LayersPrinted *int   `json:"layers_printed"`
+
+			DisplayName   loose[string]  `json:"display_name"`
+			PrintTimeMS   loose[float64] `json:"print_time_ms"`
+			FirstFillDate loose[string]  `json:"first_fill_date"`
 		} `json:"tank"`
 	} `json:"tank_status"`
+	CartridgeStatus  loose[[]dashboardCartridgeSlot] `json:"cartridge_status"`
+	PreviousPrintRun loose[dashboardRun]             `json:"previous_print_run"`
+}
+
+// dashboardCartridgeSlot is one cartridge and the slot it sits in.
+type dashboardCartridgeSlot struct {
+	Slot      loose[string] `json:"cartridge_slot"`
+	Cartridge loose[struct {
+		Serial      loose[string] `json:"serial"`
+		DisplayName loose[string] `json:"display_name"`
+		IsEmpty     loose[bool]   `json:"is_empty"`
+	}] `json:"cartridge"`
 }
 
 // dashboardRun is one print run, as the Web API reports it.
@@ -59,7 +93,72 @@ type dashboardRun struct {
 	PrintStartedAt         string   `json:"print_started_at"`
 	MaterialName           string   `json:"material_name"`
 	VolumeML               *float64 `json:"volume_ml"`
+
+	ElapsedMS       loose[float64] `json:"elapsed_duration_ms"`
+	PrintFinishedAt loose[string]  `json:"print_finished_at"`
 }
+
+// dashboardEvent is one event the Web API recorded for a printer.
+type dashboardEvent struct {
+	CreatedAt loose[string] `json:"created_at"`
+	Type      loose[string] `json:"type"`
+	TypeLabel loose[string] `json:"type_label"`
+	Action    loose[string] `json:"action"`
+	Message   loose[string] `json:"message"`
+}
+
+// at is when the event was recorded, zero when the Web API did not say.
+func (e dashboardEvent) at() time.Time {
+	text, _ := e.CreatedAt.get()
+
+	at, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil {
+		return time.Time{}
+	}
+
+	return at
+}
+
+// outcome is how the run ended, in the closed set the host reads, and empty
+// while it is on the printer. ERROR is unknown and not failed, for the reason
+// end gives.
+func (r *dashboardRun) outcome() connectorapi.JobOutcome {
+	switch r.Status {
+	case runFinished:
+		return connectorapi.JobFinished
+	case runAborted, runAborting:
+		return connectorapi.JobCancelled
+	case runError, runResolution:
+		return connectorapi.JobUnknown
+	}
+
+	return ""
+}
+
+// loose is a field the reference shows by example only. A value of another
+// type, or null, reads as absent and is not an error.
+type loose[T any] struct {
+	value T
+	ok    bool
+}
+
+// UnmarshalJSON keeps the value when it has the declared type and ignores it
+// otherwise.
+func (l *loose[T]) UnmarshalJSON(data []byte) error {
+	var value T
+	if string(data) == "null" || json.Unmarshal(data, &value) != nil {
+		*l = loose[T]{}
+
+		return nil
+	}
+
+	*l = loose[T]{value: value, ok: true}
+
+	return nil
+}
+
+// get answers the value and whether the Web API sent one of the declared type.
+func (l loose[T]) get() (T, bool) { return l.value, l.ok }
 
 // The print run states of the Web API, verbatim. QUEUED is a run not yet on
 // the printer.
@@ -91,6 +190,21 @@ func (r *dashboardRun) active() bool {
 // paused says whether the run is held.
 func (r *dashboardRun) paused() bool {
 	return r != nil && (r.Status == runPaused || r.Status == runPausing)
+}
+
+// elapsed is how long the Web API says the run has printed, and whether it
+// said so.
+func (r *dashboardRun) elapsed() (time.Duration, bool) {
+	if r == nil {
+		return 0, false
+	}
+
+	ms, ok := r.ElapsedMS.get()
+	if !ok || ms <= 0 {
+		return 0, false
+	}
+
+	return time.Duration(ms * float64(time.Millisecond)), true
 }
 
 // startedAt is when the run started, zero when the Web API did not say.
@@ -125,31 +239,63 @@ type dashboard struct {
 
 // printer reads one printer by its serial name.
 func (d *dashboard) printer(ctx context.Context, serial string) (dashboardPrinter, error) {
-	token, err := d.bearer(ctx)
-	if err != nil {
+	var out dashboardPrinter
+
+	if err := d.read(ctx, printerPath+url.PathEscape(serial)+"/", &out); err != nil {
 		return dashboardPrinter{}, err
 	}
 
-	var out dashboardPrinter
+	return out, nil
+}
 
-	err = d.get(ctx, token, printerPath+url.PathEscape(serial)+"/", &out)
+// events reads the events the Web API recorded for one printer after since,
+// newest first. The reference names no order, so they are sorted here.
+func (d *dashboard) events(ctx context.Context, serial string, since time.Time) ([]dashboardEvent, error) {
+	query := url.Values{
+		"printer":  {serial},
+		"date__gt": {since.UTC().Format(time.RFC3339)},
+		"per_page": {strconv.Itoa(eventsPage)},
+	}
+
+	var out struct {
+		Results []dashboardEvent `json:"results"`
+	}
+
+	if err := d.read(ctx, eventsPath+"?"+query.Encode(), &out); err != nil {
+		return nil, err
+	}
+
+	// The times carry the account's offset, such as -05:00, so they are
+	// compared as times and not as text.
+	sort.SliceStable(out.Results, func(i, j int) bool {
+		return out.Results[i].at().After(out.Results[j].at())
+	})
+
+	return out.Results, nil
+}
+
+// read reads one route with a token, and replaces the token once if the Web
+// API no longer accepts it.
+func (d *dashboard) read(ctx context.Context, path string, into any) error {
+	token, err := d.bearer(ctx)
+	if err != nil {
+		return err
+	}
+
+	err = d.get(ctx, token, path, into)
 	if errors.Is(err, errUnauthorized) {
 		// A token revoked on the Dashboard fails before it expires. One new
 		// token is worth a try; a second refusal is the credentials.
 		d.forget()
 
 		if token, err = d.bearer(ctx); err != nil {
-			return dashboardPrinter{}, err
+			return err
 		}
 
-		err = d.get(ctx, token, printerPath+url.PathEscape(serial)+"/", &out)
+		err = d.get(ctx, token, path, into)
 	}
 
-	if err != nil {
-		return dashboardPrinter{}, err
-	}
-
-	return out, nil
+	return err
 }
 
 var errUnauthorized = fmt.Errorf("%w: the token was not accepted", errDashboardRefused)

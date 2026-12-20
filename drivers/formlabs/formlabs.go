@@ -55,6 +55,7 @@ const (
 	DefaultTimeout           = 10 * time.Second
 	DefaultPollInterval      = 10 * time.Second
 	DefaultDashboardInterval = time.Minute
+	DefaultEventsInterval    = time.Minute
 	DefaultDashboardURL      = "https://api.formlabs.com"
 
 	// minPollInterval keeps PreFormServer from being asked faster than a
@@ -63,6 +64,9 @@ const (
 	// minDashboardInterval keeps every printer of an account inside the Web
 	// API's limit of 1500 requests an hour: one a minute is 60 for each.
 	minDashboardInterval = 30 * time.Second
+	// minEventsInterval is the same bound for the events read, which is a
+	// second request for each printer.
+	minEventsInterval = 30 * time.Second
 	// gracePeriod is how long a printer may go unanswered before its session
 	// ends and the host shows it offline.
 	gracePeriod = time.Minute
@@ -115,7 +119,8 @@ func Doc() extension.Doc {
 		Description: "The endpoint address is a PreFormServer, such as http://127.0.0.1:44388, and the " +
 			"endpoint option printer names the printer when it lists more than one. The driver reads " +
 			"the printer's status, time left, tank and cartridges every poll interval. With a Dashboard " +
-			"API client configured it also reads the print's name, id and layers. It sends the printer " +
+			"API client configured it also reads the print's name, id and layers, the printer's " +
+			"temperature, build platform and recent events. It sends the printer " +
 			"no command.",
 		Version:   "0.1.0",
 		Contract:  connectorapi.Contract,
@@ -143,6 +148,11 @@ func Doc() extension.Doc {
 				Summary: "How often the Dashboard is asked about each printer. At least 30s.",
 			},
 			{
+				Key: "dashboard_events_interval", Type: extension.OptionDuration,
+				Default: DefaultEventsInterval.String(),
+				Summary: "How often the Dashboard's events for each printer are read. At least 30s.",
+			},
+			{
 				Key: "dashboard_url", Type: extension.OptionURL, Default: DefaultDashboardURL,
 				Summary: "The Formlabs Web API. Change it only to test against another server.",
 			},
@@ -157,6 +167,7 @@ type Config struct {
 	DashboardClientID     string `json:"dashboard_client_id,omitempty"`
 	DashboardClientSecret string `json:"dashboard_client_secret,omitempty"`
 	DashboardInterval     string `json:"dashboard_interval,omitempty"`
+	EventsInterval        string `json:"dashboard_events_interval,omitempty"`
 	DashboardURL          string `json:"dashboard_url,omitempty"`
 }
 
@@ -166,6 +177,7 @@ type Options struct {
 	Timeout           time.Duration
 	PollInterval      time.Duration
 	DashboardInterval time.Duration
+	EventsInterval    time.Duration
 	DashboardURL      string
 	ClientID          string
 	ClientSecret      string
@@ -206,6 +218,11 @@ func New(spec connectorapi.Spec) (connectorapi.Driver, error) {
 		return nil, err
 	}
 
+	if opts.EventsInterval, err = duration(cfg.EventsInterval, "dashboard_events_interval",
+		DefaultEventsInterval, minEventsInterval); err != nil {
+		return nil, err
+	}
+
 	if (opts.ClientID == "") != (opts.ClientSecret == "") {
 		return nil, InvalidConfig.New("write both dashboard_client_id and dashboard_client_secret, or neither").
 			With(fault.StringParam("key", "dashboard_client_secret"))
@@ -229,6 +246,7 @@ func NewDriver(opts Options) *Driver {
 	opts.Timeout = cmpOr(opts.Timeout, DefaultTimeout)
 	opts.PollInterval = cmpOr(opts.PollInterval, DefaultPollInterval)
 	opts.DashboardInterval = cmpOr(opts.DashboardInterval, DefaultDashboardInterval)
+	opts.EventsInterval = cmpOr(opts.EventsInterval, DefaultEventsInterval)
 
 	if opts.DashboardURL == "" {
 		opts.DashboardURL = DefaultDashboardURL
@@ -298,6 +316,7 @@ func (d *Driver) Connect(
 	set := settings{
 		poll:          d.opts.PollInterval,
 		dashPoll:      d.opts.DashboardInterval,
+		eventsEvery:   d.opts.EventsInterval,
 		grace:         gracePeriod,
 		dashSerial:    serial,
 		discoverEvery: discoverEvery,
