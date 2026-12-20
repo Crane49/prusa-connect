@@ -138,24 +138,35 @@ type scanned struct {
 }
 
 // scanStorages reads the storages of one printer and every folder on them,
-// then registers and reports their instances.
+// then registers and reports their instances. It reads nothing for a printer
+// that is away, or on a server with no node above. For a printer whose server
+// does not allow control from above, and when the storages cannot be read,
+// it takes back the listings published before.
 func (b *Bridge) scanStorages(ctx context.Context, reader filer, id string) {
 	b.mu.Lock()
 
 	entry, held := b.devices[id]
-	if !held || entry.node == nil {
+	if !held || entry.node == nil || !entry.device.Connected || !b.above() {
 		b.mu.Unlock()
 
 		return
 	}
 
 	node := entry.node
+	allowed := string(entry.device.State[remoteControlKey]) != "false"
 
 	b.mu.Unlock()
+
+	if !allowed {
+		b.send(ctx, id, b.forgetListings(id, node))
+
+		return
+	}
 
 	storages, err := b.storagesOf(ctx, reader, id)
 	if err != nil {
 		b.log.WarnContext(ctx, "the storages of a printer could not be read", "device", id, "error", err.Error())
+		b.send(ctx, id, b.forgetListings(id, node))
 
 		return
 	}
@@ -179,12 +190,37 @@ func (b *Bridge) scanStorages(ctx context.Context, reader filer, id string) {
 		found = append(found, scanned{storage: storage, tree: tree})
 	}
 
-	for _, change := range b.placeStores(ctx, id, node, found) {
-		if reportErr := change.handle.Report(ctx, change.props, change.at); reportErr != nil {
+	b.send(ctx, id, b.placeStores(ctx, id, node, found))
+}
+
+// send sends the reports of one printer, and logs a report the node did not
+// send.
+func (b *Bridge) send(ctx context.Context, id string, changes []change) {
+	for _, change := range changes {
+		if err := change.handle.Report(ctx, change.props, change.at); err != nil {
 			b.log.WarnContext(ctx, "a state report was not sent",
-				"device", id, "interface", string(change.iface), "error", reportErr.Error())
+				"device", id, "interface", string(change.iface), "error", err.Error())
 		}
 	}
+}
+
+// forgetListings drops the listings of every storage of one printer, and
+// returns the reports to send. It does nothing when the node of the printer
+// changed.
+func (b *Bridge) forgetListings(id string, node Registrar) []change {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	entry, held := b.devices[id]
+	if !held || entry.node != node {
+		return nil
+	}
+
+	for _, store := range entry.stores {
+		store.store.Forget()
+	}
+
+	return b.storeChanges(entry)
 }
 
 // placeStores registers an instance for each storage the node of the printer
@@ -236,6 +272,12 @@ func (b *Bridge) placeStores(ctx context.Context, id string, node Registrar, fou
 		}
 	}
 
+	return b.storeChanges(entry)
+}
+
+// storeChanges returns the reports of the storages of one printer whose
+// properties changed since the last report. The caller holds b.mu.
+func (b *Bridge) storeChanges(entry *deviceEntry) []change {
 	var out []change
 
 	for _, name := range slices.Sorted(maps.Keys(entry.stores)) {

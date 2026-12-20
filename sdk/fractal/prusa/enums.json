@@ -48,11 +48,11 @@
       ]
     },
     {
-      "name": "IssueSeverity",
+      "name": "HistoryOutcome",
       "values": [
-        "ERROR",
-        "WARNING",
-        "INFO"
+        "FINISHED",
+        "FAILED",
+        "CANCELLED"
       ]
     }
   ]

@@ -71,7 +71,10 @@
     {
       "interface": "Presence1",
       "instance": "1",
-      "properties": [{ "name": "connected", "derive": "connected" }]
+      "properties": [
+        { "name": "connected", "derive": "connected" },
+        { "name": "lastSeen", "derive": "lastSeen" }
+      ]
     },
     {
       "interface": "PrintHistory1",
@@ -276,19 +279,6 @@
     }
   ],
   "absent": [
-    {
-      "interface": "Presence1",
-      "property": "lastSeen",
-      "reason": "A printer's node runs only while the printer is connected. The server above reads the time of the last report from its own shadow."
-    },
-    {
-      "interface": "DeviceIssues1",
-      "reason": "The bridge does not publish the issues of a printer yet."
-    },
-    {
-      "interface": "Camera1",
-      "reason": "This server publishes no camera of a printer to the server above."
-    },
     {
       "interface": "FilamentSlot1",
       "property": "tempPreheater",

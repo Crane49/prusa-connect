@@ -24,7 +24,7 @@ const specDirEnv = "FRACTAL_SPECS_DIR"
 var vocabularyFiles = []string{"domain-common.md", "domain-3d-print.md"}
 
 // prusaInterfaceCount is the number of interfaces the vocabulary defines.
-const prusaInterfaceCount = 17
+const prusaInterfaceCount = 15
 
 // prusaEnumCount is the number of enumerations the vocabulary defines.
 const prusaEnumCount = 5
@@ -56,8 +56,8 @@ func TestPrusaFilesLoad(t *testing.T) {
 	for _, name := range []fractal.InterfaceName{
 		"Device1", "UpgradableDevice1", "Printer1", "Controller1", "FDMPrinter1",
 		"SLAPrinter1", "FDMPrinterHead1", "PrintJob1", "FDMPrintJob1",
-		"FilamentSlot1", "Chamber1", "DeviceName1", "Presence1", "DeviceIssues1",
-		"RemoteControl1", "Camera1", "PrintHistory1",
+		"FilamentSlot1", "Chamber1", "DeviceName1", "Presence1",
+		"RemoteControl1", "PrintHistory1",
 	} {
 		if _, ok := r.Definition(name); !ok {
 			t.Fatalf("%s is not in the registry", name)

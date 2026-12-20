@@ -286,9 +286,7 @@ func TestAPropertyThatIsNeverNullHasToBeProvided(t *testing.T) {
 			{"interface":"Chamber1","reason":"none"},
 			{"interface":"DeviceName1","reason":"none"},
 			{"interface":"Presence1","reason":"none"},
-			{"interface":"DeviceIssues1","reason":"none"},
 			{"interface":"RemoteControl1","reason":"none"},
-			{"interface":"Camera1","reason":"none"},
 			{"interface":"PrintHistory1","reason":"none"}
 		]}`
 

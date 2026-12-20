@@ -28,12 +28,12 @@ material would be a line in each file, and the copies could differ.
 
 ## The interfaces of a printer on a server below
 
-`DeviceName1`, `Presence1`, `DeviceIssues1`, `RemoteControl1`, `Camera1` and
-`PrintHistory1` are not in the specification of 2026-10-20. A server that
-holds a printer publishes them on the printer's node. A server above then
-shows that printer as one of its own devices. [ADR-20261219-3jt](../../../docs/decisions/20261219-3jt-fractal-shows-the-printers-of-the-servers-below-as-devices.md) rule 12
-lists their members. `IssueSeverity` in `enums.json` is the severity of an
-issue in `DeviceIssues1`.
+`DeviceName1`, `Presence1`, `RemoteControl1` and `PrintHistory1` are not in the
+specification of 2026-10-20. A server that holds a printer publishes them on
+the printer's node. A server above then shows that printer as one of its own
+devices. [ADR-20261219-3jt](../../../docs/decisions/20261219-3jt-fractal-shows-the-printers-of-the-servers-below-as-devices.md) rule 12
+lists their members. `HistoryOutcome` in `enums.json` is how a print in
+`PrintHistory1` ended.
 
 Until the specification defines them, `TestPrusaFilesMatchTheSpecification`
 passes only against a copy of the specification that carries them.
@@ -41,9 +41,10 @@ passes only against a copy of the specification that carries them.
 ## The page of PrintHistory1.List
 
 `PrintHistory1.List(after)` returns one page of the prints that have ended,
-newest first, as JSON text. `after` is empty for the first page, and the
-`next` of the page before for every later one. `next` is null on the last
-page. A page carries at most 100 prints.
+newest first, as JSON text. The `description` of the method in
+`PrintHistory1.json` says the same in short. `after` is empty for the first
+page, and the `next` of the page before for every later one. `next` is null on
+the last page. A page carries at most 100 prints.
 
 ```json
 {
@@ -54,7 +55,7 @@ page. A page carries at most 100 prints.
       "path": "/usb/box.bgcode",
       "displayName": "box.bgcode",
       "size": 1048576,
-      "state": "FINISHED",
+      "state": "BLOCKED",
       "progress": 100,
       "started": 1766130000000,
       "ended": 1766133600000,
@@ -66,7 +67,9 @@ page. A page carries at most 100 prints.
 ```
 
 `id` names the print on the server that holds the printer and stays the same
-at every call. `started` and `ended` are Unix milliseconds. `outcome` is
-`FINISHED`, `FAILED` or `CANCELLED`. Every member but `id` and `ended` may be
-null when it is not known. `prusa.HistoryPage` encodes and reads the text.
-
+at every call. `started` and `ended` are Unix milliseconds. `state` is a value
+of `PrinterState`, the `Printer1.state` of the printer when the print ended.
+`outcome` is a value of `HistoryOutcome`: `FINISHED`, `FAILED` or `CANCELLED`.
+Every member but `id` and `ended` may be null when it is not known.
+`prusa.HistoryPage` encodes and reads the text, and refuses a state or an
+outcome its enumeration does not list.

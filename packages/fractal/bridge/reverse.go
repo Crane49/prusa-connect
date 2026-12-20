@@ -486,6 +486,20 @@ func (p *PropertyMap) back(value json.RawMessage) json.RawMessage {
 	return rawNull
 }
 
+// PrinterState returns the word a printer reports at /state for one value of
+// PrinterState, as Printer1.state is read back. It is empty for a value the
+// enumeration does not have.
+func (r *Reverse) PrinterState(value string) string {
+	table, ok := r.mapping.enums[printerStateTable]
+	if !ok {
+		return ""
+	}
+
+	word, _ := table.backward(value)
+
+	return word
+}
+
 // backward returns the word a device reports for one value of the
 // enumeration: the word the table names in "reverse", or else the word that
 // converts to the value and is spelt as it is.

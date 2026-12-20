@@ -51,7 +51,7 @@ func (o *owner) history(ctx context.Context, params []json.RawMessage) (json.Raw
 			continue
 		}
 
-		page.Jobs = append(page.Jobs, historyJob(job))
+		page.Jobs = append(page.Jobs, historyJob(job, o.bridge.mapping.PrinterState))
 	}
 
 	text, err := page.Encode()
@@ -63,7 +63,8 @@ func (o *owner) history(ctx context.Context, params []json.RawMessage) (json.Raw
 }
 
 // historyJob is one print of the host's history as PrintHistory1 carries it.
-func historyJob(job deviceapi.Job) prusa.HistoryJob {
+// state converts the word the printer reported into a value of PrinterState.
+func historyJob(job deviceapi.Job, state func(word string) string) prusa.HistoryJob {
 	started := job.Started.UnixMilli()
 	progress := job.Progress
 
@@ -72,7 +73,7 @@ func historyJob(job deviceapi.Job) prusa.HistoryJob {
 		JobNumber:   text(job.DeviceJobID),
 		Path:        text(job.Path),
 		DisplayName: text(job.DisplayName),
-		State:       text(job.State),
+		State:       text(state(job.State)),
 		Progress:    &progress,
 		Ended:       job.Ended.UnixMilli(),
 	}

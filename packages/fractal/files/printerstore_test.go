@@ -191,8 +191,53 @@ func TestAPrinterStorageReportsItsProperties(t *testing.T) {
 		"rootHash": strconv.Quote(fractalfiles.EmptyListing.Text()), "free": "4096", "capacity": "null",
 	})
 
+	store.Forget()
+	check(map[string]string{"rootHash": "null", "mediaPresent": "true", "free": "4096"})
+
+	store.Update(tree, &free)
+	store.Update(nil, &free)
+	check(map[string]string{"rootHash": "null", "mediaPresent": "true", "free": "4096"})
+
 	store.Gone()
 	check(map[string]string{"rootHash": "null", "mediaPresent": "false", "free": "null"})
+}
+
+// TestAPrinterStorageKeepsAtMostItsEntries: the listings of one storage keep
+// at most MaxPrinterStorageEntries entries together, and the scan is then
+// partial.
+func TestAPrinterStorageKeepsAtMostItsEntries(t *testing.T) {
+	t.Parallel()
+
+	held := folders{}
+
+	var root []files.PrinterItem
+
+	for folder := range 20 {
+		name := "f" + strconv.Itoa(folder)
+		root = append(root, files.PrinterItem{Name: name, Folder: true})
+
+		var items []files.PrinterItem
+		for file := range files.MaxPrinterEntries {
+			items = append(items, files.PrinterItem{Name: "p" + strconv.Itoa(file) + ".bgcode", Size: 1})
+		}
+
+		held[name] = items
+	}
+
+	held[""] = root
+
+	tree, err := files.ScanPrinter(t.Context(), "usb", held.read)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+
+	if !tree.Partial {
+		t.Error("a storage with more entries than the bound is not partial")
+	}
+
+	if got := files.EntriesOf(tree); got < 0 || got > files.MaxPrinterStorageEntries {
+		t.Errorf("the listings keep %d entries, want at most %d", got, files.MaxPrinterStorageEntries)
+	}
 }
 
 // TestAPrinterFolderNotReadYetIsEmpty: a folder the host has not read is
@@ -218,7 +263,7 @@ func TestAPrinterFolderNotReadYetIsEmpty(t *testing.T) {
 }
 
 // TestAPrinterStorageWithNoRootFails: a root that cannot be read fails the
-// scan, so the store keeps its last one.
+// scan, and the store then publishes no listing.
 func TestAPrinterStorageWithNoRootFails(t *testing.T) {
 	t.Parallel()
 

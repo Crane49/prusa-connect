@@ -2,11 +2,14 @@ package prusa_test
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/prusa"
+	"github.com/prusa3d/prusa-connect/sdk/fractal/schema"
 )
 
 func TestHistoryPage_roundTrip(t *testing.T) {
@@ -50,13 +53,39 @@ func TestDecodeHistoryPage_refusals(t *testing.T) {
 	many := `{"jobs":[` + strings.Join(jobs, ",") + `],"next":null}`
 
 	for name, text := range map[string]string{
-		"not json": `jobs`,
-		"no id":    `{"jobs":[{"ended":1}],"next":null}`,
-		"no end":   `{"jobs":[{"id":"a"}],"next":null}`,
-		"too many": many,
+		"not json":   `jobs`,
+		"no id":      `{"jobs":[{"ended":1}],"next":null}`,
+		"no end":     `{"jobs":[{"id":"a"}],"next":null}`,
+		"a state":    `{"jobs":[{"id":"a","ended":1,"state":"FINISHED"}],"next":null}`,
+		"an outcome": `{"jobs":[{"id":"a","ended":1,"outcome":"finished"}],"next":null}`,
+		"too many":   many,
 	} {
 		if _, err := prusa.DecodeHistoryPage(text); !errors.Is(err, prusa.ErrBadHistoryPage) {
 			t.Errorf("%s: the page was read, %v", name, err)
+		}
+	}
+}
+
+// TestTheEnumerationsOfAHistoryPageAreTheVocabulary: the values a page checks
+// are the values enums.json lists.
+func TestTheEnumerationsOfAHistoryPageAreTheVocabulary(t *testing.T) {
+	t.Parallel()
+
+	registry, err := schema.Load(prusa.Files)
+	if err != nil {
+		t.Fatalf("load the vocabulary: %v", err)
+	}
+
+	for name, want := range map[fractal.Identifier][]string{
+		"HistoryOutcome": prusa.HistoryOutcomes, "PrinterState": prusa.PrinterStates,
+	} {
+		enum, ok := registry.Enum(name)
+		if !ok {
+			t.Fatalf("the vocabulary has no %s", name)
+		}
+
+		if values := slices.Collect(enum.Values()); !slices.Equal(values, want) {
+			t.Errorf("%s lists %v, and a history page checks %v", name, values, want)
 		}
 	}
 }

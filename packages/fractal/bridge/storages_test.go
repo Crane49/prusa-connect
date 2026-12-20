@@ -274,16 +274,19 @@ func TestAStorageWithNoInstanceNameIsNotPublished(t *testing.T) {
 }
 
 // TestAGrantToTheServerAboveScansTheStoragesAgain: the host lists a folder
-// to the server above only when it may operate the printer, so a listing that
-// finds that answer changed marks the printer for a scan.
+// to the server above only when it may operate the printer. So a printer
+// whose server does not allow control from above is not read, a listing that
+// finds the answer changed marks the printer for a scan, and a grant taken
+// back takes back the listings published before.
 func TestAGrantToTheServerAboveScansTheStoragesAgain(t *testing.T) {
 	t.Parallel()
 
 	fleet := storageFleet()
 	access := &fakeAccess{allow: map[string]bool{}}
+	node := newNode()
 
 	made, err := bridge.New(bridge.Config{
-		Fleet: fleet, Nodes: newNode(), Mapping: mapping(t), Now: fixed(at()), Access: access,
+		Fleet: fleet, Nodes: node, Mapping: mapping(t), Now: fixed(at()), Access: access,
 		Principal: func(fractal.NodePath) string { return "node:hq" },
 	})
 	if err != nil {
@@ -306,20 +309,75 @@ func TestAGrantToTheServerAboveScansTheStoragesAgain(t *testing.T) {
 
 		return len(fleet.asked) - before
 	}
+	allow := func(allowed bool) {
+		access.mu.Lock()
+		defer access.mu.Unlock()
+
+		access.allow["operate"] = allowed
+	}
+	root := func() string {
+		reports := node.seenOf(sdkfiles.InterfaceName, "usb")
+		if len(reports) == 0 {
+			return "none"
+		}
+
+		return string(reports[len(reports)-1].props["rootHash"])
+	}
+
+	if asked := scans(); asked != 0 {
+		t.Fatalf("a printer whose server does not allow control from above was read with %d reads", asked)
+	}
+
+	allow(true)
 
 	if scans() == 0 {
-		t.Fatal("a printer that got a node was not scanned")
+		t.Fatal("a listing that found a grant to the server above did not scan the printer")
 	}
 
 	if asked := scans(); asked != 0 {
 		t.Fatalf("a listing with no change scanned the printer with %d reads", asked)
 	}
 
-	access.mu.Lock()
-	access.allow["operate"] = true
-	access.mu.Unlock()
+	if got := root(); got == "null" || got == "none" {
+		t.Fatalf("the scanned storage has the root hash %s", got)
+	}
 
-	if scans() == 0 {
-		t.Error("a listing that found a grant to the server above did not scan the printer")
+	allow(false)
+
+	if asked := scans(); asked != 0 {
+		t.Fatalf("a printer whose grant was taken back was read with %d reads", asked)
+	}
+
+	if got := root(); got != "null" {
+		t.Errorf("after the grant was taken back the root hash is %s, want null", got)
+	}
+}
+
+// TestARootServerReadsNoStorages: a server with no node above reads no
+// storage of its printers, as nobody would read the listings.
+func TestARootServerReadsNoStorages(t *testing.T) {
+	t.Parallel()
+
+	fleet := storageFleet()
+
+	made, err := bridge.New(bridge.Config{
+		Fleet: fleet, Nodes: newNode(), Mapping: mapping(t), Now: fixed(at()),
+		Above: func() bool { return false },
+	})
+	if err != nil {
+		t.Fatalf("build the bridge: %v", err)
+	}
+
+	if err = made.Sync(t.Context()); err != nil {
+		t.Fatalf("read the devices: %v", err)
+	}
+
+	made.ScanStorages(t.Context())
+
+	fleet.filesMu.Lock()
+	defer fleet.filesMu.Unlock()
+
+	if len(fleet.asked) != 0 {
+		t.Errorf("a root server read the storages %d times", len(fleet.asked))
 	}
 }

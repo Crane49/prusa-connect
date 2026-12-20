@@ -710,38 +710,92 @@ func TestTwoPrintersHaveTwoNodes(t *testing.T) {
 	}
 }
 
-// TestAPrinterThatIsAwayLeavesItsNode: the bridge stops the node of a printer
-// that is offline, or that the host no longer lists, so the servers above mark
-// it stale. It sends no report for that printer, and a reading that arrives
-// late changes nothing. When the printer returns, its node starts again with
-// every interface.
-func TestAPrinterThatIsAwayLeavesItsNode(t *testing.T) {
+// TestAPrinterThatIsAwayKeepsItsNode: the node of a printer that goes
+// offline keeps running with the state it last reported, and Presence1 says
+// it is away and since when. A reading that arrives late changes nothing.
+// When the printer returns, the same node reports it as connected again.
+func TestAPrinterThatIsAwayKeepsItsNode(t *testing.T) {
 	t.Parallel()
 
-	offline := func(fleet *fakeFleet, made *bridge.Bridge) {
-		away := fleet.devices[printerOne]
-		away.Connected = false
-		fleet.devices[printerOne] = away
+	fleet := newFleet(printer(printerOne, telemetry()))
+	node := newNode()
+	made := build(t, fleet, node, fixed(at()))
+
+	if err := made.Sync(t.Context()); err != nil {
+		t.Fatalf("read the devices: %v", err)
+	}
+
+	made.Flush(t.Context())
+
+	away := fleet.devices[printerOne]
+	away.Connected = false
+	fleet.devices[printerOne] = away
+	made.Touch(t.Context(), printerOne)
+	made.Sample(t.Context(), printerOne, "/state", json.RawMessage(`"READY"`), at().Add(time.Second))
+	made.Flush(t.Context())
+
+	presence := node.seenOf("Presence1", instanceOne)
+	last := presence[len(presence)-1].props
+
+	type outcome struct {
+		Nodes     []string
+		Left      []string
+		Connected string
+		LastSeen  string
+		Printer   int
+	}
+
+	got := outcome{
+		Nodes: node.nodes(), Left: node.left, Connected: string(last["connected"]),
+		LastSeen: string(last["lastSeen"]), Printer: len(node.seenOf("Printer1", instanceOne)),
+	}
+	want := outcome{
+		Nodes: []string{printerOne}, Connected: "false",
+		LastSeen: strconv.FormatInt(at().UnixMilli(), 10), Printer: 1,
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the printer went away: %+v, want %+v", got, want)
+	}
+
+	fleet.devices[printerOne] = printer(printerOne, telemetry())
+	made.Touch(t.Context(), printerOne)
+	made.Flush(t.Context())
+
+	presence = node.seenOf("Presence1", instanceOne)
+	if back := presence[len(presence)-1].props; string(back["connected"]) != "true" ||
+		string(back["lastSeen"]) != "null" {
+		t.Errorf("after the printer returned Presence1 is %v", back)
+	}
+}
+
+// TestAPrinterThatLeftLeavesTheTree: a printer the host retired or no longer
+// has leaves the tree, so the servers above retire it. A late reading changes
+// nothing. A printer the listing misses and the host still has stays.
+func TestAPrinterThatLeftLeavesTheTree(t *testing.T) {
+	t.Parallel()
+
+	retired := func(fleet *fakeFleet, made *bridge.Bridge) {
+		gone := fleet.devices[printerOne]
+		gone.Retired, gone.Connected = true, false
+		fleet.devices[printerOne] = gone
 		made.Touch(t.Context(), printerOne)
 	}
-	removed := func(fleet *fakeFleet, made *bridge.Bridge) {
+	deleted := func(fleet *fakeFleet, made *bridge.Bridge) {
 		fleet.remove(printerOne)
 		made.Touch(t.Context(), printerOne)
 	}
-	late := func(made *bridge.Bridge) {
-		made.Sample(t.Context(), printerOne, "/state", json.RawMessage(`"READY"`), at().Add(time.Second))
-	}
 
 	for name, leave := range map[string]func(*fakeFleet, *bridge.Bridge){
-		"offline":          offline,
-		"no longer listed": removed,
-		"a late reading while offline": func(fleet *fakeFleet, made *bridge.Bridge) {
-			offline(fleet, made)
-			late(made)
-		},
+		"retired": retired,
+		"deleted": deleted,
 		"a late reading after removal": func(fleet *fakeFleet, made *bridge.Bridge) {
-			removed(fleet, made)
-			late(made)
+			deleted(fleet, made)
+			made.Sample(t.Context(), printerOne, "/state", json.RawMessage(`"READY"`), at().Add(time.Second))
+		},
+		"removed twice": func(fleet *fakeFleet, made *bridge.Bridge) {
+			retired(fleet, made)
+			made.Touch(t.Context(), printerOne)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -764,22 +818,13 @@ func TestAPrinterThatIsAwayLeavesItsNode(t *testing.T) {
 
 			type outcome struct {
 				Nodes   []string
-				Left    []string
+				Removed []string
 				Reports int
 			}
 
-			got := outcome{Nodes: node.nodes(), Left: node.left, Reports: len(node.seen()) - before}
-			if want := (outcome{Left: []string{printerOne}}); !reflect.DeepEqual(got, want) {
+			got := outcome{Nodes: node.nodes(), Removed: node.removed, Reports: len(node.seen()) - before}
+			if want := (outcome{Removed: []string{printerOne}}); !reflect.DeepEqual(got, want) {
 				t.Fatalf("after the printer left: %+v, want %+v", got, want)
-			}
-
-			fleet.devices[printerOne] = printer(printerOne, telemetry())
-			fleet.order = []string{printerOne}
-			made.Touch(t.Context(), printerOne)
-
-			if nodes, instances := node.nodes(), len(node.instances); len(nodes) != 1 || instances != 11 {
-				t.Fatalf("after the printer returned its node runs %v with %d instances, want one node with 11",
-					nodes, instances)
 			}
 		})
 	}
@@ -958,5 +1003,32 @@ func TestAPrinterThisModuleAnnouncedGetsNoNode(t *testing.T) {
 
 	if got, want := node.nodes(), []string{printerOne}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("the bridge runs the nodes %v, want %v", got, want)
+	}
+}
+
+// TestAPrinterTheListingMissesStays: a listing read page by page can miss a
+// printer the host still has. The bridge asks for that printer and keeps its
+// node.
+func TestAPrinterTheListingMissesStays(t *testing.T) {
+	t.Parallel()
+
+	fleet := newFleet(printer(printerOne, telemetry()))
+	node := newNode()
+	made := build(t, fleet, node, fixed(at()))
+
+	if err := made.Sync(t.Context()); err != nil {
+		t.Fatalf("read the devices: %v", err)
+	}
+
+	fleet.order = nil
+
+	if err := made.Sync(t.Context()); err != nil {
+		t.Fatalf("read the devices again: %v", err)
+	}
+
+	if nodes := node.nodes(); !reflect.DeepEqual(nodes, []string{printerOne}) || len(node.removed) != 0 ||
+		len(node.left) != 0 {
+		t.Errorf("after a listing missed the printer the nodes are %v, removed %v, left %v",
+			nodes, node.removed, node.left)
 	}
 }

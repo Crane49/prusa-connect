@@ -160,6 +160,8 @@ func (r engineRegistrar) Node(context.Context, string) (bridge.Registrar, error)
 
 func (engineRegistrar) Leave(string) {}
 
+func (engineRegistrar) Remove(string) {}
+
 func (engineRegistrar) Admitted(string) bool { return true }
 
 func (r engineRegistrar) Register(inst fractalnode.Instance) (bridge.Reporter, error) {

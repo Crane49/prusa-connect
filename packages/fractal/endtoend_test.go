@@ -366,7 +366,6 @@ func TestTheFilesOfAPrinterReachTheServerAbove(t *testing.T) {
 	made := newSource(&hostCalls{}, reverse, slog.New(slog.DiscardHandler))
 	made.live = &sourceLive{
 		store: above.node.Shadow(), down: above.node, here: above.binding.Path,
-		own: func(string) bool { return false },
 	}
 
 	session, err := made.Connect(ctx, connectorapi.Endpoint{Address: printerPath}, made.Baseline())

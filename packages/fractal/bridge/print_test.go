@@ -800,8 +800,8 @@ func TestPrintFileAsksTheHostFirst(t *testing.T) {
 }
 
 // TestAnOfflinePrinterPrintsNoFractalURL: the node of an offline printer
-// stops. A print of a fractal URL that is on its way at that moment is
-// refused before anything is fetched, because the printer is not READY.
+// keeps running with its last state. A print of a fractal URL is refused
+// before anything is fetched, because the printer cannot be reached.
 func TestAnOfflinePrinterPrintsNoFractalURL(t *testing.T) {
 	t.Parallel()
 
@@ -821,7 +821,7 @@ func TestAnOfflinePrinterPrintsNoFractalURL(t *testing.T) {
 
 	raised, _ := errors.AsType[*fractal.Error](err)
 	want := fetchOutcome{raised: &fractal.Error{
-		Code: bridge.CodeStateRefused, Message: textOf(bridge.CodeStateRefused),
+		Code: bridge.CodePrinterUnreachable, Message: textOf(bridge.CodePrinterUnreachable),
 	}}
 	if got := (fetchOutcome{raised: raised, obtains: files.obtains()}); !reflect.DeepEqual(got, want) {
 		t.Errorf("the call gave %+v", got)
@@ -844,7 +844,7 @@ func textOf(code fractal.Code) string {
 
 // TestRemoteControlIsWhatTheHostAnswersForTheNodeAbove: RemoteControl1.allowed
 // is whether the principal of the node above may operate the printer, asked
-// again at every listing. With no answer the property is left out.
+// again at every listing. With no answer it keeps the last answer.
 func TestRemoteControlIsWhatTheHostAnswersForTheNodeAbove(t *testing.T) {
 	t.Parallel()
 
@@ -895,8 +895,8 @@ func TestRemoteControlIsWhatTheHostAnswersForTheNodeAbove(t *testing.T) {
 	asked := access.asked[0]
 	access.mu.Unlock()
 
-	if got := allowed(); got != "left out" {
-		t.Errorf("with no answer, allowed is %s, want it left out", got)
+	if got := allowed(); got != "false" {
+		t.Errorf("with no answer, allowed is %s, want the last answer false", got)
 	}
 
 	want := accessapi.CheckParams{Subject: "node:hq", Action: "operate", ObjectType: "device", ObjectID: printerOne}

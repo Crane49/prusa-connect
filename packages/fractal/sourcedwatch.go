@@ -38,7 +38,9 @@ func (p *sourced) listedFolder(path string) {
 
 // watchStores compares the root hash of each content store in keys with the
 // one seen before. For a store whose root hash moved, it sends a rescan of
-// every folder of the store the host listed.
+// every folder of the store the host listed. A store that came after the
+// first look changes the list of storages, so it sends a rescan of the root
+// when the host listed it.
 func (p *sourced) watchStores(keys []shadow.Key) {
 	var changes []connectorapi.FileChange
 
@@ -60,19 +62,15 @@ func (p *sourced) watchStores(keys []shadow.Key) {
 		before, seen := p.roots[storage]
 		p.roots[storage] = string(raw)
 
-		if !seen || before == string(raw) {
-			continue
-		}
-
-		for folder := range p.listed {
-			if folder == storage || strings.HasPrefix(folder, storage+"/") {
-				changes = append(changes, connectorapi.FileChange{
-					File:   connectorapi.File{Path: folder, Name: path.Base(folder), Folder: true},
-					Rescan: true,
-				})
-			}
+		switch {
+		case !seen && p.watched:
+			changes = append(changes, p.rescans("")...)
+		case seen && before != string(raw):
+			changes = append(changes, p.rescans(storage)...)
 		}
 	}
+
+	p.watched = true
 
 	for _, change := range changes {
 		select {
@@ -80,4 +78,24 @@ func (p *sourced) watchStores(keys []shadow.Key) {
 		default:
 		}
 	}
+}
+
+// rescans returns a rescan of every folder the host listed in one storage, or
+// of the root for an empty storage. The caller holds p.mu.
+func (p *sourced) rescans(storage string) []connectorapi.FileChange {
+	var out []connectorapi.FileChange
+
+	for folder := range p.listed {
+		switch {
+		case storage == "" && folder == "":
+			out = append(out, connectorapi.FileChange{File: connectorapi.File{Folder: true}, Rescan: true})
+		case storage != "" && (folder == storage || strings.HasPrefix(folder, storage+"/")):
+			out = append(out, connectorapi.FileChange{
+				File:   connectorapi.File{Path: folder, Name: path.Base(folder), Folder: true},
+				Rescan: true,
+			})
+		}
+	}
+
+	return out
 }

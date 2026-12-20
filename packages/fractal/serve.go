@@ -70,7 +70,7 @@ func (e *engine) ChildLost(ctx context.Context, id fractal.NodeID) {
 		node.ChildLost(ctx, id)
 
 		if e.source != nil {
-			e.source.childLost(ctx, node.Path(), id)
+			e.source.childLost(node.Path(), id)
 		}
 	}
 }
@@ -81,7 +81,7 @@ func (e *engine) ChildRevoked(ctx context.Context, id fractal.NodeID) {
 		node.ChildRevoked(ctx, id)
 
 		if e.source != nil {
-			e.source.childRevoked(ctx, node.Path(), id)
+			e.source.childRevoked(node.Path(), id)
 		}
 	}
 }
@@ -386,7 +386,7 @@ func assemble(
 		return nil, err
 	}
 
-	printers := newPrinterNodes(ctx, cfg, binding, log)
+	printers := newPrinterNodes(ctx, cfg, binding, log, node.ChildRevoked)
 
 	made, err := bridge.New(bridge.Config{
 		Fleet:     host.fleet,
@@ -394,9 +394,14 @@ func assemble(
 		Mapping:   mapping,
 		Principal: principalOf(cfg, binding.Path),
 		Driver:    sourceDriver,
-		Flush:     flush,
-		Resync:    resync,
-		Logger:    log,
+		Above: func() bool {
+			_, above := binding.Path().Parent()
+
+			return above
+		},
+		Flush:  flush,
+		Resync: resync,
+		Logger: log,
 
 		Files:         part.bridgeFiles(),
 		StartDeadline: part.startDeadline(),
@@ -554,9 +559,7 @@ func (p *parts) start(ctx context.Context, group *sync.WaitGroup, failed chan<- 
 
 	if p.source != nil {
 		work["the printers below"] = func(inner context.Context) error {
-			return p.source.run(inner, &sourceLive{
-				store: p.node.Shadow(), down: p.node, here: p.binding.Path, own: p.printers.Known,
-			})
+			return p.source.run(inner, &sourceLive{store: p.node.Shadow(), down: p.node, here: p.binding.Path})
 		}
 	}
 

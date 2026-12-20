@@ -199,6 +199,12 @@ func (o *owner) Invoke(ctx context.Context, call fractalnode.Call) (json.RawMess
 		return o.history(ctx, call.Params)
 	}
 
+	// The node of a printer that is away keeps running, so the servers above
+	// read that it is away. Its last state allows nothing now.
+	if device, _ := o.bridge.device(o.device); !device.Connected {
+		return nil, answerWith(CodePrinterUnreachable)
+	}
+
 	if o.bridge.files != nil {
 		if u, named, err := fractalURL(mapped, call.Params); named {
 			if err != nil {

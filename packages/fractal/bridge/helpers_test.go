@@ -280,6 +280,8 @@ type fakeNode struct {
 	// node the bridge stopped, in order.
 	running map[string]*oneNode
 	left    []string
+	// removed has every printer the bridge removed from the tree, in order.
+	removed []string
 	// refuse makes Node fail for every printer.
 	refuse error
 	// revoked means the server revoked the node of every printer.
@@ -365,6 +367,16 @@ func (n *fakeNode) Leave(device string) {
 	delete(n.running, device)
 	n.left = append(n.left, device)
 	n.forget(device)
+}
+
+// Remove stops the node of one printer and records that it left the tree.
+func (n *fakeNode) Remove(device string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	delete(n.running, device)
+	n.forget(device)
+	n.removed = append(n.removed, device)
 }
 
 // nodes returns the printers whose node runs, sorted.

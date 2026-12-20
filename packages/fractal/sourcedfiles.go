@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
@@ -52,6 +53,8 @@ func (p *sourced) List(ctx context.Context, path string) (connectorapi.Listing, 
 
 	path = strings.Trim(path, "/")
 	if path == "" {
+		p.listedFolder("")
+
 		return p.root(ctx)
 	}
 
@@ -131,11 +134,18 @@ func (p *sourced) root(ctx context.Context) (connectorapi.Listing, error) {
 	return out, nil
 }
 
-// listing reads one listing of a content store of the printer node.
+// listing reads one listing of a content store of the printer node. A
+// listing read lately comes from the cache: its identity names its bytes.
 func (p *sourced) listing(ctx context.Context, key shadow.Key, id fractalfiles.Identity) (fractalfiles.Listing, error) {
-	data, err := listStore(ctx, p.live.down, storeAddress{node: key.Node, instance: key.Instance, id: id})
-	if err != nil {
-		return fractalfiles.Listing{}, fmt.Errorf("%w: %w", connectorapi.ErrListingRefused, err)
+	data, cached := p.src.listings.get(id)
+	if !cached {
+		read, err := listStore(ctx, p.live.down, storeAddress{node: key.Node, instance: key.Instance, id: id})
+		if err != nil {
+			return fractalfiles.Listing{}, fmt.Errorf("%w: %w", connectorapi.ErrListingRefused, err)
+		}
+
+		p.src.listings.put(id, read)
+		data = read
 	}
 
 	listing, err := fractalfiles.DecodeListing(data)
@@ -144,6 +154,62 @@ func (p *sourced) listing(ctx context.Context, key shadow.Key, id fractalfiles.I
 	}
 
 	return listing, nil
+}
+
+// maxCachedListings is how many bytes of listings the cache of a source holds.
+// Past it the oldest listing goes first.
+const maxCachedListings = 4 << 20
+
+// listingCache holds the listings of content stores read lately, by identity.
+// listStore checked that each one has the identity it is kept under, so one
+// printer node cannot change what another one lists. It is safe for
+// concurrent use.
+type listingCache struct {
+	mu    sync.Mutex
+	held  map[fractalfiles.Identity][]byte
+	order []fractalfiles.Identity
+	size  int
+}
+
+// newListingCache returns an empty cache.
+func newListingCache() *listingCache {
+	return &listingCache{held: make(map[fractalfiles.Identity][]byte)}
+}
+
+// get returns the listing with one identity, if the cache holds it.
+func (c *listingCache) get(id fractalfiles.Identity) ([]byte, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	data, ok := c.held[id]
+
+	return data, ok
+}
+
+// put keeps one listing, and drops the oldest ones past maxCachedListings. A
+// listing larger than the whole budget is not kept.
+func (c *listingCache) put(id fractalfiles.Identity, data []byte) {
+	if len(data) > maxCachedListings {
+		return
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if _, held := c.held[id]; held {
+		return
+	}
+
+	c.held[id] = data
+	c.order = append(c.order, id)
+	c.size += len(data)
+
+	for c.size > maxCachedListings {
+		oldest := c.order[0]
+		c.order = c.order[1:]
+		c.size -= len(c.held[oldest])
+		delete(c.held, oldest)
+	}
 }
 
 // nothingAt is the error of a path the printer holds nothing at.

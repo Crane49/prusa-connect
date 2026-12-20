@@ -59,7 +59,7 @@ func TestAPrinterNodeJoinsTheServer(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler), nil)
 	t.Cleanup(nodes.Close)
 
 	node, err := nodes.Node(ctx, printer)
@@ -122,7 +122,7 @@ func TestAPrinterThatIsAwayIsStale(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler), nil)
 	t.Cleanup(nodes.Close)
 
 	key := shadow.Key{Node: "hq/" + printer, Interface: "Printer1", Instance: "1"}
@@ -364,7 +364,7 @@ func TestAStrangerUnderAPrintersNameStillWaits(t *testing.T) {
 	}
 	awaitTrue(t, "the stranger to wait for a person", waiting)
 
-	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler), nil)
 	t.Cleanup(nodes.Close)
 
 	if _, err = nodes.Node(ctx, printer); err != nil {
@@ -495,7 +495,7 @@ func TestAPrinterNodeThatStoppedIsStartedAgain(t *testing.T) {
 		t.Fatalf("write the obstacle: %v", err)
 	}
 
-	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler), nil)
 	t.Cleanup(nodes.Close)
 
 	first, err := nodes.Node(ctx, printer)
@@ -835,7 +835,7 @@ func TestAPrinterIsKnownBeforeItsNodeStarts(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	nodes := newPrinterNodes(t.Context(), cfg, nil, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(t.Context(), cfg, nil, slog.New(slog.DiscardHandler), nil)
 	t.Cleanup(nodes.Close)
 
 	got := map[string]bool{"had a node": nodes.Known(printer), "never seen": nodes.Known(machine)}
@@ -843,6 +843,41 @@ func TestAPrinterIsKnownBeforeItsNodeStarts(t *testing.T) {
 
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("the printers known at the start are %v, want %v", got, want)
+	}
+}
+
+// TestARemovedPrinterLeavesTheTree: Remove has the node of this server remove
+// a printer it knows from the tree, once its node stopped, and does nothing
+// for a printer it never knew.
+func TestARemovedPrinterLeavesTheTree(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "printers", printer), 0o700); err != nil {
+		t.Fatalf("make the folder of a printer's node: %v", err)
+	}
+
+	cfg, err := ParseConfig(fmt.Appendf(nil, `{"node_id":"hq","data_dir":%q,"dedup_window":"1m"}`, dir))
+	if err != nil {
+		t.Fatalf("read the settings: %v", err)
+	}
+
+	removed := make(chan fractal.NodeID, 2)
+	nodes := newPrinterNodes(t.Context(), cfg, nil, slog.New(slog.DiscardHandler),
+		func(_ context.Context, id fractal.NodeID) { removed <- id })
+
+	nodes.Remove(machine)
+	nodes.Remove(printer)
+	nodes.Close()
+	close(removed)
+
+	var got []fractal.NodeID
+	for id := range removed {
+		got = append(got, id)
+	}
+
+	if want := []fractal.NodeID{printer}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the printers removed from the tree are %v, want %v", got, want)
 	}
 }
 
@@ -864,7 +899,7 @@ func TestAnUnreadableFolderOfThePrintersIsSaid(t *testing.T) {
 
 		var logged bytes.Buffer
 
-		nodes := newPrinterNodes(t.Context(), cfg, nil, slog.New(slog.NewTextHandler(&logged, nil)))
+		nodes := newPrinterNodes(t.Context(), cfg, nil, slog.New(slog.NewTextHandler(&logged, nil)), nil)
 		t.Cleanup(nodes.Close)
 
 		return strings.Count(logged.String(), "level=WARN")
@@ -906,7 +941,7 @@ func TestNoPrinterNodeStartsAfterClose(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler), nil)
 	nodes.Close()
 
 	if _, err = nodes.Node(ctx, printer); !errors.Is(err, ErrPrinterNodesClosed) {
@@ -944,7 +979,7 @@ func TestPrinterNodesAreUsedFromManyGoroutines(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler), nil)
 	t.Cleanup(nodes.Close)
 
 	// One node joins first, so the others do not ask a server that does not

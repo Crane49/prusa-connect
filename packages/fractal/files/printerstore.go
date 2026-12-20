@@ -14,12 +14,17 @@ import (
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
 )
 
-// The bounds of one scan of a storage of a printer. They keep the listings of
-// one storage below a few megabytes, whatever the printer holds.
+// The bounds of one scan of a storage of a printer. An entry takes about
+// 100 bytes in a listing, so the listings of one storage stay near one
+// megabyte, whatever the printer holds. While a scan replaces them, a storage
+// holds two sets.
 const (
 	// MaxPrinterEntries is how many entries one listing keeps. A folder with
 	// more keeps the first ones the printer reported.
 	MaxPrinterEntries = 1000
+	// MaxPrinterStorageEntries is how many entries the listings of one
+	// storage keep together. Past it, a folder is published as empty.
+	MaxPrinterStorageEntries = 10000
 	// MaxPrinterFolders is how many folders one scan reads, the root
 	// included. A folder past the bound is published as empty.
 	MaxPrinterFolders = 256
@@ -107,6 +112,7 @@ type printerScan struct {
 	read    ReadFolder
 	tree    *PrinterTree
 	folders int
+	entries int
 }
 
 // built is one listing a scan has built: its identity and its length.
@@ -146,7 +152,7 @@ func (s *printerScan) folder(ctx context.Context, at string, depth int) (built, 
 	taken := map[string]bool{}
 
 	for _, item := range items {
-		if len(listing.Entries) == MaxPrinterEntries {
+		if len(listing.Entries) == MaxPrinterEntries || s.entries == MaxPrinterStorageEntries {
 			s.tree.Partial = true
 
 			break
@@ -157,6 +163,7 @@ func (s *printerScan) folder(ctx context.Context, at string, depth int) (built, 
 		}
 
 		taken[item.Name] = true
+		s.entries++
 		below := path.Join(at, item.Name)
 
 		if !item.Folder {
@@ -213,15 +220,22 @@ func NewPrinterStore(removable bool) *PrinterStore {
 }
 
 // Update records the storage as present, with its free space, nil when the
-// printer reported none. A tree that is not nil replaces the last scan.
+// printer reported none. The tree replaces the last scan. A nil tree, of a
+// storage whose root could not be read, publishes no listing.
 func (s *PrinterStore) Update(tree *PrinterTree, free *int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.present, s.free = true, free
-	if tree != nil {
-		s.tree = tree
-	}
+	s.present, s.free, s.tree = true, free, tree
+}
+
+// Forget drops the listings of the storage and keeps the rest, for a scan
+// that may not read it.
+func (s *PrinterStore) Forget() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.tree = nil
 }
 
 // Gone records the storage as no longer reported by the printer, such as a

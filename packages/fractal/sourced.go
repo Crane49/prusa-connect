@@ -17,11 +17,9 @@ import (
 	"github.com/prusa3d/fractal-link/bridge"
 
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
-	"github.com/prusa3d/prusa-connect/sdk/driverwire"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	fractalfiles "github.com/prusa3d/prusa-connect/sdk/fractal/files"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
-	"github.com/prusa3d/prusa-connect/sdk/fractal/prusa"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/schema"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
 	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
@@ -48,6 +46,7 @@ const (
 	historyIface     fractal.InterfaceName = "PrintHistory1"
 	typeProp         fractal.PropertyName  = "type"
 	connectedProp    fractal.PropertyName  = "connected"
+	lastSeenProp     fractal.PropertyName  = "lastSeen"
 	allowedProp      fractal.PropertyName  = "allowed"
 	nameProp         fractal.PropertyName  = "name"
 	rootHashProp     fractal.PropertyName  = "rootHash"
@@ -58,6 +57,22 @@ const (
 	sessionPatches                         = 256
 	sourceEventQueue                       = 1024
 	announceBudget                         = 10 * time.Second
+	// announceRetry is how long the source waits before it announces again
+	// a printer the host refused, so a refusal that lasts costs one call and
+	// one log line per printer and minute, and not one per report.
+	announceRetry = time.Minute
+	// resendEvery is how often the source sends again the state patches a
+	// full session channel held back.
+	resendEvery = time.Second
+	// desireBudget is how long a change of a property waits for the printer
+	// below to report the value, and desirePoll how often it looks.
+	desireBudget = 10 * time.Second
+	desirePoll   = 100 * time.Millisecond
+	// minKeyDepth is how many segments below this server a printer key has
+	// at least: the server that holds the printer, and the printer. A node
+	// directly below this server is a server or one of this server's own
+	// printers, never a printer this source announces.
+	minKeyDepth = 2
 )
 
 // The errors of the source.
@@ -72,6 +87,10 @@ var (
 	// errHistoryRefused is a history the printer node did not answer with a
 	// page.
 	errHistoryRefused = errors.New("the printer below answered no page of its history")
+	// errNotApplied is a change of a property that the printer below did not
+	// report within desireBudget. The server that holds it refused it, or it
+	// did not answer.
+	errNotApplied = errors.New("the server that holds the printer did not apply the change")
 )
 
 // below is what the source sends down the tree. *fractalnode.Node implements
@@ -96,6 +115,9 @@ type source struct {
 	reverse *bridge.Reverse
 	log     *slog.Logger
 
+	// listings are the listings of content stores read lately, by identity.
+	listings *listingCache
+
 	mu sync.Mutex
 	// live is the node this source reads, nil until the node runs.
 	live *sourceLive
@@ -104,6 +126,16 @@ type source struct {
 	// announced are the keys the host was told about and not told to
 	// withdraw.
 	announced map[string]struct{}
+	// departed are the keys withdrawn as lost. The host keeps their devices,
+	// so a revocation or a removal still withdraws them as gone.
+	departed map[string]struct{}
+	// refused are the keys the host refused, with the time the source may
+	// announce each again.
+	refused map[string]time.Time
+	// jobs are the losses and revocations of children that wait for run, so
+	// every call on the host is made by run, in order. wake tells run.
+	jobs []func(context.Context)
+	wake chan struct{}
 }
 
 // sourceLive is the running node a source reads: the shadow, what sends a
@@ -112,22 +144,20 @@ type sourceLive struct {
 	store *shadow.Store
 	down  below
 	here  func() fractal.NodePath
-	// own reports whether a node directly under this server is the node of
-	// one of this server's own printers, which the host already has.
-	own func(id string) bool
 }
 
 // announces reports whether a node of the shadow is a printer this source
-// shows the host: a printer below this server that is not one of its own.
+// shows the host: a printer of a server below this one. A node directly below
+// this server is never one, whatever its Device1 says: it is a server below,
+// or one of this server's own printers, which the host already has.
 func (l *sourceLive) announces(path fractal.NodePath) bool {
-	here := l.here()
-	if !here.IsAncestorOf(path) || !isPrinter(l.store, path) {
-		return false
-	}
+	return deepEnough(l.here(), path) && isPrinter(l.store, path)
+}
 
-	parent, _ := path.Parent()
-
-	return parent != here || !l.own(string(path.Last()))
+// deepEnough reports whether path is at least minKeyDepth segments below
+// here.
+func deepEnough(here, path fractal.NodePath) bool {
+	return here.IsAncestorOf(path) && path.Depth()-here.Depth() >= minKeyDepth
 }
 
 var _ connectorapi.Outbound = (*source)(nil)
@@ -136,8 +166,10 @@ var _ connectorapi.Outbound = (*source)(nil)
 // nothing until run gives it the node.
 func newSource(host hostCaller, reverse *bridge.Reverse, log *slog.Logger) *source {
 	return &source{
-		host: host, reverse: reverse, log: log,
+		host: host, reverse: reverse, log: log, listings: newListingCache(),
 		sessions: make(map[string]*sourced), announced: make(map[string]struct{}),
+		departed: make(map[string]struct{}), refused: make(map[string]time.Time),
+		wake: make(chan struct{}, 1),
 	}
 }
 
@@ -189,8 +221,9 @@ func (s *source) Connect(ctx context.Context, endpoint connectorapi.Endpoint, pr
 	session := &sourced{
 		src: s, live: live, key: endpoint.Address, path: path, profile: profile.Clone(),
 		state: make(chan connectorapi.StatePatch, sessionPatches), sent: make(map[string]string),
-		files:  make(chan connectorapi.FileChange, sessionFileChanges),
-		listed: make(map[string]struct{}), roots: make(map[string]string),
+		pending: make(map[string]json.RawMessage),
+		files:   make(chan connectorapi.FileChange, sessionFileChanges),
+		listed:  make(map[string]struct{}), roots: make(map[string]string),
 	}
 
 	s.mu.Lock()
@@ -232,6 +265,7 @@ func (s *source) run(ctx context.Context, live *sourceLive) error {
 	defer func() {
 		s.mu.Lock()
 		s.live = nil
+		s.jobs = nil
 		s.mu.Unlock()
 	}()
 
@@ -239,10 +273,21 @@ func (s *source) run(ctx context.Context, live *sourceLive) error {
 
 	missed := sub.Missed()
 
+	resend := time.NewTicker(resendEvery)
+	defer resend.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-s.wake:
+			for _, job := range s.takeJobs() {
+				job(ctx)
+			}
+		case <-resend.C:
+			for _, session := range s.openSessions() {
+				session.send(nil)
+			}
 		case event, open := <-sub.Events():
 			if !open {
 				return nil
@@ -257,151 +302,6 @@ func (s *source) run(ctx context.Context, live *sourceLive) error {
 				s.rescan(ctx, live)
 			}
 		}
-	}
-}
-
-// change handles one event of the shadow.
-func (s *source) change(ctx context.Context, live *sourceLive, event shadow.Event) {
-	key := string(event.Key.Node)
-
-	if session := s.session(key); session != nil {
-		session.changed(event.Key)
-	}
-
-	switch {
-	case event.Removed && event.Key.Interface == deviceIface:
-		s.withdraw(ctx, key, driverwire.WithdrawGone)
-	case event.Status == shadow.StatusOK && live.announces(event.Key.Node):
-		s.announce(ctx, key, live.here())
-	}
-}
-
-// rescan announces every printer of the shadow that is not announced, and
-// withdraws as gone every announced printer the shadow no longer has.
-func (s *source) rescan(ctx context.Context, live *sourceLive) {
-	present := make(map[string]struct{})
-	store, here := live.store, live.here()
-
-	for path := range store.Nodes() {
-		if !live.announces(path) {
-			continue
-		}
-
-		present[string(path)] = struct{}{}
-
-		if status, _, ok := store.Status(shadow.Key{Node: path, Interface: deviceIface, Instance: firstInstance}); ok &&
-			status == shadow.StatusOK {
-			s.announce(ctx, string(path), here)
-		}
-
-		if session := s.session(string(path)); session != nil {
-			session.refresh()
-		}
-	}
-
-	s.mu.Lock()
-	announced := slices.Collect(maps.Keys(s.announced))
-	s.mu.Unlock()
-
-	for _, key := range announced {
-		if _, still := present[key]; !still {
-			s.withdraw(ctx, key, driverwire.WithdrawGone)
-		}
-	}
-}
-
-// childLost withdraws every printer under one child of this server as lost:
-// the link to it is down, and the printers come back when it returns.
-func (s *source) childLost(ctx context.Context, here fractal.NodePath, id fractal.NodeID) {
-	s.withdrawUnder(ctx, here, id, driverwire.WithdrawLost)
-}
-
-// childRevoked withdraws every printer under one child of this server as
-// gone: an operator revoked the child.
-func (s *source) childRevoked(ctx context.Context, here fractal.NodePath, id fractal.NodeID) {
-	s.withdrawUnder(ctx, here, id, driverwire.WithdrawGone)
-}
-
-// withdrawUnder withdraws every announced printer under one child.
-func (s *source) withdrawUnder(
-	ctx context.Context,
-	here fractal.NodePath,
-	id fractal.NodeID,
-	reason driverwire.WithdrawReason,
-) {
-	child, err := here.Child(id)
-	if err != nil {
-		return
-	}
-
-	s.mu.Lock()
-	var under []string
-
-	for key := range s.announced {
-		if child.Covers(fractal.NodePath(key)) {
-			under = append(under, key)
-		}
-	}
-	s.mu.Unlock()
-
-	for _, key := range under {
-		s.withdraw(ctx, key, reason)
-	}
-}
-
-// announce tells the host about one printer, once.
-func (s *source) announce(ctx context.Context, key string, here fractal.NodePath) {
-	s.mu.Lock()
-	_, done := s.announced[key]
-	full := len(s.announced) >= driverwire.MaxAnnounced
-
-	if !done && !full {
-		s.announced[key] = struct{}{}
-	}
-	s.mu.Unlock()
-
-	switch {
-	case done:
-		return
-	case full:
-		s.log.WarnContext(ctx, "a printer below is not shown on this server, because it shows the most "+
-			"printers below it may", "key", key, "limit", driverwire.MaxAnnounced)
-
-		return
-	}
-
-	called, cancel := context.WithTimeout(ctx, announceBudget)
-	defer cancel()
-
-	_, err := s.host.Call(called, driverwire.MethodAnnounce, driverwire.AnnounceParams{Key: key, Here: string(here)})
-	if err != nil {
-		// The next event or rescan of the printer tries again.
-		s.mu.Lock()
-		delete(s.announced, key)
-		s.mu.Unlock()
-
-		s.log.WarnContext(ctx, "the host did not take a printer below", "key", key, "error", err.Error())
-	}
-}
-
-// withdraw tells the host that one announced printer is lost or gone.
-func (s *source) withdraw(ctx context.Context, key string, reason driverwire.WithdrawReason) {
-	s.mu.Lock()
-	_, held := s.announced[key]
-	delete(s.announced, key)
-	s.mu.Unlock()
-
-	if !held {
-		return
-	}
-
-	called, cancel := context.WithTimeout(ctx, announceBudget)
-	defer cancel()
-
-	_, err := s.host.Call(called, driverwire.MethodWithdraw, driverwire.WithdrawParams{Key: key, Reason: reason})
-	if err != nil {
-		s.log.WarnContext(ctx, "the host did not take the withdrawal of a printer below",
-			"key", key, "reason", string(reason), "error", err.Error())
 	}
 }
 
@@ -437,14 +337,21 @@ type sourced struct {
 	closed bool
 	// sent is the last value sent at each path, so a change that leaves a
 	// value as it was sends no patch.
-	sent  map[string]string
-	caps  connectorapi.Set
-	epoch uint64
+	sent map[string]string
+	// pending is the newest value at each path that a full channel held back.
+	// The next send puts it on the channel first.
+	pending map[string]json.RawMessage
+	caps    connectorapi.Set
+	epoch   uint64
+	// counted names the interfaces the capabilities were worked out from.
+	counted string
 	// files carries the rescans of listed folders, listed has every folder
 	// the host listed, and roots the last root hash of each content store.
 	files  chan connectorapi.FileChange
 	listed map[string]struct{}
 	roots  map[string]string
+	// watched is true once watchStores has seen the stores of the node.
+	watched bool
 
 	dropped atomic.Uint64
 }
@@ -459,11 +366,7 @@ var (
 
 // refresh sends the whole node and works out the capabilities again.
 func (p *sourced) refresh() {
-	var keys []shadow.Key
-
-	for key := range p.live.store.Interfaces(p.path) {
-		keys = append(keys, key)
-	}
+	keys := p.interfaces()
 
 	p.recount(keys)
 	p.watchStores(keys)
@@ -472,21 +375,46 @@ func (p *sourced) refresh() {
 		p.send(p.patchesOf(key))
 	}
 
-	p.send(p.remote())
+	p.send(p.remote(keys))
 }
 
 // changed sends what one event of the shadow changed on the node.
 func (p *sourced) changed(key shadow.Key) {
-	var keys []shadow.Key
-
-	for one := range p.live.store.Interfaces(p.path) {
-		keys = append(keys, one)
-	}
+	keys := p.interfaces()
 
 	p.recount(keys)
 	p.watchStores([]shadow.Key{key})
 	p.send(p.patchesOf(key))
-	p.send(p.remote())
+	p.send(p.remote(keys))
+}
+
+// interfaces returns the interfaces of the node the printer has now. While
+// Device1 reports, an interface left STALE is one the printer no longer
+// registers, such as the slots of a detached MMU, and it is left out.
+func (p *sourced) interfaces() []shadow.Key {
+	deviceStale := true
+	if status, _, ok := p.live.store.Status(p.deviceKey()); ok {
+		deviceStale = status != shadow.StatusOK
+	}
+
+	var keys []shadow.Key
+
+	for key := range p.live.store.Interfaces(p.path) {
+		if !deviceStale {
+			if status, _, ok := p.live.store.Status(key); ok && status == shadow.StatusStale {
+				continue
+			}
+		}
+
+		keys = append(keys, key)
+	}
+
+	return keys
+}
+
+// deviceKey is the Device1 instance of the node.
+func (p *sourced) deviceKey() shadow.Key {
+	return shadow.Key{Node: p.path, Interface: deviceIface, Instance: firstInstance}
 }
 
 // patchesOf reads one interface of the node back into state patches.
@@ -501,32 +429,34 @@ func (p *sourced) patchesOf(key shadow.Key) []connectorapi.StatePatch {
 
 // remote returns the state of the link to the printer: whether it reports
 // now, when it last did, and whether its server allows control from above.
-func (p *sourced) remote() []connectorapi.StatePatch {
-	connected := true
+// The printer reports while its Device1 is OK and its Presence1 does not say
+// it is away. keys are the interfaces the printer has now.
+func (p *sourced) remote(keys []shadow.Key) []connectorapi.StatePatch {
+	status, _, ok := p.live.store.Status(p.deviceKey())
+	connected := ok && status == shadow.StatusOK
 
 	var lastSeen fractal.Timestamp
 
-	for key := range p.live.store.Interfaces(p.path) {
-		status, at, ok := p.live.store.Status(key)
-		if !ok {
-			continue
+	for _, key := range keys {
+		if _, at, held := p.live.store.Status(key); held {
+			lastSeen = max(lastSeen, at)
 		}
-
-		if status == shadow.StatusStale {
-			connected = false
-		}
-
-		lastSeen = max(lastSeen, at)
 	}
 
-	if raw, ok := p.prop(presenceIface, connectedProp); ok {
+	if raw, held := p.prop(presenceIface, connectedProp); held {
 		if present, err := schema.ReadBool(raw); err == nil && !present {
 			connected = false
 		}
 	}
 
+	if raw, held := p.prop(presenceIface, lastSeenProp); held && !schema.IsNull(raw) {
+		if at, err := schema.ReadInt(raw); err == nil && at > 0 {
+			lastSeen = fractal.Timestamp(at)
+		}
+	}
+
 	control := json.RawMessage("null")
-	if raw, ok := p.prop(controlIface, allowedProp); ok && !schema.IsNull(raw) {
+	if raw, held := p.prop(controlIface, allowedProp); held && !schema.IsNull(raw) {
 		control = raw
 	}
 
@@ -548,10 +478,29 @@ func (p *sourced) prop(iface fractal.InterfaceName, name fractal.PropertyName) (
 }
 
 // recount works out the capabilities from the interfaces the node has, and
-// moves the epoch when they changed.
+// moves the epoch when they changed. It does nothing while the node has the
+// same interfaces as at the last count.
 func (p *sourced) recount(keys []shadow.Key) {
+	names := make([]string, 0, len(keys))
+	for _, key := range keys {
+		names = append(names, string(key.Interface))
+	}
+
+	slices.Sort(names)
+	counted := strings.Join(slices.Compact(names), ",")
+
+	p.mu.Lock()
+	same := p.caps != nil && p.counted == counted
+	p.mu.Unlock()
+
+	if same {
+		return
+	}
+
 	has := func(name fractal.InterfaceName) bool {
-		return slices.ContainsFunc(keys, func(key shadow.Key) bool { return key.Interface == name })
+		_, found := slices.BinarySearch(names, string(name))
+
+		return found
 	}
 
 	offered := make(connectorapi.Set)
@@ -576,6 +525,8 @@ func (p *sourced) recount(keys []shadow.Key) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	p.counted = counted
+
 	if p.caps == nil || caps.Digest() != p.caps.Digest() {
 		p.caps = caps
 		p.epoch++
@@ -583,8 +534,10 @@ func (p *sourced) recount(keys []shadow.Key) {
 }
 
 // send puts the patches that change a value on the state channel. A full
-// channel drops a patch and counts it, so the shadow never waits for the
-// host.
+// channel holds a patch back, newest value per path, so the shadow never
+// waits for the host. The next send, at the latest resendEvery later, puts
+// the held patches on the channel first. A held value that a newer one
+// replaces is counted as dropped.
 func (p *sourced) send(patches []connectorapi.StatePatch) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -593,7 +546,30 @@ func (p *sourced) send(patches []connectorapi.StatePatch) {
 		return
 	}
 
+	for _, path := range slices.Sorted(maps.Keys(p.pending)) {
+		select {
+		case p.state <- connectorapi.StatePatch{Path: path, Value: p.pending[path]}:
+			p.sent[path] = string(p.pending[path])
+			delete(p.pending, path)
+		default:
+		}
+	}
+
 	for _, patch := range patches {
+		if held, waits := p.pending[patch.Path]; waits {
+			if string(held) != string(patch.Value) {
+				p.dropped.Add(1)
+			}
+
+			if p.sent[patch.Path] == string(patch.Value) {
+				delete(p.pending, patch.Path)
+			} else {
+				p.pending[patch.Path] = patch.Value
+			}
+
+			continue
+		}
+
 		if p.sent[patch.Path] == string(patch.Value) {
 			continue
 		}
@@ -602,7 +578,7 @@ func (p *sourced) send(patches []connectorapi.StatePatch) {
 		case p.state <- patch:
 			p.sent[patch.Path] = string(patch.Value)
 		default:
-			p.dropped.Add(1)
+			p.pending[patch.Path] = patch.Value
 		}
 	}
 }
@@ -672,117 +648,6 @@ func resultOf(res fractal.RES) connectorapi.Result {
 	}
 
 	return connectorapi.Result{OK: true, Raw: res.Result}
-}
-
-// desire sends a change of properties down the tree. The node below answers
-// no DES, so the change is accepted once it is sent.
-func (p *sourced) desire(
-	ctx context.Context, iface fractal.InterfaceName, instance fractal.InstanceID, props fractal.Props,
-) (connectorapi.Result, error) {
-	err := p.live.down.Desire(ctx, fractalnode.DesireRequest{
-		Target: p.path, Interface: iface, Instance: instance, Props: props,
-	})
-	if err != nil {
-		return connectorapi.Result{}, fmt.Errorf("change %s on %s: %w", iface, p.path, err)
-	}
-
-	return connectorapi.Result{OK: true}, nil
-}
-
-// Rename writes DeviceName1.name of the printer. The server that holds it
-// decides whether the name is taken (ADR-20261219-3jt rule 10).
-func (p *sourced) Rename(ctx context.Context, name string) error {
-	if _, err := p.desire(ctx, nameIface, firstInstance, fractal.Props{nameProp: mustString(name)}); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-// History reads one page of PrintHistory1.List of the printer. A node with
-// no such instance has no history, and answers an empty page.
-func (p *sourced) History(ctx context.Context, after string) (connectorapi.HistoryPage, error) {
-	res, err := callFractalMethod(ctx, p.live.down, fractalnode.CallRequest{
-		Target: p.path, Interface: historyIface, Instance: firstInstance, Method: listMethod,
-		Params: []json.RawMessage{mustString(after)},
-	})
-	if err != nil {
-		return connectorapi.HistoryPage{}, err
-	}
-
-	if res.Error != nil {
-		if res.Error.Code == fractal.CodeObjectNotFound {
-			return connectorapi.HistoryPage{}, nil
-		}
-
-		return connectorapi.HistoryPage{}, fmt.Errorf("%w: %s.%s answered %d: %s", errHistoryRefused,
-			historyIface, listMethod, res.Error.Code, res.Error.Message)
-	}
-
-	var text string
-	if err = json.Unmarshal(res.Result, &text); err != nil {
-		return connectorapi.HistoryPage{}, fmt.Errorf("%w: %s.%s answered no text", errHistoryRefused,
-			historyIface, listMethod)
-	}
-
-	page, err := prusa.DecodeHistoryPage(text)
-	if err != nil {
-		return connectorapi.HistoryPage{}, fmt.Errorf("%w: %w", errHistoryRefused, err)
-	}
-
-	return historyOf(page), nil
-}
-
-// historyOf is one page of PrintHistory1 as the host reads it. Next is empty
-// when it is null.
-func historyOf(page prusa.HistoryPage) connectorapi.HistoryPage {
-	out := connectorapi.HistoryPage{Jobs: make([]connectorapi.EndedJob, 0, len(page.Jobs))}
-	if page.Next != nil {
-		out.Next = *page.Next
-	}
-
-	for _, job := range page.Jobs {
-		one := connectorapi.EndedJob{
-			ID: job.ID, DeviceJobID: deref(job.JobNumber), Path: deref(job.Path),
-			DisplayName: deref(job.DisplayName), State: deref(job.State),
-			Ended: time.UnixMilli(job.Ended).UTC(), Outcome: strings.ToLower(deref(job.Outcome)),
-		}
-
-		if job.Size != nil {
-			one.Size = *job.Size
-		}
-
-		if job.Progress != nil {
-			one.Progress = *job.Progress
-		}
-
-		if job.Started != nil {
-			one.Started = time.UnixMilli(*job.Started).UTC()
-		}
-
-		out.Jobs = append(out.Jobs, one)
-	}
-
-	return out
-}
-
-// deref is the text a value names, and empty for null.
-func deref(value *string) string {
-	if value == nil {
-		return ""
-	}
-
-	return *value
-}
-
-// mustString encodes one text as a JSON string.
-func mustString(text string) json.RawMessage {
-	raw, err := json.Marshal(text)
-	if err != nil {
-		return json.RawMessage(`""`)
-	}
-
-	return raw
 }
 
 // State returns the channel of the session's state patches.

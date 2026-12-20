@@ -518,6 +518,32 @@ func newValueTable(name string, declared enumDoc) *valueTable {
 	return table
 }
 
+// printerStateTable is the "enums" entry that converts the word a printer
+// reports at /state into a value of PrinterState.
+const printerStateTable = "printerState"
+
+// PrinterState converts the word a printer reports at /state into a value of
+// PrinterState, as Printer1.state carries it with no print running. It is
+// empty for an empty word.
+func (m *Mapping) PrinterState(word string) string {
+	table, ok := m.enums[printerStateTable]
+	if !ok || word == "" {
+		return ""
+	}
+
+	raw, ok := table.convert(jsonString(word), false, nil)
+	if !ok {
+		return ""
+	}
+
+	value, err := schema.ReadString(raw)
+	if err != nil {
+		return ""
+	}
+
+	return value
+}
+
 // readInterface builds an InterfaceMap from one interface of the file. It
 // refuses an interface the registry does not have, a template that gives no
 // instance id, and a property or a method that has two rows.
