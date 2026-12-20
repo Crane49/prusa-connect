@@ -48,6 +48,8 @@ const (
 	previousNamePath     = "/formlabs/previous/name"
 	previousOutcomePath  = "/formlabs/previous/outcome"
 	previousFinishedPath = "/formlabs/previous/finished_at"
+	previousVolumePath   = "/formlabs/previous/volume_ml"
+	previousLayersPath   = "/formlabs/previous/layer_count"
 	recentEventsPath     = "/formlabs/events"
 )
 
@@ -247,6 +249,14 @@ func previousRun(put func(string, any), r reading, v view) {
 	putText(put, previousNamePath, run.Name)
 	putText(put, previousOutcomePath, run.outcome())
 	putLoose(put, previousFinishedPath, run.PrintFinishedAt)
+
+	if run.VolumeML != nil {
+		put(previousVolumePath, roundML(*run.VolumeML))
+	}
+
+	if run.LayerCount != nil {
+		put(previousLayersPath, *run.LayerCount)
+	}
 }
 
 // recentEvents adds the newest events, each message cut to eventMaxRunes.

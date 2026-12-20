@@ -141,6 +141,14 @@
             <dd>{resin.printMaterial}</dd>
           </div>
         {/if}
+        {#if resin.printVolumeMl !== undefined}
+          <div class="flex flex-wrap justify-between gap-x-4">
+            <dt class="text-muted-foreground">
+              {t('printerDetailStatus.resin.materialUsed')}
+            </dt>
+            <dd class="tabular-nums">{millilitres(resin.printVolumeMl)}</dd>
+          </div>
+        {/if}
       </dl>
 
       {#if resin.layer !== undefined && resin.layerCount !== undefined && resin.layerCount > 0}
@@ -219,6 +227,18 @@
             <span class="font-mono">{resin.previous.name}</span>
             {#if outcome}
               <span>{t(outcome)}</span>
+            {/if}
+            {#if resin.previous.volumeMl !== undefined}
+              <span class="tabular-nums">
+                {millilitres(resin.previous.volumeMl)}
+              </span>
+            {/if}
+            {#if resin.previous.layerCount !== undefined}
+              <span class="tabular-nums">
+                {t('printerDetailStatus.resin.previousLayers', {
+                  count: resin.previous.layerCount,
+                })}
+              </span>
             {/if}
             {#if resin.previous.finishedAt}
               <span class="text-muted-foreground">

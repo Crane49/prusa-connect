@@ -112,7 +112,7 @@ The Dashboard also gives these, under `/formlabs/` in the printer's state:
 
 | path | what it is |
 |---|---|
-| `previous/name`, `previous/outcome`, `previous/finished_at` | the print before the one on the printer |
+| `previous/name`, `previous/outcome`, `previous/finished_at`, `previous/volume_ml`, `previous/layer_count` | the print before the one on the printer, and the resin and layers it used |
 | `temperature` | the printer's temperature in degrees Celsius |
 | `build_platform`, `dashboard/ready_to_print` | what is on the build platform, and whether a print can start |
 | `dashboard/last_ping` | when the printer last reached Formlabs |
