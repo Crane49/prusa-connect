@@ -42,6 +42,9 @@ type dashSnapshot struct {
 type Session struct {
 	identity connectorapi.Identity
 	caps     connectorapi.Set
+	// firmware is the version Connect read. The identity cannot change inside
+	// a session, so a printer reporting another one ends it. See moved.
+	firmware string
 
 	local    preform
 	dash     *dashboard
@@ -52,8 +55,11 @@ type Session struct {
 	patches  chan connectorapi.StatePatch
 	readings chan localDevice
 	dashNow  chan struct{}
-	dashLast atomic.Pointer[dashSnapshot]
-	dropped  atomic.Uint64
+	// dashFresh tells run the Dashboard has answered, so a print waiting for
+	// its id takes it now and not at the next poll.
+	dashFresh chan struct{}
+	dashLast  atomic.Pointer[dashSnapshot]
+	dropped   atomic.Uint64
 
 	cancel    context.CancelFunc
 	done      chan struct{}
@@ -81,18 +87,20 @@ func newSession(
 	ctx, cancel := context.WithCancel(context.Background())
 
 	s := &Session{
-		identity: identity,
-		caps:     caps,
-		local:    local,
-		dash:     dash,
-		printer:  first.ID,
-		settings: set,
-		log:      log.With("printer", first.ID),
-		patches:  make(chan connectorapi.StatePatch, patchBacklog),
-		readings: make(chan localDevice),
-		dashNow:  make(chan struct{}, 1),
-		cancel:   cancel,
-		done:     make(chan struct{}),
+		identity:  identity,
+		caps:      caps,
+		firmware:  first.FirmwareVersion,
+		local:     local,
+		dash:      dash,
+		printer:   first.ID,
+		settings:  set,
+		log:       log.With("printer", first.ID),
+		patches:   make(chan connectorapi.StatePatch, patchBacklog),
+		readings:  make(chan localDevice),
+		dashNow:   make(chan struct{}, 1),
+		dashFresh: make(chan struct{}, 1),
+		cancel:    cancel,
+		done:      make(chan struct{}),
 		tracker: tracker{
 			printer:   first.ID,
 			dashboard: dash != nil,
@@ -165,8 +173,8 @@ func (s *Session) Close() error {
 }
 
 // run is the session's one owner goroutine. It ends when Close cancels ctx or
-// when PreFormServer has failed for longer than the grace period, and closing
-// the patch channel is how the host learns the printer is gone.
+// when poll answers false, and closing the patch channel is how the host learns
+// the printer is gone.
 func (s *Session) run(ctx context.Context, first localDevice) {
 	defer close(s.patches)
 	defer close(s.done)
@@ -182,6 +190,16 @@ func (s *Session) run(ctx context.Context, first localDevice) {
 			return
 		case device := <-s.readings:
 			s.apply(device)
+		case <-s.dashFresh:
+			// A print found already running, as after a restart, shows nothing
+			// until it has an id, and with a Dashboard the id is the Dashboard's.
+			if !s.tracker.job.on() || s.tracker.job.id != "" {
+				continue
+			}
+
+			if !s.poll(ctx) {
+				return
+			}
 		case <-ticker.C:
 			if !s.poll(ctx) {
 				return
@@ -190,8 +208,9 @@ func (s *Session) run(ctx context.Context, first localDevice) {
 	}
 }
 
-// poll reads PreFormServer once. It answers false when the printer has been
-// out of reach for longer than the grace period, which ends the session.
+// poll reads PreFormServer once. It answers false when the session should
+// end: the printer has been out of reach for longer than the grace period, or
+// it reports other firmware.
 //
 // A failure inside the grace period changes nothing in the tree: a state of
 // UNKNOWN would close the print on the host, and one missed answer is not the
@@ -201,6 +220,13 @@ func (s *Session) poll(ctx context.Context) bool {
 	if err == nil {
 		s.failFrom = time.Time{}
 		s.apply(device)
+
+		if s.moved(device) {
+			s.log.InfoContext(ctx, "the Formlabs printer reports other firmware, so its session ends and it is dialled again",
+				"was", s.firmware, "now", device.FirmwareVersion)
+
+			return false
+		}
 
 		return true
 	}
@@ -224,6 +250,14 @@ func (s *Session) poll(ctx context.Context) bool {
 		"for", now.Sub(s.failFrom).Round(time.Second).String())
 
 	return false
+}
+
+// moved says whether the printer runs firmware other than the version Connect
+// read. Ending the session is how the host learns the new one: it dials again,
+// and Connect reads it. A print still on the platform keeps the session, so
+// its outcome reaches the host first.
+func (s *Session) moved(device localDevice) bool {
+	return device.FirmwareVersion != "" && device.FirmwareVersion != s.firmware && !s.tracker.job.on()
 }
 
 // read lists the printers and finds this one. A printer PreFormServer has
@@ -347,6 +381,11 @@ func (s *Session) dashboardLoop(ctx context.Context) {
 		default:
 			s.dashLast.Store(&dashSnapshot{at: time.Now(), printer: printer, ok: true})
 			logged = false
+
+			select {
+			case s.dashFresh <- struct{}{}:
+			default:
+			}
 		}
 
 		select {

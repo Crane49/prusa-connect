@@ -21,6 +21,11 @@ the time left, shown once the driver has seen the print start. With the
 Dashboard it is the layer being printed out of the layer count, and the print
 carries its name.
 
+When the printer reports new firmware, the server connects to it again, and
+the printer's page shows the new version. The printer is offline for a few
+seconds while this happens. If a print is on the platform, it happens once that
+print has ended.
+
 The tank, the resin and each cartridge are in the printer's state under
 `/formlabs/`. The amount of resin used is what the printer last reported, and
 a Form Studio 1 updates it after a print rather than during one.
@@ -98,6 +103,10 @@ printer online and registered to your Formlabs account.
 
 The secret is declared as one, so the API never returns it and the server
 never logs it.
+
+With the Dashboard, a print shows on the printer's page once it has the
+Dashboard's id. A print that was already running when the server started takes
+its id when the Dashboard first answers, usually within seconds.
 
 ## Settings
 
