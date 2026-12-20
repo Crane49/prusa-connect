@@ -81,6 +81,67 @@ describe('ResinCard', () => {
     await expect.element(page.getByText('No reading yet')).toBeVisible();
   });
 
+  it('shows the temperature, the print before and the events', async () => {
+    const device = formStudio();
+    device.state = {
+      ...device.state,
+      '/formlabs/temperature': 31.3,
+      '/formlabs/tank/name': 'Grey tank',
+      '/formlabs/cartridges/c1/empty': true,
+      '/formlabs/previous/name': 'bracket_v3',
+      '/formlabs/previous/outcome': 'unknown',
+      '/formlabs/previous/finished_at': '2026-12-20T09:38:55-05:00',
+      '/formlabs/events': [
+        { at: '2026-12-20T09:38:55-05:00', label: 'Print finished' },
+      ],
+    };
+
+    await render(ResinCard, { props: { device } });
+
+    await expect.element(page.getByText('31.3°C')).toBeVisible();
+    await expect.element(page.getByText('Grey tank')).toBeVisible();
+    await expect
+      .element(page.getByText('Empty', { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('heading', { name: 'Previous print' }))
+      .toBeVisible();
+    await expect.element(page.getByText('bracket_v3')).toBeVisible();
+    await expect
+      .element(page.getByText('Ended, outcome unknown'))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('heading', { name: 'Recent events' }))
+      .toBeVisible();
+    await expect.element(page.getByText('Print finished')).toBeVisible();
+  });
+
+  it('shows no previous print or events the printer did not report', async () => {
+    await render(ResinCard, { props: { device: formStudio() } });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Previous print' }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole('heading', { name: 'Recent events' }))
+      .not.toBeInTheDocument();
+  });
+
+  it('has no accessibility violations with every part shown', async () => {
+    const device = formStudio();
+    device.state = {
+      ...device.state,
+      '/formlabs/temperature': 31.3,
+      '/formlabs/previous/name': 'bracket_v3',
+      '/formlabs/previous/outcome': 'finished',
+      '/formlabs/events': [{ at: '2026-12-20T09:38:55-05:00', label: 'Done' }],
+    };
+
+    const { container } = await render(ResinCard, { props: { device } });
+
+    await expectNoViolations(container);
+  });
+
   it('has no accessibility violations', async () => {
     const { container } = await render(ResinCard, {
       props: { device: formStudio() },

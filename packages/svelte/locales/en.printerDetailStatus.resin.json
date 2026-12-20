@@ -1,13 +1,22 @@
 {
   "printerDetailStatus.resin.amountUnknown": "No reading yet",
   "printerDetailStatus.resin.cartridge": "Cartridge",
+  "printerDetailStatus.resin.cartridgeEmpty": "Empty",
   "printerDetailStatus.resin.cartridgeFill": "Resin left in the {material} cartridge",
+  "printerDetailStatus.resin.events": "Recent events",
   "printerDetailStatus.resin.heading": "Resin",
   "printerDetailStatus.resin.lastReported": "As the printer last reported it. A Form Studio 1 updates it after a print.",
   "printerDetailStatus.resin.layer": "Layer {layer} of {count}",
   "printerDetailStatus.resin.left": "{left} of {total} left",
+  "printerDetailStatus.resin.previous": "Previous print",
+  "printerDetailStatus.resin.previousEnded": "Ended {when}",
+  "printerDetailStatus.resin.previousOutcome.cancelled": "Cancelled",
+  "printerDetailStatus.resin.previousOutcome.finished": "Finished",
+  "printerDetailStatus.resin.previousOutcome.unknown": "Ended, outcome unknown",
   "printerDetailStatus.resin.printMaterial": "Printing with",
   "printerDetailStatus.resin.status": "Printer says",
   "printerDetailStatus.resin.tank": "Tank",
-  "printerDetailStatus.resin.tankLayers": "{count, plural, one {# layer printed in this tank} other {# layers printed in this tank}}"
+  "printerDetailStatus.resin.tankLayers": "{count, plural, one {# layer printed in this tank} other {# layers printed in this tank}}",
+  "printerDetailStatus.resin.tankPrintTime": "{duration} printed",
+  "printerDetailStatus.resin.temperature": "Temperature"
 }

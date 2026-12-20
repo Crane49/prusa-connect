@@ -108,6 +108,23 @@ With the Dashboard, a print shows on the printer's page once it has the
 Dashboard's id. A print that was already running when the server started takes
 its id when the Dashboard first answers, usually within seconds.
 
+The Dashboard also gives these, under `/formlabs/` in the printer's state:
+
+| path | what it is |
+|---|---|
+| `previous/name`, `previous/outcome`, `previous/finished_at` | the print before the one on the printer |
+| `temperature` | the printer's temperature in degrees Celsius |
+| `build_platform`, `dashboard/ready_to_print` | what is on the build platform, and whether a print can start |
+| `dashboard/last_ping` | when the printer last reached Formlabs |
+| `tank/name`, `tank/print_time_s`, `tank/first_fill` | the tank's name, how long it has printed, and when it was first filled |
+| `cartridges/<id>/slot`, `name`, `empty` | each cartridge's slot and name, for a cartridge PreFormServer also lists |
+| `events` | the newest five events of the last day, newest first |
+
+A path the printer has no reading for is left out. A Form Studio 1 on firmware
+1.1.1 sends the print before, and no temperature, tank, cartridge or event.
+A print run of status ERROR ends as unknown, because a Form Studio 1 reports
+some finished prints that way.
+
 ## Settings
 
 | key | default | what it does |
@@ -117,10 +134,13 @@ its id when the Dashboard first answers, usually within seconds.
 | `dashboard_client_id` | none | the Dashboard API client, empty reads no Dashboard |
 | `dashboard_client_secret` | none | its secret |
 | `dashboard_interval` | `1m` | how often the Dashboard is asked about each printer, at least `30s` |
+| `dashboard_events_interval` | `1m` | how often the Dashboard's events for each printer are read, at least `30s` |
 | `dashboard_url` | `https://api.formlabs.com` | the Web API, changed only for a test server |
 
-The Web API allows 1500 requests an hour for each user. At one a minute, one
-account covers 25 printers.
+The Web API allows 1500 requests an hour for each user. Each printer costs
+one request every `dashboard_interval` and one every
+`dashboard_events_interval`. At one a minute each, one account covers 12
+printers.
 
 | endpoint option | what it does |
 |---|---|

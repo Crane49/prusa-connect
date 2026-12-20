@@ -1,0 +1,117 @@
+{
+ "serial": "FormStudio1-ExampleDevice",
+ "alias": null,
+ "machine_type_id": "CLRK-1-2",
+ "printer_status": {
+  "status": "UNKNOWN",
+  "last_pinged_at": null,
+  "hopper_level": null,
+  "material_credit": null,
+  "hopper_material": "",
+  "last_modified": "2026-12-20T09:38:58.681808-05:00",
+  "current_temperature": null,
+  "current_print_run": null,
+  "form_cell": null,
+  "last_printer_cooldown_started": null,
+  "outer_boundary_offset_corrections": null,
+  "build_platform_contents": "BUILD_PLATFORM_CONTENTS_NOT_SUPPORTED",
+  "tank_mixer_state": "TANK_MIXER_STATE_NOT_SUPPORTED",
+  "ready_to_print": "READY_TO_PRINT_NOT_SUPPORTED",
+  "printer_capabilities": [
+   "AsymmetricEncryption",
+   "RunLengthEncoding",
+   "DieselGetStatusV3",
+   "LCompatibleFirmware",
+   "CameraTakePhotoWithLights",
+   "FormuleIdleRoutines",
+   "MCUSyncOnVelocityOrStateSupported",
+   "HasMaterialMetadataCheck",
+   "DieselGetStatusV4",
+   "DisplayLifetimeCheck",
+   "PregeneratedTimelapse",
+   "ResinPumpCheckInstallation",
+   "DebrisDetectZForceDelta",
+   "CameraReadBuildPlatform",
+   "BacklightFansInit",
+   "HasClerkHardwareWithDeletedMixerAndDeletedBPDetection",
+   "NonInterruptiveTimelapseSupported",
+   "OpenMaterialLicense"
+  ],
+  "printernet_capabilities": [
+   "PROTOCOL_METHOD_LIVE_VIEW_START",
+   "PROTOCOL_METHOD_CAPTURE_PHOTO",
+   "PROTOCOL_METHOD_S3_JOB_START",
+   "PROTOCOL_METHOD_TRIGGER_FULL_SYNC"
+  ],
+  "camera_status": "UNKNOWN",
+  "is_accepting_jobs": null,
+  "currently_running_job_heights": null
+ },
+ "cartridge_status": [],
+ "tank_status": {
+  "tank": null,
+  "last_modified": "2026-12-17T19:34:28.125090-05:00"
+ },
+ "group": {
+  "id": "8a0c7a3e-0000-4000-8000-0000000000f1",
+  "name": "Example printers"
+ },
+ "previous_print_run": {
+  "guid": "8a0c7a3e-0000-4000-8000-000000000002",
+  "name": "bracket_v3",
+  "printer": "FormStudio1-ExampleDevice",
+  "status": "FINISHED",
+  "using_open_mode": null,
+  "z_height_offset_mm": 0.0,
+  "print_started_at": "2026-12-20T08:22:49-05:00",
+  "print_finished_at": "2026-12-20T09:38:55-05:00",
+  "layer_count": 570,
+  "volume_ml": 38.4387615727479,
+  "material": "FLAPGR01",
+  "layer_thickness_mm": 0.1,
+  "currently_printing_layer": 569,
+  "estimated_duration_ms": 4206688,
+  "elapsed_duration_ms": 4680499,
+  "estimated_time_remaining_ms": 0,
+  "created_at": "2026-12-20T09:38:58.620879-05:00",
+  "print_run_success": null,
+  "firmware_version": "1.1.1-3226",
+  "cartridge": "0400000000c001",
+  "front_cartridge": null,
+  "back_cartridge": null,
+  "tank": "0400000000a001",
+  "cylinder": null,
+  "note": null,
+  "print_thumbnail": {
+   "thumbnail": "https://thumbnails.example/printrun/8a0c7a3e.png?AWSAccessKeyId=EXAMPLE&Signature=EXAMPLE&Expires=1797782914"
+  },
+  "post_print_photo_url": "https://photos.example/8a0c7a3e.jpg?AWSAccessKeyId=EXAMPLE&Signature=EXAMPLE&Expires=1797782914",
+  "user": {
+   "id": 0,
+   "username": "redacted",
+   "first_name": "redacted",
+   "last_name": "redacted",
+   "email": "redacted"
+  },
+  "user_custom_label": "",
+  "group": {
+   "id": "8a0c7a3e-0000-4000-8000-0000000000f1",
+   "name": "Example printers"
+  },
+  "adaptive_thickness": false,
+  "message": null,
+  "print_job": "8a0c7a3e-0000-4000-8000-0000000000a2",
+  "material_name": "Alpha Grey V1",
+  "print_settings_name": "Default",
+  "print_settings_code": "DEFAULT",
+  "form_auto_serial": null,
+  "form_auto_fw_version": null
+ },
+ "firmware_version": "",
+ "location": null,
+ "primed": false,
+ "physical_appearance": {
+  "is_founders_edition": true,
+  "shell_color_hex": "#B0CDE8"
+ }
+}
