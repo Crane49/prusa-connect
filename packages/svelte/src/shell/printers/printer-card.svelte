@@ -48,6 +48,7 @@
     notReportingTitleOf,
     printActivityOf,
   } from './presentation';
+  import StateLabel from './state-label.svelte';
   import type { PrinterCardProps } from './types';
 
   let {
@@ -180,7 +181,10 @@
                 title={notReportingTitleOf(row)}
                 class="min-w-28 shrink-0"
               >
-                {stateLabel}
+                <StateLabel
+                  label={stateLabel}
+                  since={notReportingTitleOf(row)}
+                />
               </Badge>
             {/if}
             <!-- A module's control for this printer (ADR-20261112-62y). A

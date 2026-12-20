@@ -7,9 +7,9 @@
   import {
     controlRefusedByOf,
     type CommandProjection,
+    holdingServerOf,
     LIFECYCLE_TRANSITIONS,
     projectCommand,
-    sourcePathOf,
     STATE_PATH,
     textAt,
     type UploadBlock,
@@ -112,6 +112,11 @@
       refusedBy: controlRefusedByOf(device),
     });
 
+  // A server above neither uploads nor deletes on a printer of a server
+  // below (ADR-20261219-3jt rule 14). It prints only from a shared folder.
+  const holder = $derived(holdingServerOf(device));
+  const remote = $derived(holder !== undefined);
+
   const allows = (verb: string): boolean =>
     commands.sending !== true && project(verb).kind === 'available';
 
@@ -130,6 +135,11 @@
   // Delete is never hidden: a refused one says why. The printer's own refusal
   // comes first, then the file's.
   const deleteRefusalOf = (entry: PrinterFileEntry): CommandControl => {
+    if (holder !== undefined)
+      return {
+        disabled: true,
+        reason: t('printerDetailFiles.delete.remote', { server: holder }),
+      };
     const control = commandControl(project(deleteVerb(entry)));
     if (control === undefined)
       return {
@@ -198,11 +208,8 @@
   });
 
   // The empty path is where the panel waits for the drives.
-  const canCreateFolder = $derived(!atRoot && allows(CREATE_FOLDER));
+  const canCreateFolder = $derived(!atRoot && !remote && allows(CREATE_FOLDER));
 
-  // A printer of a server below prints only from a shared folder, so nothing
-  // is uploaded to it from here (ADR-20261219-3jt).
-  const remote = $derived(sourcePathOf(device) !== undefined);
   // The taker itself rather than a flag.
   const dropzone = $derived(atRoot || remote ? undefined : onUpload);
 

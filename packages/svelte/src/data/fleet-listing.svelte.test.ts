@@ -8,7 +8,7 @@ import {
   STATE_PATH,
   textAt,
 } from '../domain/state-paths';
-import { fakeDevice, fakeRemoteDevice } from '../test/fakes';
+import { fakeDevice } from '../test/fakes';
 import {
   FleetListing,
   type FleetListingClient,
@@ -151,9 +151,11 @@ describe('FleetListing', () => {
     expect(listDevices.mock.lastCall?.[0]?.query).not.toHaveProperty('sort');
   });
 
-  it('sends the server filter, and the order by server unadvertised', async () => {
+  it('sends the server filter and the order by server', async () => {
     const listDevices = vi.fn<FleetListingClient['listDevices']>(() =>
-      Promise.resolve(pageOf([])),
+      Promise.resolve(
+        pageOf([], { sorts: [{ default_order: 'asc', field: 'source' }] }),
+      ),
     );
     const listing = new FleetListing({ listDevices });
     listing.setQuery({});
@@ -171,42 +173,6 @@ describe('FleetListing', () => {
       sort: 'source',
       order: 'desc',
     });
-  });
-
-  it('offers no server filter while no printer came from a server below', async () => {
-    const listing = new FleetListing({
-      listDevices: () => Promise.resolve(pageOf([row('a'), row('b')])),
-    });
-
-    listing.setQuery({});
-    await vi.runAllTimersAsync();
-
-    expect(listing.sources).toEqual([]);
-  });
-
-  it('offers this server and every server the pages named, and keeps them', async () => {
-    const pages = [
-      pageOf([row('a'), fakeRemoteDevice('z', ['brno', 'zabovresky'])]),
-      pageOf([fakeRemoteDevice('o', ['olomouc'])]),
-      pageOf([]),
-    ];
-    const listing = new FleetListing({
-      listDevices: () => Promise.resolve(pages.shift() ?? pageOf([])),
-    });
-
-    listing.setQuery({});
-    await vi.runAllTimersAsync();
-    expect(listing.sources).toEqual(['local', 'brno', 'brno/zabovresky']);
-
-    listing.setQuery({ page: 1 });
-    await vi.runAllTimersAsync();
-    const after = listing.sources;
-    expect(after).toEqual(['local', 'brno', 'brno/zabovresky', 'olomouc']);
-
-    listing.setQuery({ search: 'nothing' });
-    await vi.runAllTimersAsync();
-    // A page that names no new server leaves the reference alone.
-    expect(listing.sources).toBe(after);
   });
 
   it('reads a path as the server and each server above it', () => {

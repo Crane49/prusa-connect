@@ -11,7 +11,10 @@ import type { ReadonlyFleet } from '../../domain';
 import { LOCAL_SOURCE } from '../../data/fleet-listing.svelte';
 import { activeOf } from '../../domain';
 import { t } from '../../i18n';
-import { sourcePathText } from '../../primitives/source-path';
+import {
+  nameWithSourcePath,
+  sourcePathText,
+} from '../../primitives/source-path';
 import { type PrinterView, serversOf, tagsOf, viewOf } from './printers';
 
 /** One choice in a form: a value and the words that name it. */
@@ -80,10 +83,16 @@ export class FleetViews {
     })),
   );
 
-  /** Every printer by name, for a form. */
+  /**
+   * Every printer by name, for a form. A printer of a server below carries
+   * the server path, so two of one name read apart.
+   */
   readonly printers: readonly Option[] = $derived(
     this.views
-      .map((view) => ({ value: view.id, label: view.name }))
+      .map((view) => ({
+        value: view.id,
+        label: nameWithSourcePath(view.name, view.source),
+      }))
       .sort((a, b) => a.label.localeCompare(b.label)),
   );
 

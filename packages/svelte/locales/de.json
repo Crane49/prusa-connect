@@ -426,7 +426,7 @@
   "printers.sort.source": "Server",
   "dashboard.settings.server": "Server",
   "dashboard.settings.serverNone": "Alle Server",
-  "dashboard.settings.serverNote": "Ein Server darunter schließt jeden Server unter ihm ein.",
+  "dashboard.settings.serverNote": "Der gewählte Server schließt jeden Server unter ihm ein.",
   "command.refused.remoteControl": "Server {server} erlaubt keine Steuerung von den Servern darüber.",
   "printerDetailInfo.danger.sourced": "Dieser Drucker gehört zum Server {path}. Entferne ihn dort.",
   "printerDetailInfo.name.notSent": "Server {server} sendet den Namen dieses Druckers nicht. Aktualisiere den Server, um ihn hier umzubenennen.",
@@ -435,5 +435,7 @@
   "printerDetailStatus.shared.note": "Dieser Drucker gehört zu einem Server darunter. Er druckt Dateien aus einem freigegebenen Ordner im Speicher, und hier wird nichts auf ihn hochgeladen.",
   "printerDetailStatus.shared.open": "Speicher öffnen",
   "printerDetailCameras.remote.heading": "Kameras folgen",
-  "printerDetailCameras.remote.note": "Kameras von Druckern auf Servern darunter werden hier noch nicht angezeigt. Wir arbeiten daran."
+  "printerDetailCameras.remote.note": "Kameras von Druckern auf Servern darunter werden hier noch nicht angezeigt. Wir arbeiten daran.",
+  "printPicker.reason.notShared": "Ein Drucker des Servers {server} druckt nur Dateien aus einem freigegebenen Ordner. Gib zuerst den Ordner der Datei frei.",
+  "printerDetailFiles.delete.remote": "Lösche es auf dem Server {server}, zu dem dieser Drucker gehört."
 }

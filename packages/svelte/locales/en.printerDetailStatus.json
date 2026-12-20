@@ -37,6 +37,9 @@
   "printerDetailStatus.progress.label": "Print progress",
   "printerDetailStatus.progress.labelFor": "{name} progress",
   "printerDetailStatus.remaining": "{duration} left",
+  "printerDetailStatus.shared.heading": "Print a file",
+  "printerDetailStatus.shared.note": "This printer belongs to a server below. It prints files from a shared folder in Storage, and nothing is uploaded to it here.",
+  "printerDetailStatus.shared.open": "Open Storage",
   "printerDetailStatus.stop.confirm": "Stop print",
   "printerDetailStatus.stop.detail": "This stops the print now. Its progress is lost and it cannot be resumed.",
   "printerDetailStatus.stop.title": "Stop the current print?",
@@ -44,8 +47,5 @@
   "printerDetailStatus.transfer.label": "Uploading {name}",
   "printerDetailStatus.transfer.stop": "Stop",
   "printerDetailStatus.transfer.stopFor": "Stop {name}",
-  "printerDetailStatus.upload.heading": "Upload a file",
-  "printerDetailStatus.shared.heading": "Print a file",
-  "printerDetailStatus.shared.note": "This printer belongs to a server below. It prints files from a shared folder in Storage, and nothing is uploaded to it here.",
-  "printerDetailStatus.shared.open": "Open Storage"
+  "printerDetailStatus.upload.heading": "Upload a file"
 }

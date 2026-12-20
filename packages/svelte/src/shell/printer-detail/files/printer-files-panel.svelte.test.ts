@@ -1124,6 +1124,36 @@ describe('PrinterFilesPanel', () => {
       ).toHaveLength(0);
     });
 
+    // A server above neither uploads nor deletes there (ADR-20261219-3jt
+    // rule 14), even when the printer offers the verbs.
+    it('refuses Delete with the server that holds it, and offers no New folder', async () => {
+      await render(PrinterFilesPanel, {
+        props: props({
+          device: {
+            ...remote(),
+            capabilities: [
+              'core.command.start_print',
+              'core.command.delete_file',
+              'core.command.delete_folder',
+              'core.command.create_folder',
+            ],
+          },
+          files: source({ entries: [PLATE] }),
+        }),
+      });
+
+      await expect
+        .element(page.getByText('bracket.bgcode').first())
+        .toBeVisible();
+      expect(
+        page.getByRole('button', { name: 'New folder' }).elements(),
+      ).toHaveLength(0);
+      await expectDeleteRefused(
+        'bracket.bgcode',
+        'Delete it on the server zabovresky, which holds this printer.',
+      );
+    });
+
     it('says an empty root is empty and waits for nothing', async () => {
       await render(PrinterFilesPanel, {
         props: props({

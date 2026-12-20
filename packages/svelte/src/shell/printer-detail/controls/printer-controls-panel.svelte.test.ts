@@ -546,7 +546,7 @@ describe('PrinterControlsPanel', () => {
     for (const name of [/^Set extruder target/, /^Set bed target/]) {
       await expect
         .element(page.getByRole('button', { name }).first())
-        .toBeDisabled();
+        .toHaveAttribute('aria-disabled', 'true');
     }
     await expect
       .element(

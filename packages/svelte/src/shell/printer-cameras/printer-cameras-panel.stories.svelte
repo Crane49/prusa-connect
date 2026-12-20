@@ -64,6 +64,21 @@
   />
 </Story>
 
+<!-- A printer of a server below: its cameras are not served here yet, so the
+     tab says so, and nobody here manages them. -->
+<Story name="Printer Of A Server Below" asChild>
+  <PrinterCamerasPanel
+    deviceId={PRINTER}
+    printerName={PRINTER_NAME}
+    remote
+    cameras={[]}
+    loaded
+    {picturesOf}
+    settings={fakeSettings([])}
+    {pushUrlOf}
+  />
+</Story>
+
 <Story name="Loading" asChild>
   <PrinterCamerasPanel
     deviceId={PRINTER}

@@ -3629,14 +3629,16 @@
   "printers.sort.source": "Server",
   "dashboard.settings.server": "Server",
   "dashboard.settings.serverNone": "Všechny servery",
-  "dashboard.settings.serverNote": "Server níž zahrnuje i všechny servery pod ním.",
+  "dashboard.settings.serverNote": "Vybraný server zahrnuje i všechny servery pod ním.",
   "command.refused.remoteControl": "Server {server} nepovoluje ovládání ze serverů nad ním.",
   "printerDetailInfo.danger.sourced": "Tahle tiskárna patří serveru {path}. Odeber ji tam.",
-  "printerDetailInfo.name.notSent": "Server {server} neposílá jméno této tiskárny. Aktualizuj ho, ať ji můžeš přejmenovat odsud.",
+  "printerDetailInfo.name.notSent": "Server {server} neposílá název této tiskárny. Aktualizuj ho, ať ji můžeš přejmenovat odsud.",
   "printerAccess.parentControl": "Povolit ovládání ze serverů výše ({parent} a všech serverů nad ním)",
   "printerDetailStatus.shared.heading": "Tisk souboru",
   "printerDetailStatus.shared.note": "Tahle tiskárna patří serveru níže. Tiskne soubory ze sdílené složky v Úložišti a tady se na ni nic nenahrává.",
   "printerDetailStatus.shared.open": "Otevřít Úložiště",
   "printerDetailCameras.remote.heading": "Kamery připravujeme",
-  "printerDetailCameras.remote.note": "Kamery tiskáren ze serverů níže tu zatím nejsou vidět. Pracujeme na tom."
+  "printerDetailCameras.remote.note": "Kamery tiskáren ze serverů níže tu zatím nejsou vidět. Pracujeme na tom.",
+  "printPicker.reason.notShared": "Tiskárna serveru {server} tiskne jen soubory ze sdílené složky. Nejdřív nasdílej složku se souborem.",
+  "printerDetailFiles.delete.remote": "Smazat to jde jen na serveru {server}, kterému tiskárna patří."
 }

@@ -40,6 +40,7 @@
     severityBadgeVariant,
     stateBadgeVariant,
   } from '../../printers/presentation';
+  import StateLabel from '../../printers/state-label.svelte';
   import { t } from '../../../i18n';
   import { dashboardContext } from '../context';
   import type { Picture, PrinterField } from './config';
@@ -177,7 +178,7 @@
             title={notReportingTitleOf(view)}
             class="shrink-0"
           >
-            {stateLabel}
+            <StateLabel label={stateLabel} since={notReportingTitleOf(view)} />
           </Badge>
         {/if}
       </div>

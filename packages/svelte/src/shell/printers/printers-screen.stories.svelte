@@ -9,6 +9,7 @@
     fakeRemoteDevice,
     searchFilter,
     sortOf,
+    sourceFilter,
     stateFilter,
   } from '../../test/fakes';
   import LayersIcon from '@lucide/svelte/icons/layers';
@@ -161,9 +162,13 @@
   <PrintersScreen
     listing={fakeListing({
       ...ADVERTISED,
+      filters: [
+        ...ADVERTISED.filters,
+        sourceFilter(['local', 'brno', 'brno/zabovresky']),
+      ],
+      sorts: [...ADVERTISED.sorts, sortOf('source')],
       items: withServersBelow,
       total: withServersBelow.length,
-      sources: ['local', 'brno', 'brno/zabovresky'],
     })}
     printerCount={withServersBelow.length}
     {store}

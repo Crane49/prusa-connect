@@ -338,6 +338,13 @@ export const stateFilter = (values: readonly string[]): DeviceFilter => ({
   values: values.map((value) => ({ value, count: 1 })),
 });
 
+/** The server filter as the core advertises it: `local` and each path below. */
+export const sourceFilter = (values: readonly string[]): DeviceFilter => ({
+  param: 'source',
+  kind: 'multi',
+  values: values.map((value) => ({ value, count: 1 })),
+});
+
 export const searchFilter = (maxLength = 128): DeviceFilter => ({
   param: 'search',
   kind: 'text',
@@ -365,7 +372,6 @@ export const fakeListing = (
     total: items.length,
     filters: [],
     sorts: [],
-    sources: [],
     sort: 'urgency',
     order: 'asc',
     issues: FAKE_PAGE_REST.issues,

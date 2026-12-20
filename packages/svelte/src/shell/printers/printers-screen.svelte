@@ -63,8 +63,7 @@
     nearby,
   }: PrintersScreenProps = $props();
 
-  // The server order is the listing's own, not yet in the SDK's vocabulary.
-  type SortField = FleetListingSource['sorts'][number]['field'] | 'source';
+  type SortField = FleetListingSource['sorts'][number]['field'];
   let frameSort = $state<{ field: string; order: 'asc' | 'desc' }>({
     field: 'camera',
     order: 'asc',
@@ -108,6 +107,7 @@
     state: 'printers.state',
     model: 'printers.type',
     tag: 'printers.tags',
+    source: 'printers.filter.server',
   };
 
   const listingState = new ListingState<PrinterRow>({
@@ -176,7 +176,6 @@
     if (held === undefined) return undefined;
     const offered =
       listing.sorts.length === 0 ||
-      held.field === 'source' ||
       listing.sorts.some((one) => one.field === held.field);
 
     return offered ? held : undefined;
@@ -281,25 +280,15 @@
     listing.filters.find((one) => one.param === 'search'),
   );
 
-  // The server filter lists the servers the printers read so far came from.
-  // Only a fleet with printers of a server below has one.
-  const sourceFacet = $derived.by((): FacetDimension[] => {
-    if (listing.sources.length === 0) return [];
-    const values = [...listing.sources];
-
-    return [
-      {
-        id: SOURCE,
-        label: t('printers.filter.server'),
-        values,
-        selected: selectedOf(SOURCE, values),
-        onSelectedChange: (next: string[]) => {
-          choose(SOURCE, next);
-        },
-        labelFor: labelFor(SOURCE),
-      },
-    ];
-  });
+  // A fleet with no printer of a server below has no use for the server
+  // filter or the order by server.
+  const sourced = $derived(
+    listing.filters.some(
+      (one) =>
+        one.param === SOURCE &&
+        (one.values ?? []).some((entry) => entry.value !== LOCAL_SOURCE),
+    ),
+  );
 
   // The tag filter needs a host that keeps the chosen tags.
   $effect(() => {
@@ -308,6 +297,7 @@
         const label = FACET_LABEL_KEY[one.param];
         if (one.kind !== 'multi' || label === undefined) return [];
         if (one.param === 'tag' && tags === undefined) return [];
+        if (one.param === SOURCE && !sourced) return [];
         const values = (one.values ?? []).map((entry) => entry.value);
 
         return [
@@ -326,7 +316,6 @@
           },
         ];
       }),
-      ...sourceFacet,
     ]);
   });
 
@@ -360,16 +349,10 @@
       : listingState.page,
   );
 
-  // The server does not advertise the order by server, so it is offered
-  // whenever the server filter is.
   const sorts = $derived(
-    listing.sources.length === 0 ||
-      listing.sorts.some(({ field }) => (field as string) === 'source')
+    sourced
       ? listing.sorts
-      : [
-          ...listing.sorts,
-          { field: 'source' as const, default_order: 'asc' as const },
-        ],
+      : listing.sorts.filter(({ field }) => field !== SOURCE),
   );
 
   const sortChoices = $derived(

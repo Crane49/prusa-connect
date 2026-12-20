@@ -215,7 +215,9 @@
   const filamentOffered = $derived(
     [load, unload, change].some((verb) => verb.kind !== 'absent'),
   );
-  // Nothing in the menu may be sent by the person here, so it stays shut.
+  // The server below that holds the printer refuses every verb of the menu,
+  // so it stays shut and its trigger names why.
+  const filamentReasonId = $props.id();
   const filamentShut = $derived(
     [load, unload, change].every(
       (verb) => verb.kind === 'absent' || refusedOutright(verb),
@@ -630,8 +632,9 @@
           bind:open={
             () => filamentOpen,
             (open) => {
-              if (open) filamentOpen = true;
-              else shutFilament();
+              if (open) {
+                if (!filamentShut) filamentOpen = true;
+              } else shutFilament();
             }
           }
         >
@@ -645,7 +648,10 @@
                     {...trigger}
                     {...badge}
                     type="button"
-                    disabled={filamentShut}
+                    aria-disabled={filamentShut ? 'true' : undefined}
+                    aria-describedby={filamentShut
+                      ? filamentReasonId
+                      : undefined}
                     title={filamentShut ? filamentReason : undefined}
                   >
                     <SpoolIcon
@@ -664,6 +670,9 @@
               </Badge>
             {/snippet}
           </PopoverTrigger>
+          {#if filamentShut}
+            <span id={filamentReasonId} class="sr-only">{filamentReason}</span>
+          {/if}
           <!-- An extension's picker needs the width a position chip gives
                it, and more once it opens its details beside the list. -->
           <FilamentPopover

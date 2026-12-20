@@ -34,6 +34,7 @@
     notReportingTitleOf,
     stateBadgeVariant,
   } from './presentation';
+  import StateLabel from './state-label.svelte';
   import type { PrinterFrameProps } from './types';
 
   let { row, camera, cameras, workspace, rowEnd }: PrinterFrameProps = $props();
@@ -136,7 +137,10 @@
           title={notReportingTitleOf(row)}
           class="shrink-0"
         >
-          {t(PRINTER_STATE_LABEL_KEY[row.state])}
+          <StateLabel
+            label={t(PRINTER_STATE_LABEL_KEY[row.state])}
+            since={notReportingTitleOf(row)}
+          />
         </Badge>
       </span>
     </div>

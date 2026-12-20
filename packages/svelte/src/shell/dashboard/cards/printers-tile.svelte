@@ -28,6 +28,7 @@
     notReportingTitleOf,
     stateBadgeVariant,
   } from '../../printers/presentation';
+  import StateLabel from '../../printers/state-label.svelte';
   import { t } from '../../../i18n';
   import { dashboardContext } from '../context';
   import { printersSettings } from './config';
@@ -158,7 +159,10 @@
                   title={notReportingTitleOf(view)}
                   class="shrink-0 font-mono leading-none tracking-wide uppercase"
                 >
-                  {t(PRINTER_STATE_LABEL_KEY[view.state])}
+                  <StateLabel
+                    label={t(PRINTER_STATE_LABEL_KEY[view.state])}
+                    since={notReportingTitleOf(view)}
+                  />
                 </Badge>
               </span>
             </a>

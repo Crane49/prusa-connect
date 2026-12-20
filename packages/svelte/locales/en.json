@@ -9,6 +9,7 @@
   "command.refused.notPermitted": "You are not allowed to do this on this printer.",
   "command.refused.ownerOnly": "Only the printer's owner, or a person given this action on this printer, can do this. If the printer has no owner, an organization administrator can become the owner in the Access card on the Printer tab.",
   "command.refused.notReported": "This printer is not reporting yet.",
+  "command.refused.remoteControl": "Server {server} does not allow control from the servers above.",
   "command.refused.states": "This works when the printer is {states}.",
   "error.ui.data/TOO_LARGE": "A proxy in front of this server refused the request as too large",
   "error.ui.data/TOO_LARGE.action": "Raise the proxy's body limit to at least core.api.max_upload_size of this server: client_max_body_size in nginx, the proxy-body-size annotation of ingress-nginx, or maxRequestBodyBytes in Traefik. The server itself did not receive the request.",
@@ -113,6 +114,9 @@
   "primitives.selectFacet.noMatch": "No match for “{query}”",
   "primitives.selectFacet.search": "Search…",
   "primitives.selectFacet.searchLabel": "Search options",
+  "primitives.sourcePath.label": "Server",
+  "primitives.sourcePath.named": "{name} ({path})",
+  "primitives.sourcePath.title": "A printer of the server {path}",
   "primitives.stepper.label": "Progress",
   "primitives.stepper.of": "The steps of {title}",
   "primitives.stepper.step": "Step {at} of {count}",
@@ -197,8 +201,5 @@
   "state.STOPPED": "Stopped",
   "state.UNKNOWN": "Unknown",
   "state.notReporting": "Not reporting",
-  "table.resizeColumn": "Resize column",
-  "primitives.sourcePath.label": "Server",
-  "primitives.sourcePath.title": "A printer of the server {path}",
-  "command.refused.remoteControl": "Server {server} does not allow control from the servers above."
+  "table.resizeColumn": "Resize column"
 }

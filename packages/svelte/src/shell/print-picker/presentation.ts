@@ -5,7 +5,9 @@ import {
   controlRefusedByOf,
   isReporting,
   printerStateOf,
+  holdingServerOf,
   projectCommand,
+  sourcePathOf,
   STATE_PATH,
   textAt,
   type Device,
@@ -38,6 +40,7 @@ export const REASON_KEY = {
   noVerb: 'printPicker.reason.noVerb',
   locked: 'printPicker.reason.locked',
   noStorage: 'printPicker.reason.noStorage',
+  notShared: 'printPicker.reason.notShared',
 } as const;
 
 /**
@@ -76,6 +79,12 @@ export interface PrintTargetOptions {
    * is no USB drive in them. A file from this server has nowhere to land.
    */
   readonly noStorage?: readonly string[] | undefined;
+  /**
+   * True for a file of this server outside every folder it shares. A printer
+   * of a server below prints only from a shared folder (ADR-20261219-3jt
+   * rule 11), so it cannot take this file.
+   */
+  readonly unshared?: boolean | undefined;
 }
 
 /**
@@ -106,6 +115,10 @@ const reasonOf = (
   options: PrintTargetOptions,
 ): Reason | undefined => {
   if (!isReporting(device)) return { key: REASON_KEY.offline };
+  const server = holdingServerOf(device);
+  if (server !== undefined && options.unshared === true) {
+    return { key: REASON_KEY.notShared, server };
+  }
   if (options.noStorage?.includes(device.id) === true) {
     return { key: REASON_KEY.noStorage };
   }
@@ -159,6 +172,7 @@ export const printTargetOf = (
     id: device.id,
     model: device.model,
     name: device.name,
+    source: sourcePathOf(device),
     ready: reason === undefined,
     reasonKey: reason?.key,
     reasonStates: reason?.states,

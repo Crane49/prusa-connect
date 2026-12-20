@@ -19,6 +19,7 @@
     notReportingTitleOf,
     stateBadgeVariant,
   } from './presentation';
+  import StateLabel from './state-label.svelte';
   import type { PrinterFieldId, PrinterRow } from './types';
 
   let {
@@ -62,7 +63,10 @@
           title={row.retired ? undefined : notReportingTitleOf(row)}
           class="font-mono uppercase"
         >
-          {stateOf(row)}
+          <StateLabel
+            label={stateOf(row) ?? ''}
+            since={row.retired ? undefined : notReportingTitleOf(row)}
+          />
         </Badge>
       </span>
     {/snippet}

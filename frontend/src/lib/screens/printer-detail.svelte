@@ -539,8 +539,10 @@
     | undefined
   >(undefined);
 
+  // A server above neither uploads nor deletes on a printer of a server below
+  // (ADR-20261219-3jt rule 14), so no path here sends it a file.
   const onUpload = $derived(
-    intake === undefined && !straight
+    remote || (intake === undefined && !straight)
       ? undefined
       : (files: File[], directory: string, directories?: string[]) => {
           dropped = {
@@ -559,6 +561,16 @@
   $effect(() => {
     const request = slots?.registry.uploadFor(deviceId);
     if (request === undefined) return;
+    if (remote) {
+      untrack(() => {
+        slots?.registry.takeUpload(deviceId);
+        toast.error(t('app.printerDetail.remoteUpload.title'), {
+          description: t('app.printerDetail.remoteUpload.note'),
+        });
+      });
+
+      return;
+    }
     const block = uploadBlock;
     const to = drive;
     if (block === undefined && to === undefined) return;

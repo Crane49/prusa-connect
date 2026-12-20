@@ -119,9 +119,15 @@ describe('PrinterCard', () => {
       },
     });
 
+    const label = page.getByText('Offline', { exact: true });
+    await expect.element(label).toBeVisible();
+    expect(label.element().closest('[title]')?.getAttribute('title')).toMatch(
+      /^Not reporting since /,
+    );
+    // A title reaches a pointer only, so a screen reader is told in text.
     await expect
-      .element(page.getByText('Offline', { exact: true }))
-      .toHaveAttribute('title', expect.stringMatching(/^Not reporting since /));
+      .element(page.getByText(/^Not reporting since /))
+      .toHaveClass('sr-only');
   });
 
   it('draws the job and how far it has got', async () => {

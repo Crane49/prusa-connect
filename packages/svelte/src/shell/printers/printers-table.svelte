@@ -36,6 +36,7 @@
     TemperatureReading,
   } from '../../primitives';
   import { notReportingTitleOf, stateBadgeVariant } from './presentation';
+  import StateLabel from './state-label.svelte';
   import type { PrinterFieldId, PrinterRow } from './types';
 
   const DIRECTION = { asc: 'ascending', desc: 'descending' } as const;
@@ -152,7 +153,10 @@
                 variant={stateBadgeVariant(row.state)}
                 title={notReportingTitleOf(row)}
               >
-                {t(PRINTER_STATE_LABEL_KEY[row.state])}
+                <StateLabel
+                  label={t(PRINTER_STATE_LABEL_KEY[row.state])}
+                  since={notReportingTitleOf(row)}
+                />
               </Badge>
             {/if}
           </TableCell>

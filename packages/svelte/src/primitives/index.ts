@@ -501,6 +501,7 @@ export { Slider, type SliderProps, type SliderTone } from './slider';
 export { SliderField, type SliderFieldProps } from './slider-field';
 export { toast, Toaster, type ToasterProps } from './sonner';
 export {
+  nameWithSourcePath,
   SourcePath,
   type SourcePathProps,
   sourcePathText,

@@ -1435,8 +1435,9 @@ describe('TelemetryChips', () => {
     await expect.element(setButton()).not.toBeInTheDocument();
   });
 
-  // No state of the printer lifts a refusal of the person who asks, so the
-  // chips stay shut and their title says why.
+  // Nobody here lifts a refusal of the server below that holds the printer,
+  // so the chips stay shut, and a pointer, a keyboard and a screen reader
+  // all reach why. A refusal of this server opens the chip to say why.
   describe('refused to the person who asks', () => {
     const REMOTE =
       'Server zabovresky does not allow control from the servers above.';
@@ -1463,9 +1464,14 @@ describe('TelemetryChips', () => {
       });
 
       for (const chip of [nozzleChip(), bedChip()]) {
-        await expect.element(chip).toBeDisabled();
+        await expect.element(chip).toHaveAttribute('aria-disabled', 'true');
         await expect.element(chip).toHaveAttribute('title', REMOTE);
+        await expect.element(chip).toHaveAccessibleDescription(REMOTE);
       }
+      await nozzleChip().click({ force: true });
+      expect(
+        document.querySelector('[data-slot="popover-content"]'),
+      ).toBeNull();
     });
 
     it('shuts the filament menu of a printer whose server refuses control from above', async () => {
@@ -1481,11 +1487,16 @@ describe('TelemetryChips', () => {
         },
       });
 
-      await expect.element(materialChip()).toBeDisabled();
+      await expect
+        .element(materialChip())
+        .toHaveAttribute('aria-disabled', 'true');
       await expect.element(materialChip()).toHaveAttribute('title', REMOTE);
+      await expect.element(materialChip()).toHaveAccessibleDescription(REMOTE);
+      await materialChip().click({ force: true });
+      expect(document.querySelector('[data-part="filament-menu"]')).toBeNull();
     });
 
-    it('shuts the heaters of a person who may not operate the printer', async () => {
+    it('opens the heaters of a person who may not operate the printer, to say why', async () => {
       await render(TelemetryChips, {
         props: {
           telemetry: silent,
@@ -1494,13 +1505,16 @@ describe('TelemetryChips', () => {
         },
       });
 
-      await expect.element(nozzleChip()).toBeDisabled();
+      await expect.element(nozzleChip()).toBeEnabled();
       await expect
         .element(nozzleChip())
-        .toHaveAttribute(
-          'title',
-          'You are not allowed to do this on this printer.',
-        );
+        .not.toHaveAttribute('aria-disabled', 'true');
+      await nozzleChip().click();
+      await expect
+        .element(
+          page.getByText('You are not allowed to do this on this printer.'),
+        )
+        .toBeVisible();
     });
 
     // The server below lets the servers above in: the chips work as they

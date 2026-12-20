@@ -333,18 +333,15 @@ export const groupReason = (
   return first.kind === 'disabled' ? refusalText(first.reason) : undefined;
 };
 
-// The refusals of who asks, not of what the printer does: no state of the
-// printer lifts them, so an editor that would only say why stays shut.
-const STANDING_REFUSALS: ReadonlySet<string> = new Set([
-  'command.refused.remoteControl',
-  'command.refused.notPermitted',
-  'command.refused.ownerOnly',
-]);
-
-/** Whether the person here may not send the verb whatever the printer does. */
+/**
+ * Whether the server below that holds the printer refuses control from the
+ * servers above. Nobody here can lift that, so an editor that would only say
+ * why stays shut and names the reason on its trigger. A refusal of this
+ * server still opens the editor, which says why in place.
+ */
 export const refusedOutright = (projection: CommandProjection): boolean =>
   projection.kind === 'disabled' &&
-  STANDING_REFUSALS.has(projection.reason.key);
+  projection.reason.key === 'command.refused.remoteControl';
 
 /** Whether a control that is drawn can be pressed right now. */
 export const blocked = (

@@ -27,8 +27,8 @@
 
 <Story name="Unavailable" args={{ disabled: true }} />
 
-<!-- Refused to the person who asks: the trigger stays shut and its title
-     says why. -->
+<!-- Refused outright: the trigger stays shut but focusable, and its
+     description and title say why. -->
 <Story
   name="Refused"
   args={{

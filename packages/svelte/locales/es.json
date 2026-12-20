@@ -394,7 +394,7 @@
   "printers.sort.source": "Servidor",
   "dashboard.settings.server": "Servidor",
   "dashboard.settings.serverNone": "Todos los servidores",
-  "dashboard.settings.serverNote": "Un servidor de abajo incluye cada servidor bajo él.",
+  "dashboard.settings.serverNote": "El servidor elegido incluye todos los servidores que tiene debajo.",
   "command.refused.remoteControl": "El servidor {server} no permite el control desde los servidores superiores.",
   "printerDetailInfo.danger.sourced": "Esta impresora pertenece al servidor {path}. Quítala allí.",
   "printerDetailInfo.name.notSent": "El servidor {server} no envía el nombre de esta impresora. Actualiza el servidor para cambiarle el nombre desde aquí.",
@@ -403,5 +403,7 @@
   "printerDetailStatus.shared.note": "Esta impresora pertenece a un servidor inferior. Imprime archivos de una carpeta compartida en Almacenamiento, y aquí no se le sube nada.",
   "printerDetailStatus.shared.open": "Abrir Almacenamiento",
   "printerDetailCameras.remote.heading": "Las cámaras llegarán pronto",
-  "printerDetailCameras.remote.note": "Las cámaras de impresoras en servidores inferiores aún no se muestran aquí. Estamos trabajando en ello."
+  "printerDetailCameras.remote.note": "Las cámaras de impresoras en servidores inferiores aún no se muestran aquí. Estamos trabajando en ello.",
+  "printPicker.reason.notShared": "Una impresora del servidor {server} solo imprime archivos de una carpeta compartida. Comparte primero la carpeta del archivo.",
+  "printerDetailFiles.delete.remote": "Bórralo en el servidor {server}, al que pertenece esta impresora."
 }

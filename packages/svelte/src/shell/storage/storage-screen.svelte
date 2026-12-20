@@ -592,6 +592,7 @@
       name: entry.name,
       source: entry.path,
       storage: storage.storage,
+      shared: sharing?.sharedRoot(storage.storage, entry.path) !== undefined,
       thumbnailUrl: described?.thumbnailUrl,
     };
   });

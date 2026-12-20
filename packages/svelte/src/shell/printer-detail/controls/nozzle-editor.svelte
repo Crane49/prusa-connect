@@ -2,8 +2,8 @@
   The one editor of a head's temperature: the nozzle chip of the header, a head
   row of Controls and a row of the Tools table all draw it. A printer that
   refuses the value still opens the editor, which says why. A command on its
-  way disables it, and so does a refusal of the person who asks, which the
-  trigger's title names.
+  way disables it, and so does a server below that refuses control from the
+  servers above, which the trigger names as its description.
 -->
 <script lang="ts">
   import {

@@ -10,6 +10,9 @@
   printers and nowhere else, so `grid-cols-2` divides the row without measuring
   anything and the chosen half's underline spans its own half.
 
+  A printer of a server below names that server under its name, so two
+  printers of one name on two servers read apart.
+
   The halves keep the fleet's own order, so the second printer is still the
   second half. Drawing the shown printer first would move the control under the
   pointer to the other end of the row on every switch.
@@ -21,7 +24,7 @@
     type PrinterSeverityTier,
   } from '../../domain';
   import { t } from '../../i18n';
-  import { Badge, PrinterIcon } from '../../primitives';
+  import { Badge, PrinterIcon, SourcePath } from '../../primitives';
   import { printerRowOf, stateBadgeVariant } from '../printers/presentation';
   import type { PrinterSwitcherProps } from './types';
 
@@ -77,7 +80,10 @@
         reported={half.model}
         class="size-6 shrink-0 @lg/printer-switcher:size-8"
       />
-      <span class="min-w-0 truncate" title={half.name}>{half.name}</span>
+      <span class="flex min-w-0 flex-col items-start">
+        <span class="max-w-full truncate" title={half.name}>{half.name}</span>
+        <SourcePath path={half.source} class="max-w-full font-normal" />
+      </span>
       <span class="sr-only">{t(PRINTER_STATE_LABEL_KEY[half.state])}</span>
       {#if dot !== undefined}
         <span

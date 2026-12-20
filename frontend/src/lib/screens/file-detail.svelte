@@ -1,5 +1,6 @@
 <!-- One file of this server's own storage. -->
 <script lang="ts">
+  import { isReporting, sourcePathOf } from '@prusa/connect-ui/domain';
   import { FileDetailScreen, PrintDialog } from '@prusa/connect-ui/shell';
   import {
     FileView,
@@ -49,6 +50,19 @@
       .map((device) => device.id),
   );
   let printing = $state(false);
+
+  // A printer of a server below prints only from a shared folder, so the
+  // dialog needs the shares once there is such a printer.
+  const below = $derived(
+    devices.some((device) => sourcePathOf(device) !== undefined),
+  );
+  $effect(() => {
+    if (below) void ctx.fractalShares.load();
+  });
+  const shared = $derived(
+    ctx.fractalShares.on === true &&
+      ctx.fractalShares.sharedRoot(name, path) !== undefined,
+  );
 
   // The store owns both reads and stops the file read when the reader leaves.
   // The call is untracked because the store reads its own record of described
@@ -117,7 +131,7 @@
             // Only a printer that is here can be asked.
             void ctx.printerStorages.check(
               devices
-                .filter((device) => device.connected)
+                .filter((device) => isReporting(device))
                 .map((device) => device.id),
             );
           },
@@ -163,6 +177,7 @@
         name: entry.name,
         source: entry.path,
         storage: name,
+        shared,
         thumbnailUrl: description?.thumbnailUrl,
       }}
   {devices}

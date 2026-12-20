@@ -47,6 +47,7 @@
     retiredReasonOf,
     stateBadgeVariant,
   } from '../printers/presentation';
+  import StateLabel from '../printers/state-label.svelte';
   import { mayAdminister, renameRefusalOf } from './info/permission';
   import PrinterRename from './info/printer-rename.svelte';
   import PrinterSwitcher from './printer-switcher.svelte';
@@ -172,6 +173,16 @@
       : undefined,
   );
 
+  // When a printer stopped reporting, for the badge that says it does not.
+  const since = $derived(
+    device === undefined || retired
+      ? undefined
+      : notReportingTitleOf({
+          state,
+          notReportingSince: notReportingSinceOf(device),
+        }),
+  );
+
   // The server below that holds the printer refuses control from above.
   const controlRefusal = $derived.by(() => {
     const server =
@@ -288,14 +299,14 @@
       mono
       size="md"
       variant={retired ? 'secondary' : stateBadgeVariant(state)}
-      title={retired
-        ? undefined
-        : notReportingTitleOf({
-            state,
-            notReportingSince: notReportingSinceOf(device),
-          })}
+      title={since}
     >
-      {retired ? t('printers.retired') : t(PRINTER_STATE_LABEL_KEY[state])}
+      <StateLabel
+        label={retired
+          ? t('printers.retired')
+          : t(PRINTER_STATE_LABEL_KEY[state])}
+        {since}
+      />
     </Badge>
     <SourcePath path={device.source?.path} />
     {#if commands.readingDrive && !retired}
