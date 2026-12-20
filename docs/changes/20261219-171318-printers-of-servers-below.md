@@ -19,22 +19,20 @@
 - The Fractal module publishes each storage of a printer as `ContentStore1` on the node of the printer, so the server above lists its files and prints them. The module now requires `core-device.files`.
 - [sdk] A driver module reports changes of the files of a session with the `driver.files_changed` wire call. The host takes them as it takes the file changes of a local driver.
 - The Files tab of a printer of a server below shows a change of the files on the printer without a refresh. The Fractal module now requires `core-driver.files_changed`.
-- [sdk] `driverwire.WithdrawParams` carries `Here`. The host refuses an announce whose key names no server between here and the device.
-- [sdk] The host refuses `driver.files_changed` for a session that cannot list files, or for a path that leaves its storage. A module logs the refusal of an older host once.
+- [sdk] `driverwire.WithdrawParams` carries `Here`, and the host refuses an announce whose key names no server between here and the device, and file changes a session cannot list. It also refuses a file change whose path leaves its storage, and a module logs the refusal of an older host once.
 - [sdk] A Fractal node that revokes a child removes it from every shadow above with `LOS.removed`.
-- `PUT /api/v1/devices/{device_id}/node-control` lets the servers above control a printer in one call. It keeps the storage grant while any printer still needs it.
-- The printer switcher, the Jobs page, the print dialog and the printer choice of a dashboard card show the server path of a printer of a server below.
+- The printer switcher, the Jobs page, the print dialog and dashboard cards show the server path of a printer of a server below. The print dialog refuses such a printer a file outside a shared folder, and it takes no upload or delete. The dialog gives the reason.
+- A print on a printer of a server below shows its file, and how it ended, on the servers above.
 
 ### Changed
 - A printer of a server below offers no upload. Its Now tab says it prints from a shared folder and links to Storage. Its Files tab shows an empty root, not a request to put in a USB drive.
 - The Cameras tab of a printer of a server below says its cameras are not shown here yet. It offers no camera to add.
-- A link module is limited in how many printers it adds and keeps, and in how much history it brings. A server below named `local` is refused.
-- Renaming a printer of a server below answers 409 or 503 when the server below cannot take it, not 500.
+- A link module is limited in how many printers it adds and keeps. Renaming a printer of a server below answers 409 or 503 instead of 500. Letting a server above control a printer is one call, `PUT /api/v1/devices/{device_id}/node-control`. That call keeps the storage grant while any printer still needs it. A link module is also limited in how much history it brings, and a server below named `local` is refused.
 - A printer of a server below brings the history this server lacks on every arrival, not only the first time.
-- The Fractal module removes a printer from the servers above when its own server retires it or when the server below is revoked. It keeps a printer that is away with the time it was last seen, and it reports a change the server below refuses.
+- The Fractal module removes a printer from the servers above when its server retires it or the server below is revoked. It keeps a printer that is away with the time it was last seen, and reports a change the server below refuses.
+- Turning off control from above reaches the servers above while the printer is offline too.
 - The Fractal module stops publishing the files of a printer when the server above may no longer operate it.
 - The Server filter of the Printers page counts every server below over the whole fleet. It shows only when the fleet holds a printer of a server below.
-- The print dialog refuses a printer of a server below for a file outside a shared folder, and gives the reason.
 - A printer of a server below takes no file from an extension. Its Files tab offers no Delete and no New folder.
 - The heater chips and the filament menu are shut only for a printer whose server below does not allow control from above. A keyboard or a screen reader reaches the reason. A printer of this server opens them again to say why.
 - Screen readers read since when a printer stopped reporting.
