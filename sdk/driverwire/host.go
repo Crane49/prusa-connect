@@ -90,8 +90,11 @@ func (c *Client) Connect(
 		return nil, fmt.Errorf("driverwire: %s: read the answer: %w", MethodConnect, err)
 	}
 
+	s.mu.Lock()
 	s.identity = connected.Identity
 	s.caps, s.epoch = s.held(connected.Capabilities), connected.Epoch
+	s.parts, s.answered = connected.Parts, true
+	s.mu.Unlock()
 
 	go func() {
 		select {
@@ -158,11 +161,22 @@ func (c *Client) filesChanged(_ context.Context, call wirerpc.Call) (any, error)
 		if change.File.Path == "" || len(change.File.Path) > MaxPathBytes {
 			return nil, &wirerpc.Error{Code: wirerpc.CodeInvalidParams, Message: "a change names no file path"}
 		}
+
+		if connectorapi.PathEscapes(change.File.Path) {
+			return nil, &wirerpc.Error{
+				Code:    wirerpc.CodeInvalidParams,
+				Message: "a change names a path that leaves its storage",
+			}
+		}
 	}
 
 	s, err := c.find(params.Session)
 	if err != nil {
 		return nil, err
+	}
+
+	if s.listsNoFiles() {
+		return nil, wireError(ErrNotSupported)
 	}
 
 	for _, change := range params.Changes {
@@ -288,6 +302,20 @@ type remoteSession struct {
 	files    chan connectorapi.FileChange
 	ended    bool
 	done     chan struct{}
+	// parts is what the module's answer to MethodConnect said the session
+	// has, and answered is whether that answer has been read. A file change
+	// can arrive before it.
+	parts    Parts
+	answered bool
+}
+
+// listsNoFiles reports a session whose module said it has no Files part. A
+// change for such a session names a printer the host cannot list.
+func (s *remoteSession) listsNoFiles() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.answered && !s.parts.Files
 }
 
 // held narrows a set the module reports to the profile the host connected

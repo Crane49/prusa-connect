@@ -3,6 +3,7 @@ package driverwire
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -216,8 +217,12 @@ func (m *Module) pump(id SessionID, one *held) {
 }
 
 // pumpFiles sends one session's file changes to the host until the module
-// stops serving the session.
+// stops serving the session. A host older than MethodFilesChanged does not
+// serve it, so after the first refusal the changes of this session are read
+// and dropped, and the refusal is logged once.
 func (m *Module) pumpFiles(id SessionID, one *held, changes <-chan connectorapi.FileChange) {
+	unserved := false
+
 	for {
 		var batch []connectorapi.FileChange
 
@@ -238,8 +243,33 @@ func (m *Module) pumpFiles(id SessionID, one *held, changes <-chan connectorapi.
 			}
 		}
 
-		m.report(MethodFilesChanged, FilesChangedParams{Session: id, Changes: batch})
+		if !unserved {
+			unserved = m.reportFiles(FilesChangedParams{Session: id, Changes: batch})
+		}
 	}
+}
+
+// reportFiles sends one batch of file changes, and reports true when the host
+// does not serve MethodFilesChanged.
+func (m *Module) reportFiles(params FilesChangedParams) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
+	defer cancel()
+
+	_, err := m.host.Call(ctx, MethodFilesChanged, params)
+	if err == nil {
+		return false
+	}
+
+	if coded, ok := errors.AsType[*wirerpc.Error](err); ok && coded.Code == wirerpc.CodeMethodNotFound {
+		m.log.WarnContext(ctx, "driverwire: the host does not take file changes, so this session sends none",
+			"method", MethodFilesChanged, "session", params.Session)
+
+		return true
+	}
+
+	m.log.WarnContext(ctx, "driverwire: the host did not take a report", "method", MethodFilesChanged, "err", err)
+
+	return false
 }
 
 // report makes one call on the host and logs a failure. A report is never

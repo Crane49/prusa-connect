@@ -200,6 +200,8 @@ func TestAModuleCannotAnnounceOverTheLimits(t *testing.T) {
 		"an empty segment":     {Key: "hq//printer", Here: "hq"},
 		"a trailing slash":     {Key: "hq/printer/", Here: "hq"},
 		"a control character":  {Key: "hq/print\ner", Here: "hq"},
+		"no server below here": {Key: "hq/printer", Here: "hq"},
+		"one segment, no here": {Key: "printer"},
 	} {
 		if err := s.module.Announce(t.Context(), params); err == nil {
 			t.Errorf("%s: the host took it", name)
@@ -207,8 +209,9 @@ func TestAModuleCannotAnnounceOverTheLimits(t *testing.T) {
 	}
 
 	for name, params := range map[string]driverwire.WithdrawParams{
-		"an empty key":      {Key: "", Reason: driverwire.WithdrawLost},
-		"an unknown reason": {Key: zabovreskyPrinter, Reason: "moved"},
+		"an empty key":         {Key: "", Reason: driverwire.WithdrawLost},
+		"an unknown reason":    {Key: zabovreskyPrinter, Reason: "moved"},
+		"a key not below here": {Key: zabovreskyPrinter, Reason: driverwire.WithdrawGone, Here: "praha"},
 	} {
 		if err := s.module.Withdraw(t.Context(), params); err == nil {
 			t.Errorf("%s: the host took it", name)

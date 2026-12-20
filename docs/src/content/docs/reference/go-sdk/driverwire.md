@@ -330,7 +330,8 @@ type AnnounceParams struct {
     Key string `json:"key"`
     // Here is this server's own path in the module's tree, such as hq. The
     // host shows the part of Key between Here and the last segment as the
-    // path of the server that holds the device.
+    // path of the server that holds the device, so Key has at least two
+    // segments below Here.
     Here string `json:"here"`
 }
 ```
@@ -680,6 +681,11 @@ Storages is the answer to MethodStorages.
 type WithdrawParams struct {
     Key    string         `json:"key"`
     Reason WithdrawReason `json:"reason"`
+    // Here is this server's own path in the module's tree, as the announce of
+    // the key carried it. The host then matches the key exactly. A module
+    // that leaves it empty is matched on the end of the key, which can name
+    // another server's printer with the same last segments.
+    Here string `json:"here,omitempty"`
 }
 ```
 

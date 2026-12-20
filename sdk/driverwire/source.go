@@ -90,10 +90,12 @@ func (a *announced) withdraw(ctx context.Context, call wirerpc.Call) (any, error
 	}
 
 	switch {
-	case params.Key == "" || len(params.Key) > MaxPathBytes:
+	case params.Key == "" || len(params.Key) > MaxPathBytes || len(params.Here) > MaxPathBytes:
 		return nil, &wirerpc.Error{Code: wirerpc.CodeInvalidParams, Message: "the key is empty or over the limit"}
 	case params.Reason != WithdrawLost && params.Reason != WithdrawGone:
 		return nil, &wirerpc.Error{Code: wirerpc.CodeInvalidParams, Message: "the reason is not lost or gone"}
+	case params.Here != "" && !strings.HasPrefix(params.Key, params.Here+"/"):
+		return nil, &wirerpc.Error{Code: wirerpc.CodeInvalidParams, Message: "the key is not below here"}
 	}
 
 	if err = a.source.Withdraw(ctx, params); err != nil {
@@ -114,7 +116,9 @@ func (a *announced) forget(key string) {
 
 // refuseAnnounce says what is wrong with an announce, and is empty for one
 // the host takes. The key and here are paths of segments joined by a slash,
-// and the key is below here, because the host shows the segments between them.
+// and the key is at least two segments below here: the host shows the
+// segments between them as the server that holds the device, and a key with
+// none would read as a printer connected to the host itself.
 func refuseAnnounce(params AnnounceParams) string {
 	switch {
 	case len(params.Key) > MaxPathBytes || len(params.Here) > MaxPathBytes:
@@ -125,6 +129,8 @@ func refuseAnnounce(params AnnounceParams) string {
 		return "here is not a path of segments"
 	case params.Here != "" && !strings.HasPrefix(params.Key, params.Here+"/"):
 		return "the key is not below here"
+	case !strings.Contains(strings.TrimPrefix(params.Key, params.Here+"/"), "/"):
+		return "the key names no server between here and the device"
 	}
 
 	return ""

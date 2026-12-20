@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"sync"
@@ -201,7 +202,7 @@ func TestAContentThatCannotOpenIsAnErrorOnTheWire(t *testing.T) {
 func TestAFileChangeCrossesTheWire(t *testing.T) {
 	t.Parallel()
 
-	driver := &memDriver{}
+	driver := &memDriver{listing: true}
 	session := connect(t, overTheWire(t, driver))
 
 	watch, ok := session.(interface {
@@ -222,6 +223,123 @@ func TestAFileChangeCrossesTheWire(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the file change never reached the host")
 	}
+}
+
+// The host refuses a file change for a session whose module said it has no
+// Files part, and a change whose path leaves its storage, before the host's
+// session sees either.
+func TestTheHostRefusesAFileChangeItCannotList(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		listing bool
+		path    string
+	}{
+		"a session with no files part": {listing: false, path: "usb/box.bgcode"},
+		"a path that leaves storage":   {listing: true, path: "usb/../secret"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			wire := overTheWire(t, &memDriver{listing: tc.listing})
+			connect(t, wire)
+
+			params, err := json.Marshal(driverwire.FilesChangedParams{
+				Session: 1, Changes: []connectorapi.FileChange{{File: connectorapi.File{Path: tc.path}}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			handler := wire.(*remote).client.Handlers()[driverwire.MethodFilesChanged]
+			call := wirerpc.Call{Method: driverwire.MethodFilesChanged, Params: params}
+			if _, err = handler(t.Context(), call); err == nil {
+				t.Fatal("the host took the change")
+			}
+		})
+	}
+}
+
+// A module on a host older than MethodFilesChanged is refused with method
+// not found. It logs that once for the session and not once per batch.
+func TestAnOlderHostRefusingFileChangesIsLoggedOnce(t *testing.T) {
+	t.Parallel()
+
+	hostEnd, childEnd := duplex(t)
+	hostMethods, childMethods := wirerpc.Methods{}, wirerpc.Methods{}
+
+	host, err := wirerpc.NewConn(hostEnd, wirerpc.Options{Role: wirerpc.RoleHost, Methods: hostMethods})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	child, err := wirerpc.NewConn(childEnd, wirerpc.Options{Role: wirerpc.RoleChild, Methods: childMethods})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	driver := &memDriver{listing: true}
+	warned := &warnings{}
+	client := driverwire.NewClient()
+	module := driverwire.NewModule(child, slog.New(warned))
+
+	if err = module.Use(driver); err != nil {
+		t.Fatal(err)
+	}
+
+	maps.Copy(hostMethods, client.Handlers())
+	delete(hostMethods, driverwire.MethodFilesChanged)
+	maps.Copy(childMethods, module.Handlers())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		module.Close()
+		cancel()
+	})
+
+	go func() { _ = host.Serve(ctx) }()
+	go func() { _ = child.Serve(ctx) }()
+
+	connect(t, &remote{baseline: driver.Baseline(), client: client, peer: host, gone: host.Done()})
+
+	// The files channel holds one change, so each send returns only once the
+	// change before it was taken, and every change but the last was reported.
+	change := connectorapi.FileChange{File: connectorapi.File{Path: "usb/box.bgcode"}}
+	for range 5 {
+		driver.last().files <- change
+	}
+
+	if got := warned.count(); got != 1 {
+		t.Fatalf("the refusal was logged %d times, want once", got)
+	}
+}
+
+// warnings counts the warnings a logger writes.
+type warnings struct {
+	mu   sync.Mutex
+	seen int
+}
+
+func (*warnings) Enabled(context.Context, slog.Level) bool { return true }
+
+func (w *warnings) Handle(_ context.Context, record slog.Record) error {
+	if record.Level == slog.LevelWarn {
+		w.mu.Lock()
+		w.seen++
+		w.mu.Unlock()
+	}
+
+	return nil
+}
+
+func (w *warnings) WithAttrs([]slog.Attr) slog.Handler { return w }
+func (w *warnings) WithGroup(string) slog.Handler      { return w }
+
+func (w *warnings) count() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return w.seen
 }
 
 func TestASessionEndsWithItsModule(t *testing.T) {
@@ -320,9 +438,11 @@ func overTheWireGone(t *testing.T, driver *memDriver, gone <-chan struct{}) conn
 	return &remote{baseline: driver.Baseline(), client: client, peer: host, gone: gone}
 }
 
-// memDriver is a printer that lives in memory.
+// memDriver is a printer that lives in memory. A listing one has the Files
+// part.
 type memDriver struct {
-	offset int64
+	offset  int64
+	listing bool
 
 	mu       sync.Mutex
 	sessions []*memSession
@@ -346,7 +466,22 @@ func (d *memDriver) Connect(
 	d.sessions = append(d.sessions, s)
 	d.mu.Unlock()
 
+	if d.listing {
+		return listingSession{s}, nil
+	}
+
 	return s, nil
+}
+
+// listingSession is a memSession with the Files part and no storage.
+type listingSession struct{ *memSession }
+
+func (listingSession) Storages(context.Context) ([]connectorapi.Storage, error) {
+	return []connectorapi.Storage{}, nil
+}
+
+func (listingSession) List(context.Context, string) (connectorapi.Listing, error) {
+	return connectorapi.Listing{}, nil
 }
 
 func (d *memDriver) last() *memSession {
