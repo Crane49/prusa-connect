@@ -60,6 +60,9 @@ describe('resinOf', () => {
       '/formlabs/previous/name': 'bracket_v3',
       '/formlabs/previous/outcome': 'unknown',
       '/formlabs/previous/finished_at': '2026-12-20T09:38:55-05:00',
+      '/formlabs/previous/volume_ml': 37.8,
+      '/formlabs/previous/layer_count': 577,
+      '/formlabs/print/volume_ml': 12.4,
       '/formlabs/events': [
         { at: '2026-12-20T09:38:55-05:00', label: 'Print finished' },
         'not an event',
@@ -78,7 +81,10 @@ describe('resinOf', () => {
       name: 'bracket_v3',
       outcome: 'unknown',
       finishedAt: '2026-12-20T09:38:55-05:00',
+      volumeMl: 37.8,
+      layerCount: 577,
     });
+    expect(resin?.printVolumeMl).toBe(12.4);
     // A string and an event with no words are not shown.
     expect(resin?.events).toEqual([
       { at: '2026-12-20T09:38:55-05:00', label: 'Print finished' },

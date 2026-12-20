@@ -21,6 +21,9 @@ export const RESIN_TANK_PRINT_TIME_PATH = '/formlabs/tank/print_time_s';
 export const RESIN_PREVIOUS_NAME_PATH = '/formlabs/previous/name';
 export const RESIN_PREVIOUS_OUTCOME_PATH = '/formlabs/previous/outcome';
 export const RESIN_PREVIOUS_FINISHED_PATH = '/formlabs/previous/finished_at';
+export const RESIN_PREVIOUS_VOLUME_PATH = '/formlabs/previous/volume_ml';
+export const RESIN_PREVIOUS_LAYERS_PATH = '/formlabs/previous/layer_count';
+export const RESIN_PRINT_VOLUME_PATH = '/formlabs/print/volume_ml';
 export const RESIN_EVENTS_PATH = '/formlabs/events';
 
 /** One resin cartridge, by the id the printer reads off it. */
@@ -45,6 +48,9 @@ export interface ResinPreviousPrint {
   readonly outcome?: string | undefined;
   /** When it ended, as the Dashboard wrote it. */
   readonly finishedAt?: string | undefined;
+  /** The resin it used, in millilitres. */
+  readonly volumeMl?: number | undefined;
+  readonly layerCount?: number | undefined;
 }
 
 /** One event the Formlabs Dashboard recorded for the printer. */
@@ -65,6 +71,8 @@ export interface Resin {
   readonly printMaterial?: string | undefined;
   readonly layer?: number | undefined;
   readonly layerCount?: number | undefined;
+  /** The resin the current print uses, in millilitres, as PreForm planned it. */
+  readonly printVolumeMl?: number | undefined;
   /** The printer's temperature in degrees Celsius. */
   readonly temperature?: number | undefined;
   readonly tankName?: string | undefined;
@@ -113,6 +121,8 @@ const previousOf = (device: Device): ResinPreviousPrint | undefined => {
     name,
     outcome: textAt(device, RESIN_PREVIOUS_OUTCOME_PATH),
     finishedAt: textAt(device, RESIN_PREVIOUS_FINISHED_PATH),
+    volumeMl: numberAt(device, RESIN_PREVIOUS_VOLUME_PATH),
+    layerCount: numberAt(device, RESIN_PREVIOUS_LAYERS_PATH),
   };
 };
 
@@ -164,6 +174,7 @@ export const resinOf = (device: Device | undefined): Resin | undefined => {
     printMaterial: textAt(device, RESIN_PRINT_MATERIAL_PATH),
     layer: numberAt(device, RESIN_PRINT_LAYER_PATH),
     layerCount: numberAt(device, RESIN_PRINT_LAYER_COUNT_PATH),
+    printVolumeMl: numberAt(device, RESIN_PRINT_VOLUME_PATH),
     temperature: numberAt(device, RESIN_TEMPERATURE_PATH),
     tankName: textAt(device, RESIN_TANK_NAME_PATH),
     tankPrintSeconds: numberAt(device, RESIN_TANK_PRINT_TIME_PATH),

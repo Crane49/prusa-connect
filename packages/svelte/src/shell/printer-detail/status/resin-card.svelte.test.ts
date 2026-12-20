@@ -91,12 +91,20 @@ describe('ResinCard', () => {
       '/formlabs/previous/name': 'bracket_v3',
       '/formlabs/previous/outcome': 'unknown',
       '/formlabs/previous/finished_at': '2026-12-20T09:38:55-05:00',
+      '/formlabs/previous/volume_ml': 37.8,
+      '/formlabs/previous/layer_count': 577,
+      '/formlabs/print/volume_ml': 12.4,
       '/formlabs/events': [
         { at: '2026-12-20T09:38:55-05:00', label: 'Print finished' },
       ],
     };
 
     await render(ResinCard, { props: { device } });
+
+    await expect.element(page.getByText('Resin this print uses')).toBeVisible();
+    await expect.element(page.getByText('12 mL')).toBeVisible();
+    await expect.element(page.getByText('38 mL')).toBeVisible();
+    await expect.element(page.getByText('577 layers')).toBeVisible();
 
     await expect.element(page.getByText('31.3°C')).toBeVisible();
     await expect.element(page.getByText('Grey tank')).toBeVisible();
