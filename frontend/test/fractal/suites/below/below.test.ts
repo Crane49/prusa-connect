@@ -107,7 +107,7 @@ describe('the printers of the servers below hq', () => {
           path: { device_id: onHq },
         });
 
-        return storages.items.map((one) => one.name);
+        return (storages.items ?? []).map((one) => one.name);
       }, SETTLE)
       .toEqual(['usb']);
 
@@ -121,7 +121,7 @@ describe('the printers of the servers below hq', () => {
           query: { path: 'usb/examples' },
         });
 
-        return listing.items.map((one) => one.path);
+        return (listing.items ?? []).map((one) => one.path);
       }, SETTLE)
       .toEqual(['usb/examples/benchy.bgcode']);
   });
