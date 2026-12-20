@@ -15,6 +15,13 @@ export const RESIN_CARTRIDGES_ROOT = '/formlabs/cartridges/';
 export const RESIN_PRINT_MATERIAL_PATH = '/formlabs/print/material_name';
 export const RESIN_PRINT_LAYER_PATH = '/formlabs/print/layer';
 export const RESIN_PRINT_LAYER_COUNT_PATH = '/formlabs/print/layer_count';
+export const RESIN_TEMPERATURE_PATH = '/formlabs/temperature';
+export const RESIN_TANK_NAME_PATH = '/formlabs/tank/name';
+export const RESIN_TANK_PRINT_TIME_PATH = '/formlabs/tank/print_time_s';
+export const RESIN_PREVIOUS_NAME_PATH = '/formlabs/previous/name';
+export const RESIN_PREVIOUS_OUTCOME_PATH = '/formlabs/previous/outcome';
+export const RESIN_PREVIOUS_FINISHED_PATH = '/formlabs/previous/finished_at';
+export const RESIN_EVENTS_PATH = '/formlabs/events';
 
 /** One resin cartridge, by the id the printer reads off it. */
 export interface ResinCartridge {
@@ -24,6 +31,27 @@ export interface ResinCartridge {
   readonly volumeMl?: number | undefined;
   /** What is left, in millilitres, as the printer last reported. */
   readonly remainingMl?: number | undefined;
+  /** The slot the cartridge sits in, in the printer's own word. */
+  readonly slot?: string | undefined;
+  /** The resin's name, such as Grey V5. */
+  readonly name?: string | undefined;
+  readonly empty?: boolean | undefined;
+}
+
+/** The print before the one on the printer, as the Formlabs Dashboard has it. */
+export interface ResinPreviousPrint {
+  readonly name: string;
+  /** finished, cancelled or unknown. */
+  readonly outcome?: string | undefined;
+  /** When it ended, as the Dashboard wrote it. */
+  readonly finishedAt?: string | undefined;
+}
+
+/** One event the Formlabs Dashboard recorded for the printer. */
+export interface ResinEvent {
+  readonly at?: string | undefined;
+  readonly label?: string | undefined;
+  readonly message?: string | undefined;
 }
 
 /** The resin side of a printer: its own status word, tank and cartridges. */
@@ -37,6 +65,14 @@ export interface Resin {
   readonly printMaterial?: string | undefined;
   readonly layer?: number | undefined;
   readonly layerCount?: number | undefined;
+  /** The printer's temperature in degrees Celsius. */
+  readonly temperature?: number | undefined;
+  readonly tankName?: string | undefined;
+  /** How long the tank has printed, in seconds. */
+  readonly tankPrintSeconds?: number | undefined;
+  readonly previous?: ResinPreviousPrint | undefined;
+  /** The newest events first, or `undefined` when there are none. */
+  readonly events?: readonly ResinEvent[] | undefined;
 }
 
 /** The cartridges in the tree, ordered by id so the list does not move. */
@@ -58,8 +94,54 @@ const cartridgesOf = (device: Device): ResinCartridge[] => {
       material: textAt(device, `${at}material`),
       volumeMl: numberAt(device, `${at}volume_ml`),
       remainingMl: numberAt(device, `${at}remaining_ml`),
+      slot: textAt(device, `${at}slot`),
+      name: textAt(device, `${at}name`),
+      empty:
+        typeof device.state[`${at}empty`] === 'boolean'
+          ? (device.state[`${at}empty`] as boolean)
+          : undefined,
     };
   });
+};
+
+/** The previous print, or `undefined` when the tree names none. */
+const previousOf = (device: Device): ResinPreviousPrint | undefined => {
+  const name = textAt(device, RESIN_PREVIOUS_NAME_PATH);
+  if (name === undefined) return undefined;
+
+  return {
+    name,
+    outcome: textAt(device, RESIN_PREVIOUS_OUTCOME_PATH),
+    finishedAt: textAt(device, RESIN_PREVIOUS_FINISHED_PATH),
+  };
+};
+
+const textOf = (value: unknown): string | undefined =>
+  typeof value === 'string' && value !== '' ? value : undefined;
+
+/**
+ * The events in the tree. The driver writes them as one list, and an entry
+ * that is not an object is skipped rather than trusted.
+ */
+const eventsOf = (device: Device): ResinEvent[] | undefined => {
+  const value = device.state[RESIN_EVENTS_PATH];
+  if (!Array.isArray(value)) return undefined;
+
+  const events = value
+    .filter(
+      (entry): entry is Record<string, unknown> =>
+        typeof entry === 'object' && entry !== null,
+    )
+    .map((entry) => ({
+      at: textOf(entry.at),
+      label: textOf(entry.label),
+      message: textOf(entry.message),
+    }))
+    .filter(
+      (event) => event.label !== undefined || event.message !== undefined,
+    );
+
+  return events.length > 0 ? events : undefined;
 };
 
 /**
@@ -82,6 +164,11 @@ export const resinOf = (device: Device | undefined): Resin | undefined => {
     printMaterial: textAt(device, RESIN_PRINT_MATERIAL_PATH),
     layer: numberAt(device, RESIN_PRINT_LAYER_PATH),
     layerCount: numberAt(device, RESIN_PRINT_LAYER_COUNT_PATH),
+    temperature: numberAt(device, RESIN_TEMPERATURE_PATH),
+    tankName: textAt(device, RESIN_TANK_NAME_PATH),
+    tankPrintSeconds: numberAt(device, RESIN_TANK_PRINT_TIME_PATH),
+    previous: previousOf(device),
+    events: eventsOf(device),
   };
 };
 

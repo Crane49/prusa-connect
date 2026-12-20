@@ -1,7 +1,7 @@
 <!--
-  The resin side of a resin printer: the printer's own status word, the resin
-  in the tank, how much is left in each cartridge, and the layer the print is
-  on. Nothing is drawn for a printer that reports no resin, which is every
+  The resin side of a resin printer: the printer's own status word, its
+  temperature, the resin in the tank, how much is left in each cartridge, the
+  layer the print is on, the print before it and the newest events. Nothing is drawn for a printer that reports no resin, which is every
   filament printer. The values come from the record and are overlaid with the
   live stream, so the layer moves while the page is open.
 -->
@@ -12,7 +12,12 @@
     type Device,
     type Resin,
   } from '../../../domain';
-  import { formatNumber, t } from '../../../i18n';
+  import {
+    formatDateTime,
+    formatDuration,
+    formatNumber,
+    t,
+  } from '../../../i18n';
   import { Card, CardContent, Progress } from '../../../primitives';
   import type { TelemetrySource } from '../types';
 
@@ -23,6 +28,8 @@
     device: Device;
     telemetry?: TelemetrySource | undefined;
   } = $props();
+
+  const uid = $props.id();
 
   const RESIN_ROOT = '/formlabs/';
   const PERCENT = 100;
@@ -49,6 +56,21 @@
 
   const resin: Resin | undefined = $derived(resinOf(live));
 
+  /** The outcome words the driver writes, each with its own text. */
+  const OUTCOME_KEY: Record<string, string> = {
+    finished: 'printerDetailStatus.resin.previousOutcome.finished',
+    cancelled: 'printerDetailStatus.resin.previousOutcome.cancelled',
+    unknown: 'printerDetailStatus.resin.previousOutcome.unknown',
+  };
+
+  const celsius = (value: number): string =>
+    formatNumber(value, {
+      style: 'unit',
+      unit: 'celsius',
+      unitDisplay: 'short',
+      maximumFractionDigits: 1,
+    });
+
   const millilitres = (value: number): string =>
     formatNumber(value, {
       style: 'unit',
@@ -74,13 +96,33 @@
             <dd>{resin.status}</dd>
           </div>
         {/if}
-        {#if resin.tankMaterial}
+        {#if resin.temperature !== undefined}
+          <div class="flex flex-wrap justify-between gap-x-4">
+            <dt class="text-muted-foreground">
+              {t('printerDetailStatus.resin.temperature')}
+            </dt>
+            <dd class="tabular-nums">{celsius(resin.temperature)}</dd>
+          </div>
+        {/if}
+        {#if (resin.tankMaterial ?? resin.tankName) !== undefined}
           <div class="flex flex-wrap justify-between gap-x-4">
             <dt class="text-muted-foreground">
               {t('printerDetailStatus.resin.tank')}
             </dt>
             <dd class="flex flex-wrap gap-x-3">
-              <span class="font-mono">{resin.tankMaterial}</span>
+              {#if resin.tankName}
+                <span>{resin.tankName}</span>
+              {/if}
+              {#if resin.tankMaterial}
+                <span class="font-mono">{resin.tankMaterial}</span>
+              {/if}
+              {#if resin.tankPrintSeconds !== undefined && resin.tankPrintSeconds > 0}
+                <span class="text-muted-foreground">
+                  {t('printerDetailStatus.resin.tankPrintTime', {
+                    duration: formatDuration(resin.tankPrintSeconds),
+                  })}
+                </span>
+              {/if}
               {#if resin.tankLayers !== undefined}
                 <span class="text-muted-foreground">
                   {t('printerDetailStatus.resin.tankLayers', {
@@ -118,10 +160,18 @@
           >
             <span class="flex gap-x-3 text-sm">
               {t('printerDetailStatus.resin.cartridge')}
+              {#if cartridge.name}
+                <span>{cartridge.name}</span>
+              {/if}
               {#if cartridge.material}
                 <span class="font-mono text-muted-foreground"
                   >{cartridge.material}</span
                 >
+              {/if}
+              {#if cartridge.empty === true}
+                <span class="text-muted-foreground">
+                  {t('printerDetailStatus.resin.cartridgeEmpty')}
+                </span>
               {/if}
             </span>
             <span class="font-mono text-xs text-muted-foreground tabular-nums">
@@ -151,6 +201,62 @@
         <p class="text-xs text-muted-foreground">
           {t('printerDetailStatus.resin.lastReported')}
         </p>
+      {/if}
+
+      {#if resin.previous}
+        {@const outcome =
+          resin.previous.outcome === undefined
+            ? undefined
+            : OUTCOME_KEY[resin.previous.outcome]}
+        <section
+          class="flex flex-col gap-1 text-sm"
+          aria-labelledby="{uid}-previous"
+        >
+          <h4 id="{uid}-previous" class="text-xs text-muted-foreground">
+            {t('printerDetailStatus.resin.previous')}
+          </h4>
+          <p class="flex flex-wrap gap-x-3">
+            <span class="font-mono">{resin.previous.name}</span>
+            {#if outcome}
+              <span>{t(outcome)}</span>
+            {/if}
+            {#if resin.previous.finishedAt}
+              <span class="text-muted-foreground">
+                {t('printerDetailStatus.resin.previousEnded', {
+                  when: formatDateTime(resin.previous.finishedAt),
+                })}
+              </span>
+            {/if}
+          </p>
+        </section>
+      {/if}
+
+      {#if resin.events}
+        <section
+          class="flex flex-col gap-1 text-sm"
+          aria-labelledby="{uid}-events"
+        >
+          <h4 id="{uid}-events" class="text-xs text-muted-foreground">
+            {t('printerDetailStatus.resin.events')}
+          </h4>
+          <ul class="flex flex-col gap-1">
+            {#each resin.events as event, index (`${event.at ?? ''}:${String(index)}`)}
+              <li class="flex flex-wrap gap-x-3">
+                {#if event.label}
+                  <span>{event.label}</span>
+                {/if}
+                {#if event.message}
+                  <span class="text-muted-foreground">{event.message}</span>
+                {/if}
+                {#if event.at}
+                  <span class="text-xs text-muted-foreground tabular-nums">
+                    {formatDateTime(event.at)}
+                  </span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        </section>
       {/if}
     </CardContent>
   </Card>

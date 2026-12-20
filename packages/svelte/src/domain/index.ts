@@ -151,6 +151,8 @@ export {
   cartridgeFill,
   type Resin,
   type ResinCartridge,
+  type ResinEvent,
+  type ResinPreviousPrint,
   resinOf,
 } from './resin';
 export {
