@@ -488,3 +488,65 @@ func TestARevokedChildLeavesTheShadow(t *testing.T) {
 		}
 	})
 }
+
+// TestARevokedChildIsRemovedAbove checks ChildRevoked. The node deletes the
+// revoked node from its shadow and sends a LOS that says the node was
+// removed, so the nodes above delete it too.
+func TestARevokedChildIsRemovedAbove(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, brnoPath)
+		payload := encode(t, report(now, fractal.Props{tempProp: json.RawMessage(`200.0`)}))
+		h.node.Deliver(t.Context(), node.Inbound{Kind: fractal.KindREP, Payload: payload, From: printerID})
+		synctest.Wait()
+		h.binding.Reset()
+
+		h.node.ChildRevoked(t.Context(), printerID)
+		synctest.Wait()
+
+		messages := h.binding.OfKind(fractal.KindLOS)
+		if len(messages) != 1 {
+			t.Fatalf("the node sent %d LOS messages, want one", len(messages))
+		}
+		var los fractal.LOS
+		if err := json.Unmarshal(messages[0].dispatch.Payload, &los); err != nil {
+			t.Fatalf("decode the LOS: %v", err)
+		}
+		if !los.Removed || los.Sender != brnoPath || los.Child != printerID {
+			t.Errorf("the LOS is %+v, want the removal of %s under %s", los, printerID, brnoPath)
+		}
+		key := shadow.Key{Node: printerPath, Interface: ifaceName, Instance: ifaceInstance}
+		if snap, ok := h.shadow.Get(key); ok && snap.Status != shadow.StatusEmpty {
+			t.Errorf("the shadow keeps the revoked node with the status %s", snap.Status)
+		}
+	})
+}
+
+// TestARemovalFromBelowIsPassedOn checks a LOS that says a node was removed:
+// the node forwards the bytes that arrived, and keeps the node above the
+// removed one.
+func TestARemovalFromBelowIsPassedOn(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, brnoPath)
+		payload := encode(t, report(now, fractal.Props{tempProp: json.RawMessage(`200.0`)}))
+		h.node.Deliver(t.Context(), node.Inbound{Kind: fractal.KindREP, Payload: payload, From: printerID})
+		synctest.Wait()
+		h.binding.Reset()
+
+		removal := encode(t, fractal.LOS{
+			Version: fractal.Version, Sender: printerPath, Child: "extruder-1", Removed: true,
+		})
+		h.node.Deliver(t.Context(), node.Inbound{Kind: fractal.KindLOS, Payload: removal, From: printerID})
+		synctest.Wait()
+
+		passed := h.binding.OfKind(fractal.KindLOS)
+		if len(passed) != 1 || string(passed[0].dispatch.Payload) != string(removal) {
+			t.Fatalf("the node forwarded %d LOS messages, want the one that arrived", len(passed))
+		}
+		key := shadow.Key{Node: printerPath, Interface: ifaceName, Instance: ifaceInstance}
+		if snap, ok := h.shadow.Get(key); !ok || snap.Status != shadow.StatusOK {
+			t.Errorf("the removal of a node below the printer changed the printer to %s", snap.Status)
+		}
+	})
+}

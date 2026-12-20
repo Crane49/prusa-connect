@@ -91,12 +91,16 @@ func (n *nodeShadow) markStale(path fractal.NodePath, changed []Key, events []Ev
 }
 
 // ApplyLOS calls MarkStale for the node a LOS message reports as lost, which
-// is fractal.LOS.Affected. It returns an error, and changes nothing, when
-// that is not a valid Node Path.
+// is fractal.LOS.Affected, and RemoveNode when the LOS says the node was
+// removed. It returns an error, and changes nothing, when that is not a valid
+// Node Path.
 func (s *Store) ApplyLOS(m fractal.LOS) ([]Key, error) {
 	affected, err := m.Affected()
 	if err != nil {
 		return nil, err
+	}
+	if m.Removed {
+		return s.RemoveNode(affected), nil
 	}
 	return s.MarkStale(affected), nil
 }

@@ -163,6 +163,32 @@ func TestApplyLOS(t *testing.T) {
 	}
 }
 
+// TestARemovalLOSDeletesTheSubtree: a LOS that says the node was removed
+// deletes the node and every node under it, and nothing beside them.
+func TestARemovalLOSDeletesTheSubtree(t *testing.T) {
+	t.Parallel()
+	store, _ := staleFixture(t)
+	removed, err := store.ApplyLOS(fractal.LOS{Version: fractal.Version, Sender: "hq", Child: "a", Removed: true})
+	if err != nil {
+		t.Fatalf("ApplyLOS = %v", err)
+	}
+	var got []fractal.NodePath
+	for _, key := range removed {
+		got = append(got, key.Node)
+	}
+	if want := []fractal.NodePath{"hq/a", "hq/a/b", "hq/a/b/c"}; !slices.Equal(got, want) {
+		t.Fatalf("removed %v, want %v", got, want)
+	}
+	for path := range store.Nodes() {
+		if fractal.NodePath("hq/a").Covers(path) {
+			t.Errorf("the store keeps %s", path)
+		}
+	}
+	if _, ok := store.Get(shadow.Key{Node: "hq/ab", Interface: "Camera1", Instance: "1"}); !ok {
+		t.Error("the removal deleted hq/ab, a node beside the removed one")
+	}
+}
+
 // TestStaleInterfaceTakesTheNextReport checks what happens after a node
 // connects again: a REP changes a STALE interface to OK.
 func TestStaleInterfaceTakesTheNextReport(t *testing.T) {

@@ -268,8 +268,10 @@ func (n *Node) ChildLost(ctx context.Context, id fractal.NodeID) {
 	n.sendOrLog(ctx, Dispatch{Kind: fractal.KindLOS, Payload: payload})
 }
 
-// ChildRevoked deletes the shadow of a node below that this node revoked, and
-// of every node under it. Call it after ChildLost.
+// ChildRevoked deletes the shadow of a node below that this node revoked, or
+// that left the tree for good, and of every node under it. It sends a LOS
+// that says the node was removed to the node above, so every node above
+// deletes it too. Call it after ChildLost.
 func (n *Node) ChildRevoked(ctx context.Context, id fractal.NodeID) {
 	state, ok := n.pathIfSet()
 	if !ok {
@@ -283,6 +285,12 @@ func (n *Node) ChildRevoked(ctx context.Context, id fractal.NodeID) {
 	removed := n.shadow.RemoveNode(gone)
 	n.log.InfoContext(ctx, "a node below was revoked, so the node forgot its state", "child", id,
 		"removed", len(removed))
+	payload, err := json.Marshal(fractal.LOS{Version: fractal.Version, Sender: state, Child: id, Removed: true})
+	if err != nil {
+		n.log.ErrorContext(ctx, "encode los", "child", id, "error", err)
+		return
+	}
+	n.sendOrLog(ctx, Dispatch{Kind: fractal.KindLOS, Payload: payload})
 }
 
 // startup sends an RBR to every node directly below this one, once for each

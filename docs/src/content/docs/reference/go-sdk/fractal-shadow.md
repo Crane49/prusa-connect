@@ -370,7 +370,7 @@ New builds a Store from cfg. It creates, with StatusEmpty, every interface in Se
 func (s *Store) ApplyLOS(m fractal.LOS) ([]Key, error)
 ```
 
-ApplyLOS calls MarkStale for the node a LOS message reports as lost, which is fractal.LOS.Affected. It returns an error, and changes nothing, when that is not a valid Node Path.
+ApplyLOS calls MarkStale for the node a LOS message reports as lost, which is fractal.LOS.Affected, and RemoveNode when the LOS says the node was removed. It returns an error, and changes nothing, when that is not a valid Node Path.
 
 #### `Store.ApplyREP` {#fractal-shadow-store-applyrep}
 
