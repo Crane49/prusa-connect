@@ -336,7 +336,6 @@
 
     return drawn ? cameraView : undefined;
   };
-  const camerasTab = $derived(cameras.items.length > 0 || mayManageCameras);
 
   // The store refreshes the still frame on its own clock.
   $effect(() => watchCameras(cameras, DEVICE_REFRESH_FLOOR_MS));
@@ -349,6 +348,14 @@
     if (fleet.loaded && listed === undefined) void detail.loadRecord();
   });
   const device = $derived(listed ?? detail.record);
+  // A printer of a server below gets the tab, which says its cameras are on
+  // their way (ADR-20261219-3jt).
+  const remote = $derived(
+    device !== undefined && sourcePathOf(device) !== undefined,
+  );
+  const camerasTab = $derived(
+    remote || cameras.items.length > 0 || mayManageCameras,
+  );
 
   // An accepted command stays pending until the printer reports a new state.
   // The state is read as the status panel reads it: the live reading first.
@@ -1296,6 +1303,7 @@
       : undefined}
     {deviceId}
     {printerName}
+    {remote}
     cameras={cameras.items}
     loaded={cameras.loaded}
     error={cameras.error}

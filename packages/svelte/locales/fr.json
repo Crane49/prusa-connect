@@ -401,5 +401,7 @@
   "printerAccess.parentControl": "Autoriser le contrôle depuis les serveurs supérieurs ({parent} et tous les serveurs au-dessus)",
   "printerDetailStatus.shared.heading": "Imprimer un fichier",
   "printerDetailStatus.shared.note": "Cette imprimante appartient à un serveur en dessous. Elle imprime les fichiers d’un dossier partagé dans Stockage, et rien n’y est téléversé ici.",
-  "printerDetailStatus.shared.open": "Ouvrir Stockage"
+  "printerDetailStatus.shared.open": "Ouvrir Stockage",
+  "printerDetailCameras.remote.heading": "Les caméras arrivent",
+  "printerDetailCameras.remote.note": "Les caméras des imprimantes des serveurs en dessous ne s'affichent pas encore ici. Nous y travaillons."
 }

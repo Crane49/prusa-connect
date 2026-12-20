@@ -22,3 +22,4 @@
 ### Changed
 - The heater chips and the filament menu at the top of a printer page are shut for a person who may not operate the printer. Their title gives the reason. The same holds for a printer whose server below does not allow control from above, and there the material chips are shut too.
 - A printer of a server below offers no upload. Its Now tab says it prints from a shared folder and links to Storage. Its Files tab shows an empty root, not a request to put in a USB drive.
+- The Cameras tab of a printer of a server below says its cameras are not shown here yet. It offers no camera to add.

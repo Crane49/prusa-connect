@@ -43,6 +43,7 @@
     deviceId,
     selectedCamera,
     printerName,
+    remote = false,
     cameras,
     loaded,
     error,
@@ -60,7 +61,7 @@
   // save was refused.
   let saved = $state<string>();
 
-  const manage = $derived(settings.allowed === true);
+  const manage = $derived(!remote && settings.allowed === true);
   const busy = $derived(settings.pending !== undefined);
   const fault = $derived(
     settings.error === undefined ? undefined : describeFault(settings.error),
@@ -183,7 +184,13 @@
     <FaultAlert {fault} />
   {/if}
 
-  {#if error !== undefined}
+  {#if remote}
+    <EmptyState
+      size="sm"
+      heading={t('printerDetailCameras.remote.heading')}
+      description={t('printerDetailCameras.remote.note')}
+    />
+  {:else if error !== undefined}
     <FaultAlert fault={describeFault(error)} />
   {:else if !loaded}
     <Card>

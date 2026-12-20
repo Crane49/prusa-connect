@@ -3636,5 +3636,7 @@
   "printerAccess.parentControl": "Povolit ovládání ze serverů výše ({parent} a všech serverů nad ním)",
   "printerDetailStatus.shared.heading": "Tisk souboru",
   "printerDetailStatus.shared.note": "Tahle tiskárna patří serveru níže. Tiskne soubory ze sdílené složky v Úložišti a tady se na ni nic nenahrává.",
-  "printerDetailStatus.shared.open": "Otevřít Úložiště"
+  "printerDetailStatus.shared.open": "Otevřít Úložiště",
+  "printerDetailCameras.remote.heading": "Kamery připravujeme",
+  "printerDetailCameras.remote.note": "Kamery tiskáren ze serverů níže tu zatím nejsou vidět. Pracujeme na tom."
 }

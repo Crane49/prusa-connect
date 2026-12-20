@@ -64,6 +64,11 @@ export interface PrinterCamerasPanelProps {
   /** The printer on screen. A new camera watches it. */
   deviceId: string;
   printerName: string;
+  /**
+   * The printer belongs to a server below, whose cameras do not reach this
+   * server yet (ADR-20261219-3jt). The tab says so in place of the cameras.
+   */
+  remote?: boolean | undefined;
   /** The cameras that watch this printer, as the camera listing answered. */
   cameras: readonly Camera[];
   /** The listing has answered at least once. */

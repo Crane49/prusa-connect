@@ -401,5 +401,7 @@
   "printerAccess.parentControl": "Zezwól na sterowanie z serwerów wyżej ({parent} i wszystkich serwerów nad nim)",
   "printerDetailStatus.shared.heading": "Drukuj plik",
   "printerDetailStatus.shared.note": "Ta drukarka należy do serwera poniżej. Drukuje pliki z udostępnionego folderu w Magazynie i nic nie jest tu na nią przesyłane.",
-  "printerDetailStatus.shared.open": "Otwórz Magazyn"
+  "printerDetailStatus.shared.open": "Otwórz Magazyn",
+  "printerDetailCameras.remote.heading": "Kamery w przygotowaniu",
+  "printerDetailCameras.remote.note": "Kamery drukarek z serwerów poniżej nie są tu jeszcze widoczne. Pracujemy nad tym."
 }

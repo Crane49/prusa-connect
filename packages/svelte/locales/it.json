@@ -401,5 +401,7 @@
   "printerAccess.parentControl": "Consenti il controllo dai server superiori ({parent} e tutti i server sopra di esso)",
   "printerDetailStatus.shared.heading": "Stampa un file",
   "printerDetailStatus.shared.note": "Questa stampante appartiene a un server inferiore. Stampa i file da una cartella condivisa in Archiviazione, e qui non le viene caricato nulla.",
-  "printerDetailStatus.shared.open": "Apri Archiviazione"
+  "printerDetailStatus.shared.open": "Apri Archiviazione",
+  "printerDetailCameras.remote.heading": "Le videocamere arriveranno",
+  "printerDetailCameras.remote.note": "Le videocamere delle stampanti sui server sottostanti non sono ancora mostrate qui. Ci stiamo lavorando."
 }

@@ -433,5 +433,7 @@
   "printerAccess.parentControl": "Steuerung durch die übergeordneten Server erlauben ({parent} und alle Server darüber)",
   "printerDetailStatus.shared.heading": "Eine Datei drucken",
   "printerDetailStatus.shared.note": "Dieser Drucker gehört zu einem Server darunter. Er druckt Dateien aus einem freigegebenen Ordner im Speicher, und hier wird nichts auf ihn hochgeladen.",
-  "printerDetailStatus.shared.open": "Speicher öffnen"
+  "printerDetailStatus.shared.open": "Speicher öffnen",
+  "printerDetailCameras.remote.heading": "Kameras folgen",
+  "printerDetailCameras.remote.note": "Kameras von Druckern auf Servern darunter werden hier noch nicht angezeigt. Wir arbeiten daran."
 }
