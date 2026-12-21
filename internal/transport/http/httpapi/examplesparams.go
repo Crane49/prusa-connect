@@ -29,6 +29,9 @@ const (
 	// exampleEndpointName is the connector endpoint the endpoint examples
 	// declare.
 	exampleEndpointName = "bench-printer"
+	// exampleConnectorName is the connector the connector settings examples
+	// store settings for.
+	exampleConnectorName = "formlabs"
 	// exampleLinkName is the link the link examples publish, and exampleNodeID
 	// is the one node under it.
 	exampleLinkName = "parent"
@@ -74,19 +77,22 @@ const (
 //
 //nolint:gochecknoglobals // a lookup table, read-only after init.
 var parameterExamples = map[string][]string{
-	"account":     {exampleAccountID},
-	"camera":      {exampleCameraName},
-	"code":        {exampleRegistrationCode},
-	"command_id":  {exampleCommandID},
-	"credential":  {exampleCredentialID},
-	"dashboard":   {exampleDashboardID},
-	"device_id":   {examplePrinterID},
-	"id":          {exampleNodeID},
-	"job_id":      {exampleJobID},
-	"key":         {exampleStateKey},
-	"model":       {exampleDeclaredModel},
-	"kind":        {exampleResourceKind, exampleDeviceKind, exampleLeftKind},
-	"name":        {exampleResourceName, examplePresetName, exampleEndpointName, exampleLinkName, exampleLeftName},
+	"account":    {exampleAccountID},
+	"camera":     {exampleCameraName},
+	"code":       {exampleRegistrationCode},
+	"command_id": {exampleCommandID},
+	"credential": {exampleCredentialID},
+	"dashboard":  {exampleDashboardID},
+	"device_id":  {examplePrinterID},
+	"id":         {exampleNodeID},
+	"job_id":     {exampleJobID},
+	"key":        {exampleStateKey},
+	"model":      {exampleDeclaredModel},
+	"kind":       {exampleResourceKind, exampleDeviceKind, exampleLeftKind},
+	"name": {
+		exampleResourceName, examplePresetName, exampleEndpointName, exampleLinkName, exampleLeftName,
+		exampleConnectorName,
+	},
 	"namespace":   {exampleNamespace},
 	"object_id":   {examplePrinterID},
 	"object_type": {"device"},

@@ -2037,6 +2037,117 @@
         ],
         "type": "object"
       },
+      "ConnectorSettingValue": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "description": "What a missing optional key means, as an operator would write it.",
+            "type": "string"
+          },
+          "key": {
+            "description": "The key as an operator writes it, in lower_snake_case.",
+            "type": "string"
+          },
+          "required": {
+            "description": "Whether the driver refuses to start without it.",
+            "type": "boolean"
+          },
+          "secret": {
+            "description": "Whether the value is a credential. A credential is never read back: a stored one reads as xxxxx.",
+            "type": "boolean"
+          },
+          "source": {
+            "description": "Where the value in use comes from: file when the configuration file sets it, which wins and cannot be changed here, or stored when it was stored here. Absent for a key set nowhere, which takes its default.",
+            "enum": [
+              "file",
+              "stored"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the key does.",
+            "type": "string"
+          },
+          "type": {
+            "description": "The shape of the value: string, int, number, bool, duration, url, secret, list or object.",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value in use, as JSON. Absent for a key set nowhere, and xxxxx for a credential that is set."
+          }
+        },
+        "required": [
+          "key",
+          "type",
+          "required",
+          "summary",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "ConnectorSettingsListing": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Every connector declared under core.connectors, in the order of their names.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorSettingsRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "The version of the overlay the stored settings were read from. A write quotes it in If-Match.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "version"
+        ],
+        "type": "object"
+      },
+      "ConnectorSettingsRow": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance name the connector is declared under in core.connectors.",
+            "type": "string"
+          },
+          "restart_needed": {
+            "description": "True when the stored settings differ from the ones the running connector was built with. A stored change takes effect at the next start.",
+            "type": "boolean"
+          },
+          "settings": {
+            "description": "Each setting the driver declares, in the order it declares them.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorSettingValue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "summary": {
+            "description": "What the driver says it does.",
+            "type": "string"
+          },
+          "type": {
+            "description": "The driver type, as core.connectors.\u003cname\u003e.type names it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "summary",
+          "settings",
+          "restart_needed"
+        ],
+        "type": "object"
+      },
       "CreateFolderInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -9305,6 +9416,20 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "PutConnectorSettingsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "additionalProperties": {},
+            "description": "Every setting to store, by key. A key left out, or sent as null, is not stored. xxxxx for a credential keeps the one stored. A key the configuration file sets is refused.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "settings"
         ],
         "type": "object"
       },
@@ -16865,6 +16990,306 @@
           }
         },
         "summary": "Declare an address to dial",
+        "tags": [
+          "resources"
+        ],
+        "x-sample-headers": {
+          "If-Match": "\"v7\""
+        }
+      }
+    },
+    "/api/v1/connector-settings": {
+      "get": {
+        "description": "Every connector declared under core.connectors, with each setting its driver declares and where the value in use comes from. A key the configuration file sets wins and is listed with source file. A credential is never read back. It takes configure_resource on the driver kind, the grant connector endpoint writes take.",
+        "operationId": "list-connector-settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "name": "formlabs",
+                      "restart_needed": true,
+                      "settings": [
+                        {
+                          "key": "dashboard_client_id",
+                          "required": false,
+                          "secret": false,
+                          "source": "file",
+                          "summary": "The client id of a Formlabs Dashboard API client. Empty reads no Dashboard.",
+                          "type": "string",
+                          "value": "an id"
+                        },
+                        {
+                          "default": "false",
+                          "key": "website_api",
+                          "required": false,
+                          "secret": false,
+                          "source": "stored",
+                          "summary": "Pre-release: also read the running print from the Formlabs website's undocumented API.",
+                          "type": "bool",
+                          "value": true
+                        },
+                        {
+                          "key": "website_password",
+                          "required": false,
+                          "secret": true,
+                          "source": "stored",
+                          "summary": "The password of that login.",
+                          "type": "secret",
+                          "value": "xxxxx"
+                        }
+                      ],
+                      "summary": "A Formlabs resin printer, read through PreFormServer and, optionally, the Formlabs Dashboard.",
+                      "type": "formlabs"
+                    }
+                  ],
+                  "version": "v7"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorSettingsListing"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "description": "The version of the overlay, the one the body names.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The settings of each connector",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/connector-settings/{name}": {
+      "put": {
+        "description": "Stores the settings in the machine-owned overlay and answers every connector, as the listing does. They take effect at the next start, because a connector is built once; restart_needed says so until then. Each key must be one the driver declares and the configuration file does not set. The driver is built with the new settings first, without connecting, and a setting it refuses is refused here and not stored. A credential is never read back: send xxxxx to keep the one stored. If-Match is required, because the overlay has other writers. It takes configure_resource on the driver kind.",
+        "operationId": "put-connector-settings",
+        "parameters": [
+          {
+            "description": "The connector's instance name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The connector's instance name.",
+              "examples": [
+                "formlabs"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ETag last read, quotes included.",
+            "in": "header",
+            "name": "If-Match",
+            "schema": {
+              "description": "The ETag last read, quotes included.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Check the settings, building the driver with them, without storing them.",
+            "explode": false,
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "description": "Check the settings, building the driver with them, without storing them.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "settings": {
+                  "website_api": true,
+                  "website_email": "operator@example.com",
+                  "website_password": "xxxxx"
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PutConnectorSettingsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "name": "formlabs",
+                      "restart_needed": true,
+                      "settings": [
+                        {
+                          "key": "dashboard_client_id",
+                          "required": false,
+                          "secret": false,
+                          "source": "file",
+                          "summary": "The client id of a Formlabs Dashboard API client. Empty reads no Dashboard.",
+                          "type": "string",
+                          "value": "an id"
+                        },
+                        {
+                          "default": "false",
+                          "key": "website_api",
+                          "required": false,
+                          "secret": false,
+                          "source": "stored",
+                          "summary": "Pre-release: also read the running print from the Formlabs website's undocumented API.",
+                          "type": "bool",
+                          "value": true
+                        },
+                        {
+                          "key": "website_password",
+                          "required": false,
+                          "secret": true,
+                          "source": "stored",
+                          "summary": "The password of that login.",
+                          "type": "secret",
+                          "value": "xxxxx"
+                        }
+                      ],
+                      "summary": "A Formlabs resin printer, read through PreFormServer and, optionally, the Formlabs Dashboard.",
+                      "type": "formlabs"
+                    }
+                  ],
+                  "version": "v8"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorSettingsListing"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "description": "The version of the overlay, the one the body names.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Precondition Failed"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Precondition Required"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Store the settings of one connector",
         "tags": [
           "resources"
         ],

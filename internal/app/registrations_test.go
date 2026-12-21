@@ -142,7 +142,7 @@ func TestAConnectorThatCouldNotDecideIsNotReadAsAnUnknownCode(t *testing.T) {
 func TestTheShippingDialectReachesTheOperatorSurface(t *testing.T) {
 	t.Parallel()
 
-	built, err := mountConnectors(t.Context(), config.Default(), "", discard(), newPlane(t), nil, nil, "")
+	built, err := mountConnectors(t.Context(), config.Default(), "", discard(), newPlane(t), nil, nil, "", nil)
 	require.NoError(t, err)
 
 	require.Len(t, built.admissions, 1,

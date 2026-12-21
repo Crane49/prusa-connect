@@ -62,6 +62,7 @@
   "settingsServer.summary.unpaired": "Not checked, pair with the Beta Portal",
   "settingsServer.summary.version": "Version",
   "settingsServer.tab.backups": "Backups",
+  "settingsServer.tab.connections": "Connections",
   "settingsServer.tab.health": "Health",
   "settingsServer.tab.network": "Network",
   "settingsServer.tab.overview": "Overview",

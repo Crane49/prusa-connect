@@ -12,6 +12,7 @@
     updatesHref,
     backupsHref,
     networkHref,
+    connectionsHref,
     onNavigate,
     children,
   }: {
@@ -23,6 +24,8 @@
     /** Absent where core.upgrade.enabled is off, and the tab is not drawn. */
     backupsHref?: string | undefined;
     networkHref: string;
+    /** Absent where the caller may not configure connectors, and the tab is not drawn. */
+    connectionsHref?: string | undefined;
     /** Opens a tab's address; the router is the caller's. */
     onNavigate: (href: string) => void;
     children: Snippet;
@@ -62,6 +65,15 @@
       href: networkHref,
       label: t('settingsServer.tab.network'),
     },
+    ...(connectionsHref === undefined
+      ? []
+      : [
+          {
+            id: 'connections' as const,
+            href: connectionsHref,
+            label: t('settingsServer.tab.connections'),
+          },
+        ]),
   ]);
 </script>
 

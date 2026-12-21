@@ -182,6 +182,7 @@ func registerOperations(api huma.API, cfg Config, closing <-chan struct{}) {
 	}
 
 	registerConnectorEndpoints(api, cfg.Endpoints)
+	registerConnectorSettings(api, cfg.ConnectorSettings)
 	registerLinks(api, cfg.Links)
 	registerDiscovery(api, cfg)
 	registerTimeServer(api, cfg)

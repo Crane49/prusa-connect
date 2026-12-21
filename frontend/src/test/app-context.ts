@@ -15,6 +15,7 @@ import {
   DeviceStates,
   DiscoveryVisibility,
   AllowedOrigins,
+  ConnectorSettings,
   PrinterAddressStore,
   TimeServerSwitch,
   Fleet,
@@ -76,6 +77,7 @@ export const appContext = (
     discovery: new DiscoveryVisibility(client),
     timeServer: new TimeServerSwitch(client),
     allowedOrigins: new AllowedOrigins(client),
+    connectorSettings: new ConnectorSettings(client),
     printerAddress: new PrinterAddressStore(client),
     health: new ServerHealth(client),
     maintenance: new Maintenance(client, undefined, {

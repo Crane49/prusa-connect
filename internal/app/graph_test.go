@@ -576,7 +576,7 @@ func serveTwoAdministrators(t *testing.T, dir string) twoAdministrators {
 	// The printer is let in on arrival. This case is about the stream and not
 	// the door, and nobody is here to approve a code.
 	built, err := mountConnectors(t.Context(), config.Default(), "", discard(), fleet, nil, nil,
-		resource.AdmissionOpen)
+		resource.AdmissionOpen, nil)
 	require.NoError(t, err)
 
 	mounts := built.mounts

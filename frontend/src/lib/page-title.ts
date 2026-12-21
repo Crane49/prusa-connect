@@ -159,6 +159,7 @@ const TITLES: Record<AppPath, Row> = {
     server('backups'),
   ),
   [PATHS.settingsServerNetwork]: server('network'),
+  [PATHS.settingsServerConnections]: server('connections'),
   [PATHS.settingsMaintenance]: redirect,
   [PATHS.settingsTokens]: fixed('app.nav.settings.tokens'),
   [PATHS.pair]: fixed('app.title.pair'),

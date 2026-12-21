@@ -510,7 +510,7 @@ func dialConnectorFor(t *testing.T, plane *devices) dialledConnector {
 	built, err := mountOne(t.Context(), types, discard(), plane, config.NamedConnector{
 		Name:      "far",
 		Connector: config.Connector{Type: string(dialType)},
-	}, nil, nil, "", "")
+	}, nil, nil, "", "", nil)
 	require.NoError(t, err, "a declared outbound dialect is not a configuration error")
 	require.Empty(t, built.mounts, "an outbound dialect mounted a route, and a route is what a device dials")
 	require.NotNil(t, built.dialled, "an outbound dialect was not handed to the dial loop")

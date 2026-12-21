@@ -37,6 +37,7 @@ cannot dial in.
 | add, change or remove an instance | [`put-resource`](#put-resource), [`delete-resource`](#delete-resource) |
 | retry a failed sink or a dropped connection now | [`restart-resource`](#restart-resource) |
 | tell this server to dial a printer, or to stop | [`put-connector-endpoint`](#put-connector-endpoint), [`list-connector-endpoints`](#list-connector-endpoints), [`delete-connector-endpoint`](#delete-connector-endpoint) |
+| change a connector's settings without editing the file | [`list-connector-settings`](#list-connector-settings), [`put-connector-settings`](#put-connector-settings) |
 | see how much each module has stored | [`list-state-namespaces`](#list-state-namespaces) |
 | generate a client for a module's own routes | [`get-module-openapi`](#get-module-openapi) |
 
@@ -829,6 +830,74 @@ The server answers `200`:
 }
 ```
 
+### `list-connector-settings` {#list-connector-settings}
+
+`GET /api/v1/connector-settings`. The settings of each connector.
+
+Every connector declared under core.connectors, with each setting its driver declares and where the value in use comes from. A key the configuration file sets wins and is listed with source file. A credential is never read back. It takes configure_resource on the driver kind, the grant connector endpoint writes take.
+
+- credential: bearer token. The client method is `listConnectorSettings`
+- request body: none
+- response `200`: OK, `application/json` (`ConnectorSettingsListing`)
+- errors: `401`, `404`, `500`, each a [problem document](../../error-codes.md)
+
+#### Sample {#sample-list-connector-settings}
+
+```sh
+curl "http://127.0.0.1:8080/api/v1/connector-settings" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```ts
+await client.listConnectorSettings();
+```
+
+The server answers `200`:
+
+```json
+{
+  "items": [
+    {
+      "name": "formlabs",
+      "restart_needed": true,
+      "settings": [
+        {
+          "key": "dashboard_client_id",
+          "required": false,
+          "secret": false,
+          "source": "file",
+          "summary": "The client id of a Formlabs Dashboard API client. Empty reads no Dashboard.",
+          "type": "string",
+          "value": "an id"
+        },
+        {
+          "default": "false",
+          "key": "website_api",
+          "required": false,
+          "secret": false,
+          "source": "stored",
+          "summary": "Pre-release: also read the running print from the Formlabs website's undocumented API.",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "key": "website_password",
+          "required": false,
+          "secret": true,
+          "source": "stored",
+          "summary": "The password of that login.",
+          "type": "secret",
+          "value": "xxxxx"
+        }
+      ],
+      "summary": "A Formlabs resin printer, read through PreFormServer and, optionally, the Formlabs Dashboard.",
+      "type": "formlabs"
+    }
+  ],
+  "version": "v7"
+}
+```
+
 ### `list-links` {#list-links}
 
 `GET /api/v1/links`. The links this site holds.
@@ -1463,6 +1532,99 @@ The server answers `200`:
     "api_key": "none"
   },
   "version": "v7"
+}
+```
+
+### `put-connector-settings` {#put-connector-settings}
+
+`PUT /api/v1/connector-settings/{name}`. Store the settings of one connector.
+
+Stores the settings in the machine-owned overlay and answers every connector, as the listing does. They take effect at the next start, because a connector is built once; restart_needed says so until then. Each key must be one the driver declares and the configuration file does not set. The driver is built with the new settings first, without connecting, and a setting it refuses is refused here and not stored. A credential is never read back: send xxxxx to keep the one stored. If-Match is required, because the overlay has other writers. It takes configure_resource on the driver kind.
+
+| parameter | in | type | required | description |
+|---|---|---|---|---|
+| `name` | path | `string` | yes | The connector's instance name. |
+| `dry_run` | query | `boolean` | no | Check the settings, building the driver with them, without storing them. |
+| `If-Match` | header | `string` | no | The ETag last read, quotes included. |
+
+- credential: bearer token. The client method is `putConnectorSettings`
+- request body: `application/json` (`PutConnectorSettingsInputBody`), required
+- response `200`: OK, `application/json` (`ConnectorSettingsListing`)
+- errors: `401`, `404`, `409`, `412`, `422`, `428`, `500`, each a [problem document](../../error-codes.md)
+
+#### Sample {#sample-put-connector-settings}
+
+```sh
+curl -X PUT "http://127.0.0.1:8080/api/v1/connector-settings/formlabs" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "If-Match: \"v7\"" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "settings": {
+      "website_api": true,
+      "website_email": "operator@example.com",
+      "website_password": "xxxxx"
+    }
+  }'
+```
+
+```ts
+await client.putConnectorSettings({
+  path: { name: "formlabs" },
+  header: { "If-Match": "\"v7\"" },
+  body: {
+    settings: {
+      website_api: true,
+      website_email: "operator@example.com",
+      website_password: "xxxxx",
+    },
+  },
+});
+```
+
+The server answers `200`:
+
+```json
+{
+  "items": [
+    {
+      "name": "formlabs",
+      "restart_needed": true,
+      "settings": [
+        {
+          "key": "dashboard_client_id",
+          "required": false,
+          "secret": false,
+          "source": "file",
+          "summary": "The client id of a Formlabs Dashboard API client. Empty reads no Dashboard.",
+          "type": "string",
+          "value": "an id"
+        },
+        {
+          "default": "false",
+          "key": "website_api",
+          "required": false,
+          "secret": false,
+          "source": "stored",
+          "summary": "Pre-release: also read the running print from the Formlabs website's undocumented API.",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "key": "website_password",
+          "required": false,
+          "secret": true,
+          "source": "stored",
+          "summary": "The password of that login.",
+          "type": "secret",
+          "value": "xxxxx"
+        }
+      ],
+      "summary": "A Formlabs resin printer, read through PreFormServer and, optionally, the Formlabs Dashboard.",
+      "type": "formlabs"
+    }
+  ],
+  "version": "v8"
 }
 ```
 

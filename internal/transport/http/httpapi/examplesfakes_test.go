@@ -37,6 +37,7 @@ func exampleDataServer(t *testing.T) *Server {
 	cfg.Version = health["version"].(string)        //nolint:forcetypeassert // the sample's own literal
 	cfg.InstanceID = health["instance_id"].(string) //nolint:forcetypeassert // the sample's own literal
 	cfg.Endpoints = exampleEndpoints{items: sampled[[]ConnectorEndpoint](t, "list-connector-endpoints", "items")}
+	cfg.ConnectorSettings = exampleConnectorSettingsStore{}
 	cfg.Links = &exampleLinks{items: sampled[[]LinkInstance](t, "list-links", "items")}
 	cfg.Discovery = &fakeDiscovery{
 		hidden: true, nearby: sampled[[]NearbyPrinter](t, "list-nearby-printers", "items"),
@@ -665,6 +666,21 @@ func (e exampleEndpoints) ApplyEndpoint(
 
 func (e exampleEndpoints) DeleteEndpoint(context.Context, string, string, Precondition) error {
 	return nil
+}
+
+// exampleConnectorSettingsStore answers with the listings the samples publish.
+type exampleConnectorSettingsStore struct{}
+
+func (exampleConnectorSettingsStore) ConnectorSettings(
+	context.Context, string,
+) (ConnectorSettingsListing, error) {
+	return ConnectorSettingsListing{Items: []ConnectorSettingsRow{exampleConnectorSettings()}, Version: "v7"}, nil
+}
+
+func (exampleConnectorSettingsStore) StoreConnectorSettings(
+	context.Context, string, string, map[string]json.RawMessage, Precondition,
+) (ConnectorSettingsListing, error) {
+	return ConnectorSettingsListing{Items: []ConnectorSettingsRow{exampleConnectorSettings()}, Version: "v8"}, nil
 }
 
 // Apply answers a resource write with the instance the samples publish.

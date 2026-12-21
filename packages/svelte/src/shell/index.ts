@@ -183,6 +183,9 @@ export {
   type VisibilitySource,
 } from './settings-network';
 export {
+  ConnectorSettingsSection,
+  type ConnectorSettingsSectionProps,
+  type ConnectorSettingsSource,
   type HealthSource,
   ServerOverview,
   type ServerOverviewProps,
