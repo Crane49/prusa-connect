@@ -230,6 +230,22 @@ func TestAGonePrinterIsRetiredAfterTheStoreRefusedItOnce(t *testing.T) {
 	require.True(t, store.refused.Load(), "the store refused no retirement")
 }
 
+// A printer whose session could not be opened is dialled again while the
+// module process runs, as that process holds it as announced and does not
+// announce it again.
+func TestAPrinterWhoseDialFailedIsDialledAgain(t *testing.T) {
+	t.Parallel()
+
+	plane := planeOn(t, newGraph(t))
+	link := linkOn(t, plane)
+	link.driver.refuse.Store(2)
+
+	require.NoError(t, link.module.Announce(t.Context(), driverwire.AnnounceParams{Key: zabovresky, Here: "hq"}))
+
+	link.arrived(t, zabovresky, "hq")
+	require.Equal(t, int32(0), link.driver.refuse.Load())
+}
+
 // ADR-20261219-5m2 rule 11: a printer withdrawn as gone by a module that
 // restarted, and so holds no session for it, is retired too.
 func TestAGonePrinterOfARestartedModuleIsRetired(t *testing.T) {
@@ -1144,6 +1160,8 @@ type sourcedPrinters struct {
 	// reads counts how many pages were read.
 	history []connectorapi.EndedJob
 	reads   atomic.Int32
+	// refuse is how many connects are refused before one is served.
+	refuse atomic.Int32
 }
 
 func (*sourcedPrinters) Baseline() connectorapi.Set {
@@ -1153,6 +1171,12 @@ func (*sourcedPrinters) Baseline() connectorapi.Set {
 func (d *sourcedPrinters) Connect(
 	_ context.Context, _ connectorapi.Endpoint, profile connectorapi.Set,
 ) (connectorapi.Session, error) {
+	if d.refuse.Add(-1) >= 0 {
+		return nil, errors.New("the printer node is not in the shadow yet")
+	}
+
+	d.refuse.Store(0)
+
 	serial := "SN0001"
 	if d.noSerial {
 		serial = ""

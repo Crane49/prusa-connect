@@ -52,3 +52,4 @@
 - Uninstalling a link module while it still adds printers no longer hangs the configuration of this server.
 - A printer retired on a server below no longer stays as not reporting above when that server restarts before the link to the server above returns.
 - A printer of a server below that was removed there while this server's database did not answer is still retired here once it answers again.
+- A printer of a server below whose connection failed when it first appeared is connected again, instead of staying away until the link module restarts.

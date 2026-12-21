@@ -42,10 +42,13 @@ const sourceNamePath = "/name"
 const sourceTimeout = time.Minute
 
 // retireRetryFirst and retireRetryMax space the attempts to retire a device
-// its source says is gone.
+// its source says is gone, and redialFirst and redialMax the dials of an
+// announced device whose session could not be opened.
 const (
 	retireRetryFirst = 500 * time.Millisecond
 	retireRetryMax   = 8 * time.Second
+	redialFirst      = 500 * time.Millisecond
+	redialMax        = time.Minute
 )
 
 // errSourceNotReady refuses an announce that arrives before the host can take
@@ -643,9 +646,10 @@ func (s *linkSource) Announce(ctx context.Context, announced driverwire.Announce
 // serve opens one device's session on the module, hands it to the fleet and
 // holds it until the fleet releases it or the device is withdrawn. A session
 // that ends is not opened again: the module announces the device again when
-// it can reach it. The one exception is an announce that came while the
-// session was dialled, which may be from a module process the dial did not
-// reach.
+// it can reach it. The exceptions are an announce that came while the session
+// was dialled, which may be from a module process the dial did not reach, and
+// a session that could not be opened while the module process still runs. That
+// process holds the device as announced and does not announce it again.
 func (s *linkSource) serve(ctx context.Context, key string, one *sourced, baseline connectorapi.Set) {
 	defer close(one.done)
 	defer s.forget(key, one)
@@ -662,24 +666,60 @@ func (s *linkSource) serve(ctx context.Context, key string, one *sourced, baseli
 		}
 	}
 
-	for {
-		s.hold(ctx, log, fleet, key, one, baseline)
+	wait := redialFirst
 
-		if ctx.Err() != nil || !s.dialAgain(key, one) {
+	for {
+		arrived := s.hold(ctx, log, fleet, key, one, baseline)
+
+		if ctx.Err() != nil {
+			return
+		}
+
+		if !arrived && s.redial(one) {
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return
+			}
+
+			wait = min(wait+wait, redialMax)
+
+			continue
+		}
+
+		if !s.dialAgain(key, one) {
 			return
 		}
 	}
 }
 
-// hold is one session of the device, from the dial until it ends.
+// redial reports whether a session that could not be opened is dialled again:
+// the module process it was dialled on still runs. One that ended announces
+// its devices again when it starts. The next dial covers an announce that came
+// during this one.
+func (s *linkSource) redial(one *sourced) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if one.gone != nil && closed(one.gone) {
+		return false
+	}
+
+	one.again = false
+
+	return true
+}
+
+// hold is one session of the device, from the dial until it ends. It reports
+// whether the device arrived in the fleet.
 func (s *linkSource) hold(
 	ctx context.Context, log *slog.Logger, fleet *devices, key string, one *sourced, baseline connectorapi.Set,
-) {
+) bool {
 	session, err := s.connect(ctx, key, one, baseline)
 	if err != nil {
 		log.WarnContext(ctx, "a printer a link module announced could not be reached", "error", err.Error())
 
-		return
+		return false
 	}
 
 	watched, released := watchSession(session)
@@ -689,7 +729,7 @@ func (s *linkSource) hold(
 		log.WarnContext(ctx, "a printer a link module announced was not admitted", "error", err.Error())
 		closeDialled(log, watched)
 
-		return
+		return false
 	}
 
 	id := host.DeviceID(watched.Identity())
@@ -700,7 +740,7 @@ func (s *linkSource) hold(
 		log.WarnContext(ctx, "the host did not take a printer a link module announced", "error", err.Error())
 		closeDialled(log, watched)
 
-		return
+		return false
 	}
 
 	log.InfoContext(ctx, "a printer a link module announced arrived", "printer", id)
@@ -716,6 +756,8 @@ func (s *linkSource) hold(
 	case <-ctx.Done():
 		closeDialled(log, watched)
 	}
+
+	return true
 }
 
 // dialAgain takes an announce that came while the session was dialled, and
