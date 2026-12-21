@@ -267,7 +267,7 @@ func (m *Module) reportFiles(params FilesChangedParams) bool {
 		return true
 	}
 
-	m.log.WarnContext(ctx, "driverwire: the host did not take a report", "method", MethodFilesChanged, "err", err)
+	m.notTaken(ctx, MethodFilesChanged, err)
 
 	return false
 }
@@ -279,8 +279,21 @@ func (m *Module) report(method wirerpc.Method, params any) {
 	defer cancel()
 
 	if _, err := m.host.Call(ctx, method, params); err != nil {
-		m.log.WarnContext(ctx, "driverwire: the host did not take a report", "method", method, "err", err)
+		m.notTaken(ctx, method, err)
 	}
+}
+
+// notTaken logs a report the host did not take. The host closes a session
+// before the module stops reporting for it, so a report that races the close
+// names a session the host no longer holds. That one is logged only for
+// debugging.
+func (m *Module) notTaken(ctx context.Context, method wirerpc.Method, err error) {
+	level := slog.LevelWarn
+	if coded, ok := errors.AsType[*wirerpc.Error](err); ok && coded.Code == CodeNoSession {
+		level = slog.LevelDebug
+	}
+
+	m.log.Log(ctx, level, "driverwire: the host did not take a report", "method", method, "err", err)
 }
 
 func (m *Module) session(id SessionID) (connectorapi.Session, error) {
