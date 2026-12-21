@@ -332,12 +332,23 @@ func TestAnOlderHostRefusingFileChangesIsLoggedOnce(t *testing.T) {
 
 	connect(t, &remote{baseline: driver.Baseline(), client: client, peer: host, gone: host.Done()})
 
-	// The files channel holds one change, so each send returns only once the
-	// change before it was taken, and every change but the last was reported.
 	change := connectorapi.FileChange{File: connectorapi.File{Path: "usb/box.bgcode"}}
-	for range 5 {
-		driver.last().files <- change
+	driver.last().files <- change
+
+	deadline := time.After(5 * time.Second)
+	for warned.count() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("the refusal was never logged")
+		case <-time.After(time.Millisecond):
+		}
 	}
+
+	// A change sent after the refusal is read, as the second send returns once
+	// the first was, and is not reported. A report would log within the wait.
+	driver.last().files <- change
+	driver.last().files <- change
+	time.Sleep(50 * time.Millisecond)
 
 	if got := warned.count(); got != 1 {
 		t.Fatalf("the refusal was logged %d times, want once", got)
