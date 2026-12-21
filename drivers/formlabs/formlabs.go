@@ -327,7 +327,7 @@ func NewDriver(opts Options) *Driver {
 
 		if opts.WebsiteEmail != "" && opts.WebsitePassword != "" {
 			d.web = &website{
-				api:      &dashboard{client: client, base: d.dash.base, timeout: opts.Timeout},
+				api:      &dashboard{client: client, base: d.dash.base, timeout: opts.Timeout, scheme: "Bearer"},
 				site:     strings.TrimSuffix(cmp.Or(opts.WebsiteURL, DefaultWebsiteURL), "/"),
 				email:    opts.WebsiteEmail,
 				password: opts.WebsitePassword,

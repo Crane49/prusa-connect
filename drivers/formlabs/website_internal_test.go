@@ -83,7 +83,9 @@ func (f *fakeWebsite) start(t *testing.T) *website {
 		f.reads.Add(1)
 
 		token, _ := f.lastToken.Load().(string)
-		if f.refuseNext.Swap(false) || r.Header.Get("Authorization") != "bearer "+token {
+		// The website takes only "Bearer", with a capital B, as it did on
+		// 2026-12-21.
+		if f.refuseNext.Swap(false) || r.Header.Get("Authorization") != "Bearer "+token {
 			w.WriteHeader(http.StatusUnauthorized)
 
 			return
@@ -101,7 +103,7 @@ func (f *fakeWebsite) start(t *testing.T) *website {
 	}
 
 	return &website{
-		api:      &dashboard{client: server.Client(), base: server.URL, timeout: time.Second},
+		api:      &dashboard{client: server.Client(), base: server.URL, timeout: time.Second, scheme: "Bearer"},
 		site:     server.URL,
 		email:    fakeWebEmail,
 		password: fakeWebPassword,
@@ -277,6 +279,11 @@ func TestTheWebsiteKeysAreCheckedTogether(t *testing.T) {
 
 		if got := driver.(*Driver).web != nil; got != tc.wantWeb {
 			t.Fatalf("%s: the driver reads the website: %v, want %v", name, got, tc.wantWeb)
+		}
+
+		// The website API refuses "bearer" in lower case.
+		if web := driver.(*Driver).web; web != nil && web.api.scheme != "Bearer" {
+			t.Fatalf("%s: the website token is sent after %q, want Bearer", name, web.api.scheme)
 		}
 	}
 }
