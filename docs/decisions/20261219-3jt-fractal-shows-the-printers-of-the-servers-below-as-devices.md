@@ -155,7 +155,8 @@ so that such a device works like a local printer.
     A LOS is lost while a link is down, so a server keeps the last 256 LOS
     with `removed` true that it sent or forwarded. It sends each again when
     it answers an RBR, so a server above forgets the node at the full resync
-    after the link returns. A server forgets a removal when the node connects
+    after the link returns. It keeps them in its data directory, so a restart
+    does not forget them. A server forgets a removal when the node connects
     or reports again.
 
 ### the history
@@ -209,10 +210,10 @@ so that such a device works like a local printer.
   of the field, whether a new message type fits better, and whether a node
   should check anything before it removes a subtree. A fourth is whether the
   answer to an RBR should carry the removals again.
-- A server that was not running when a node below was removed never receives
-  the LOS, and keeps the node as `STALE`. A server that restarts forgets the
-  removals it kept, so it sends none of them again. A restarted module does not know
-  what it announced before, so such a printer stays not reporting above.
+- A server that was not running when a node below was removed receives the
+  LOS again at the full resync once it runs. Its module restarted, though, and
+  does not know what it announced before, so such a printer stays not
+  reporting there.
 - A DES has no answer in the protocol. A change of a property waits for the
   value in the shadow, so a refusal shows only after 10 seconds, and a slow
   printer can look like a refusal.

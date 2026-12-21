@@ -2,9 +2,13 @@ package natsbind_test
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
+	"github.com/prusa3d/fractal-link/natsbind"
+
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
+	"github.com/prusa3d/prusa-connect/sdk/fractal/fractaltest"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
 )
 
@@ -61,5 +65,37 @@ func TestANodeInTheMiddleComesBackWithWhatItHeld(t *testing.T) {
 		if want := string(rpcPayload(t, ids[i])); string(m) != want {
 			t.Errorf("invocation %d is %s, want %s", i, m, want)
 		}
+	}
+}
+
+// TestTheRemovalsOutliveARestart: the removals brno saved are in its data
+// directory, so brno built again on it reads them, oldest first.
+func TestTheRemovalsOutliveARestart(t *testing.T) {
+	t.Parallel()
+	cfg, _ := baseConfig(t, nodeOptions{id: "brno", accepts: true})
+	first, err := natsbind.New(t.Context(), cfg, fractaltest.NewRecorder(true))
+	if err != nil {
+		t.Fatalf("build brno: %v", err)
+	}
+	if saved, loadErr := first.LoadRemovals(); loadErr != nil || len(saved) != 0 {
+		t.Fatalf("a new brno read %v, %v, want no removal", saved, loadErr)
+	}
+	kept := []fractal.LOS{
+		{Version: fractal.Version, Sender: "hq/brno", Child: "printer-1", Removed: true},
+		{Version: fractal.Version, Sender: "hq/brno/zabovresky", Child: "printer-2", Removed: true},
+	}
+	if err = first.SaveRemovals(kept); err != nil {
+		t.Fatalf("save the removals: %v", err)
+	}
+	_ = first.Close() // brno never ran, so closing it has nothing to report
+
+	again, err := natsbind.New(t.Context(), cfg, fractaltest.NewRecorder(true))
+	if err != nil {
+		t.Fatalf("build brno again: %v", err)
+	}
+	t.Cleanup(func() { _ = again.Close() })
+	got, err := again.LoadRemovals()
+	if err != nil || !slices.Equal(got, kept) {
+		t.Errorf("brno read %v, %v after the restart, want %v", got, err, kept)
 	}
 }

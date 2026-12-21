@@ -366,6 +366,7 @@ func assemble(
 		Ancestors:  ancestors,
 		Executed:   binding,
 		Processed:  binding,
+		Removals:   binding,
 		Logger:     log,
 		Metrics:    count,
 		Path:       binding.Path(),

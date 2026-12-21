@@ -398,6 +398,10 @@ type Config struct {
     // made, so it handles a repeated answer only once. The default is the
     // same MemoryDedup as Executed.
     Processed ProcessedStore
+    // Removals keeps the removals of nodes below that the node sends again
+    // when it answers an RBR, so a restart does not lose them. The default
+    // keeps them in memory only.
+    Removals RemovalStore
     // Clock gives the node the current time and its timers. The default is
     // SystemClock.
     Clock Clock
@@ -1102,6 +1106,20 @@ type ProcessedStore interface {
 ```
 
 ProcessedStore stores the id of each RES this node accepted for a call it made. The engine drops a RES whose id is in the store.
+
+### `RemovalStore` {#fractal-node-removalstore}
+
+```go
+type RemovalStore interface {
+    // LoadRemovals returns the removals SaveRemovals saved last, oldest first.
+    LoadRemovals() ([]fractal.LOS, error)
+    // SaveRemovals replaces the saved removals with these, oldest first. A
+    // store on disk returns only when a restart does not lose them.
+    SaveRemovals(removals []fractal.LOS) error
+}
+```
+
+RemovalStore keeps the removals a node sends again, so a node that restarts while the link above is down still sends them once it returns.
 
 ### `Resetter` {#fractal-node-resetter}
 

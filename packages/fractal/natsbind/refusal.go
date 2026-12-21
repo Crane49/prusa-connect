@@ -46,7 +46,7 @@ func (b *Binding) holdRefusal(ctx context.Context, err error, held refusal) {
 	}
 	data, encodeErr := json.Marshal(held)
 	if encodeErr == nil {
-		encodeErr = writeRefusal(b.cfg.DataDir, data)
+		encodeErr = writeAtomic(b.cfg.DataDir, refusalFile, data)
 	}
 	if encodeErr != nil {
 		b.log.ErrorContext(ctx, "save the permanent refusal; a new start asks the node above again",
@@ -97,11 +97,11 @@ func (b *Binding) loadRefusal(ctx context.Context) error {
 // refusalFile.
 const unreadableRefusalLog = "the saved refusal cannot be read; this node stays refused until an operator deletes it"
 
-// writeRefusal writes data to a temporary file in dir, syncs it, renames it to
-// refusalFile and syncs dir. After a power loss refusalFile then holds the
-// whole refusal or its old content.
-func writeRefusal(dir string, data []byte) error {
-	tmp, err := os.CreateTemp(dir, ".refusal-*.tmp")
+// writeAtomic writes data to a temporary file in dir, syncs it, renames it to
+// name and syncs dir. After a power loss name then holds the whole data or its
+// old content.
+func writeAtomic(dir, name string, data []byte) error {
+	tmp, err := os.CreateTemp(dir, "."+name+"-*.tmp")
 	if err != nil {
 		return fmt.Errorf("open a temporary file in %s: %w", dir, err)
 	}
@@ -114,10 +114,10 @@ func writeRefusal(dir string, data []byte) error {
 		err = closeErr
 	}
 	if err == nil {
-		err = os.Rename(tmp.Name(), filepath.Join(dir, refusalFile))
+		err = os.Rename(tmp.Name(), filepath.Join(dir, name))
 	}
 	if err != nil {
-		return fmt.Errorf("write %s: %w", refusalFile, err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	return syncDir(dir)
 }

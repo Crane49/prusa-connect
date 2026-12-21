@@ -50,3 +50,4 @@
 - Allowing control from above takes the right to grant viewer on the storage kind. Stopping it keeps the storage grant when the caller may not withdraw it.
 - A printer of a server below that was removed there, or whose link module was uninstalled, stays retired on this server after a restart.
 - Uninstalling a link module while it still adds printers no longer hangs the configuration of this server.
+- A printer retired on a server below no longer stays as not reporting above when that server restarts before the link to the server above returns.

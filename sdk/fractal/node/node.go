@@ -133,6 +133,8 @@ func New(cfg Config) (*Node, error) {
 		n.state.Store(newPathState(cfg.Path))
 	}
 	n.ancestors.Rebase(cfg.Path)
+	n.removals.store, n.removals.log = cfg.Removals, n.log
+	n.removals.load(cfg.Path)
 	return n, nil
 }
 
@@ -222,7 +224,7 @@ func (n *Node) SetPath(ctx context.Context, path fractal.NodePath) error {
 	signal(n.upkeepDue)
 	if old != "" {
 		n.discardPending(ctx, old, path)
-		n.removals.reset()
+		n.removals.reset(ctx)
 	}
 	n.mu.Lock()
 	n.startupDone = false
@@ -244,7 +246,7 @@ func (n *Node) ChildConnected(ctx context.Context, id fractal.NodeID) {
 		return
 	}
 	if path, err := state.Child(id); err == nil {
-		n.removals.rejoined(path)
+		n.removals.rejoined(ctx, path)
 	}
 	n.sendRBR(ctx, id)
 }
@@ -289,7 +291,7 @@ func (n *Node) ChildRevoked(ctx context.Context, id fractal.NodeID) {
 	n.log.InfoContext(ctx, "a node below was revoked, so the node forgot its state", "child", id,
 		"removed", len(removed))
 	los := fractal.LOS{Version: fractal.Version, Sender: state, Child: id, Removed: true}
-	n.removals.add(los)
+	n.removals.add(ctx, los)
 	n.sendLOS(ctx, los)
 }
 

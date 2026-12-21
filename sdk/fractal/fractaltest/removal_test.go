@@ -2,6 +2,8 @@ package fractaltest_test
 
 import (
 	"encoding/json"
+	"slices"
+	"sync"
 	"testing"
 	"testing/synctest"
 
@@ -25,6 +27,30 @@ type chain struct {
 	hqLink, zabLink *fractaltest.Link
 	retired, away   *fractaltest.Link
 	retiredP, awayP fractal.NodePath
+	// kept has the removals each server saved, so a server that restarts
+	// reads them again.
+	kept map[fractal.NodePath]*keptRemovals
+}
+
+// keptRemovals is a node.RemovalStore that outlives the node, as a file does.
+type keptRemovals struct {
+	mu    sync.Mutex
+	saved []fractal.LOS
+}
+
+// LoadRemovals returns the removals saved last.
+func (k *keptRemovals) LoadRemovals() ([]fractal.LOS, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.saved), nil
+}
+
+// SaveRemovals replaces the saved removals.
+func (k *keptRemovals) SaveRemovals(removals []fractal.LOS) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.saved = slices.Clone(removals)
+	return nil
 }
 
 // newChain builds and starts the chain, connects every link and waits until
@@ -32,7 +58,7 @@ type chain struct {
 func newChain(t *testing.T) *chain {
 	t.Helper()
 	fabric := fractaltest.NewFabric(fractaltest.FabricOptions{Clock: newManualClock(tStartup)})
-	c := &chain{fabric: fabric}
+	c := &chain{fabric: fabric, kept: make(map[fractal.NodePath]*keptRemovals)}
 	zabPath := brnoPath + "/" + fractal.NodePath(zabovreskyID)
 	link := func(parent fractal.NodePath, id fractal.NodeID) *fractaltest.Link {
 		l, err := fabric.Link(parent, id)
@@ -45,29 +71,11 @@ func newChain(t *testing.T) *chain {
 	c.retired, c.away = link(zabPath, retiredID), link(zabPath, awayID)
 	c.retiredP, c.awayP = c.retired.ChildPath(), c.away.ChildPath()
 
-	build := func(path fractal.NodePath, children childSet) *node.Node {
-		store, err := shadow.New(shadow.Config{Selection: shadow.Selection{Patterns: []fractal.Pattern{"*"}}})
-		if err != nil {
-			t.Fatalf("build the shadow of %s: %v", path, err)
-		}
-		n := newNode(t, node.Config{
-			Binding:    fabric.Transport(path),
-			Admissions: children,
-			Shadow:     store,
-			Path:       path,
-		})
-		fabric.Attach(path, n)
-		if startErr := n.Start(t.Context()); startErr != nil {
-			t.Fatalf("start %s: %v", path, startErr)
-		}
-		t.Cleanup(func() { _ = n.Close() })
-		return n
-	}
-	c.hq = build(hqPath, childSet{brnoID})
-	c.brno = build(brnoPath, childSet{zabovreskyID})
-	c.zab = build(zabPath, childSet{retiredID, awayID})
+	c.hq = c.build(t, hqPath, childSet{brnoID})
+	c.brno = c.build(t, brnoPath, childSet{zabovreskyID})
+	c.zab = c.build(t, zabPath, childSet{retiredID, awayID})
 	for _, path := range []fractal.NodePath{c.retiredP, c.awayP} {
-		printer := build(path, nil)
+		printer := c.build(t, path, nil)
 		register(t, printer, fractaltest.NewStateOwner(fractal.Props{nozzleTemp: json.RawMessage(`25.0`)}))
 	}
 	fabric.Start(t.Context())
@@ -78,6 +86,57 @@ func newChain(t *testing.T) *chain {
 		c.wantStatus(t, path, shadow.StatusOK)
 	}
 	return c
+}
+
+// build builds and starts the node at path, which admits children. The node
+// saves its removals in c.kept, and a node built again at path reads them.
+func (c *chain) build(t *testing.T, path fractal.NodePath, children childSet) *node.Node {
+	t.Helper()
+	store, err := shadow.New(shadow.Config{Selection: shadow.Selection{Patterns: []fractal.Pattern{"*"}}})
+	if err != nil {
+		t.Fatalf("build the shadow of %s: %v", path, err)
+	}
+	if c.kept[path] == nil {
+		c.kept[path] = &keptRemovals{}
+	}
+	n := newNode(t, node.Config{
+		Binding:    c.fabric.Transport(path),
+		Admissions: children,
+		Shadow:     store,
+		Removals:   c.kept[path],
+		Path:       path,
+	})
+	c.fabric.Attach(path, n)
+	if startErr := n.Start(t.Context()); startErr != nil {
+		t.Fatalf("start %s: %v", path, startErr)
+	}
+	t.Cleanup(func() { _ = n.Close() })
+	return n
+}
+
+// restart stops the server at the path of old and starts a new node there,
+// which admits children. Each link of that server that was up goes down for
+// the restart and comes back after it.
+func (c *chain) restart(t *testing.T, old *node.Node, children childSet) *node.Node {
+	t.Helper()
+	path := old.Path()
+	var up []*fractaltest.Link
+	for _, l := range c.fabric.Links() {
+		if (l.Parent() == path || l.ChildPath() == path) && l.Connected() {
+			up = append(up, l)
+			l.Cut(t.Context())
+		}
+	}
+	synctest.Wait()
+	if err := old.Close(); err != nil {
+		t.Fatalf("stop %s: %v", path, err)
+	}
+	restarted := c.build(t, path, children)
+	for _, l := range up {
+		l.Restore(t.Context())
+	}
+	synctest.Wait()
+	return restarted
 }
 
 // wantStatus checks the status of the printer interface of the node at path in
@@ -125,6 +184,52 @@ func TestARemovalWhileTheLinkWasDownReachesTheTop(t *testing.T) {
 
 				c.wantStatus(t, c.retiredP, shadow.StatusEmpty)
 				c.wantStatus(t, c.awayP, shadow.StatusStale)
+			})
+		})
+	}
+}
+
+// TestARemovalOutlivesARestart: zabovresky retires a printer while a link
+// above it is down, and the servers that kept the removal restart before the
+// link returns. Each reads the removal it saved, so hq still forgets the
+// printer once the link returns.
+func TestARemovalOutlivesARestart(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		cut     func(c *chain) *fractaltest.Link
+		restart func(t *testing.T, c *chain)
+	}{
+		"the link to brno is down, zabovresky restarts": {
+			cut: func(c *chain) *fractaltest.Link { return c.zabLink },
+			restart: func(t *testing.T, c *chain) {
+				c.zab = c.restart(t, c.zab, childSet{retiredID, awayID})
+			},
+		},
+		"the link to hq is down, brno and zabovresky restart": {
+			cut: func(c *chain) *fractaltest.Link { return c.hqLink },
+			restart: func(t *testing.T, c *chain) {
+				c.zab = c.restart(t, c.zab, childSet{retiredID, awayID})
+				c.brno = c.restart(t, c.brno, childSet{zabovreskyID})
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				c := newChain(t)
+				down := tc.cut(c)
+				down.Cut(t.Context())
+				c.retired.Cut(t.Context())
+				c.zab.ChildRevoked(t.Context(), retiredID)
+				synctest.Wait()
+				tc.restart(t, c)
+				c.wantStatus(t, c.retiredP, shadow.StatusStale)
+
+				down.Restore(t.Context())
+				synctest.Wait()
+
+				c.wantStatus(t, c.retiredP, shadow.StatusEmpty)
+				c.wantStatus(t, c.awayP, shadow.StatusOK)
 			})
 		})
 	}
