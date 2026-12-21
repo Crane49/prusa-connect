@@ -260,12 +260,7 @@ func (n *Node) ChildLost(ctx context.Context, id fractal.NodeID) {
 	}
 	changed := n.shadow.MarkStale(affected)
 	n.log.InfoContext(ctx, "the link to a node below is down", "child", id, "stale", len(changed))
-	payload, err := json.Marshal(fractal.LOS{Version: fractal.Version, Sender: state, Child: id})
-	if err != nil {
-		n.log.ErrorContext(ctx, "encode los", "child", id, "error", err)
-		return
-	}
-	n.sendOrLog(ctx, Dispatch{Kind: fractal.KindLOS, Payload: payload})
+	n.sendLOS(ctx, fractal.LOS{Version: fractal.Version, Sender: state, Child: id})
 }
 
 // ChildRevoked deletes the shadow of a node below that this node revoked, or
@@ -285,9 +280,18 @@ func (n *Node) ChildRevoked(ctx context.Context, id fractal.NodeID) {
 	removed := n.shadow.RemoveNode(gone)
 	n.log.InfoContext(ctx, "a node below was revoked, so the node forgot its state", "child", id,
 		"removed", len(removed))
-	payload, err := json.Marshal(fractal.LOS{Version: fractal.Version, Sender: state, Child: id, Removed: true})
+	n.sendLOS(ctx, fractal.LOS{Version: fractal.Version, Sender: state, Child: id, Removed: true})
+}
+
+// sendLOS sends a LOS to the node above. A root node has none and sends
+// nothing, as forwardUp does.
+func (n *Node) sendLOS(ctx context.Context, los fractal.LOS) {
+	if s := n.state.Load(); s == nil || !s.hasParent {
+		return
+	}
+	payload, err := json.Marshal(los)
 	if err != nil {
-		n.log.ErrorContext(ctx, "encode los", "child", id, "error", err)
+		n.log.ErrorContext(ctx, "encode los", "child", los.Child, "error", err)
 		return
 	}
 	n.sendOrLog(ctx, Dispatch{Kind: fractal.KindLOS, Payload: payload})

@@ -522,6 +522,23 @@ func TestARevokedChildIsRemovedAbove(t *testing.T) {
 	})
 }
 
+// TestARootSendsNoLOS checks that a root node, which has no node above it,
+// sends no LOS when a link below goes down or a node below is revoked, as it
+// forwards none.
+func TestARootSendsNoLOS(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, hqPath)
+		h.node.ChildLost(t.Context(), "brno")
+		h.node.ChildRevoked(t.Context(), "brno")
+		synctest.Wait()
+
+		if got := h.binding.OfKind(fractal.KindLOS); len(got) != 0 {
+			t.Errorf("the root sent %d LOS messages, want none", len(got))
+		}
+	})
+}
+
 // TestARemovalFromBelowIsPassedOn checks a LOS that says a node was removed:
 // the node forwards the bytes that arrived, and keeps the node above the
 // removed one.
