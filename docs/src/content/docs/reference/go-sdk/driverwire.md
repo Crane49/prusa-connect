@@ -174,7 +174,7 @@ MethodProgress reports how far an upload has gone.
 const MethodFilesChanged wirerpc.Method = "driver.files_changed"
 ```
 
-MethodFilesChanged carries changes of a session's files, as a local driver reports them with FilesChanged. A module sends it for a session that has a FilesChanged method.
+MethodFilesChanged carries changes of a session's files, as a local driver reports them with FilesChanged. A module sends it for a session that has a FilesChanged method. Only a rescan of the root, a folder, names no path.
 
 ### `MethodAnnounce` {#driverwire-methodannounce}
 
