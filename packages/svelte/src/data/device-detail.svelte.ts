@@ -345,6 +345,8 @@ export class DeviceDetail {
     path: string,
     device: Pick<Device, 'capabilities'> | undefined = this.#record,
   ): string | undefined {
+    // A print the printer never named has no path, and so no picture.
+    if (path === '') return undefined;
     if (!isPrintFile(path) && !onlyReads(device)) return undefined;
 
     const listed =
