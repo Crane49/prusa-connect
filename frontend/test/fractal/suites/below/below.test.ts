@@ -151,14 +151,17 @@ describe('the printers of the servers below hq', () => {
       )
       .toBe('READY');
 
+    // hq records a print it sees running under its number, and the job has
+    // an id once the row is written. A print stopped before then reaches hq
+    // only as ended, and hq opens no row for it.
     await send('core.command.start_print', { path: '/usb/tangle.bgcode' });
     await expect
-      .poll(
-        async () =>
-          (await hq.core.getDevice({ path: { device_id: onHq } })).job?.path,
-        SETTLE,
-      )
-      .toBe('/usb/tangle.bgcode');
+      .poll(async () => {
+        const { job } = await hq.core.getDevice({ path: { device_id: onHq } });
+
+        return [job?.path, job?.running, Boolean(job?.id)];
+      }, SETTLE)
+      .toEqual(['/usb/tangle.bgcode', true, true]);
 
     await send('core.command.stop_print');
     await expect
@@ -166,9 +169,9 @@ describe('the printers of the servers below hq', () => {
         const page = await hq.core.listJobs({ query: { limit: 1 } });
         const job = page.items?.[0];
 
-        return [job?.display_name, job?.outcome];
+        return [job?.display_name, job?.outcome, job?.state];
       }, SETTLE)
-      .toEqual(['tangle.bgcode', 'cancelled']);
+      .toEqual(['tangle.bgcode', 'cancelled', 'STOPPED']);
   });
 
   // The cases below take printers away, so they run last.
