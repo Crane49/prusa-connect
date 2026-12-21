@@ -593,8 +593,17 @@ The installer does these things:
   Administrators, SYSTEM and the service may read it.
 - It runs the service as LocalService, the built-in account with the fewest
   rights that may use the network.
-- It adds two firewall rules for the program, for private and domain networks.
-  On a network Windows calls public, the server stays unreachable.
+- It adds firewall rules for private and domain networks. Two name the
+  program. Two name the service, so they also cover an extension that listens
+  on a port of its own, such as 9443 for Buddy3D cameras. On a network Windows
+  calls public, the server and its extensions stay unreachable. Check the
+  category of each network in an administrator PowerShell, and change it to
+  private for a network you trust:
+
+  ```text
+  > Get-NetConnectionProfile | Select InterfaceAlias, NetworkCategory
+  > Set-NetConnectionProfile -InterfaceAlias "Ethernet 4" -NetworkCategory Private
+  ```
 - It adds **Prusa Connect** to the Start menu. It opens
   `http://localhost:8080`.
 
