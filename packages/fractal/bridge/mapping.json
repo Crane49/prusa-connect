@@ -303,6 +303,10 @@
   ],
   "absent": [
     {
+      "interface": "PrinterStorage1",
+      "reason": "The bridge does not publish the storages of a printer as PrinterStorage1 yet."
+    },
+    {
       "interface": "FilamentSlot1",
       "property": "tempPreheater",
       "reason": "No printer reports a temperature for a single filament slot."

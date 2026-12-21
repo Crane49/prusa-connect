@@ -291,7 +291,8 @@ func TestAPropertyThatIsNeverNullHasToBeProvided(t *testing.T) {
 			{"interface":"RemoteControl1","reason":"none"},
 			{"interface":"PrintHistory1","reason":"none"},
 			{"interface":"PrintFile1","reason":"none"},
-			{"interface":"PrintOutcome1","reason":"none"}
+			{"interface":"PrintOutcome1","reason":"none"},
+			{"interface":"PrinterStorage1","reason":"none"}
 		]}`
 
 	_, err := bridge.ParseMapping(registry(t), []byte(table))

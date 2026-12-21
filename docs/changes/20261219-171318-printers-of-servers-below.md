@@ -4,7 +4,7 @@
 - [sdk] A link module announces and withdraws its devices with `driverwire.Module.Announce` and `Withdraw`, and a host answers both with `driverwire.SourceHandlers`. A module session that implements `Renamer` now takes a rename over the wire with `driver.rename`.
 - A device record in `GET /api/v1/devices` may carry `source`, the path of the server below that holds the printer.
 - The printers a link module announces are listed in `GET /api/v1/devices` with no owner and with `source` set. The listing filters and orders them by `source`, and a person cannot retire one: the server refuses with `DEVICE_SOURCED`.
-- [sdk] `sdk/fractal/prusa` has six new interfaces of a printer on a server below: `DeviceName1`, `Presence1`, `RemoteControl1`, `PrintHistory1`, `PrintFile1` and `PrintOutcome1`, with the enumeration `HistoryOutcome`.
+- [sdk] `sdk/fractal/prusa` has seven new interfaces of a printer on a server below: `DeviceName1`, `Presence1`, `RemoteControl1`, `PrintHistory1`, `PrintFile1`, `PrintOutcome1` and `PrinterStorage1`, with the enumeration `HistoryOutcome`.
 - [sdk] The schema of a Fractal interface may describe a method with `description`.
 - The Fractal module keeps a copy of the printer interfaces of every server below, whatever `shadow.patterns` selects.
 - A server with the Fractal module shows the printers of every server below it among its own printers, and sends them commands. The server that holds a printer decides whether a command runs.
