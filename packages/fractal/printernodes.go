@@ -478,13 +478,15 @@ func (c Config) printerBinding(id, listening string) (natsbind.Config, error) {
 // ownJoinAddress returns the address a printer's node sends its join request
 // to. With an accept block it is the advertised host, which the certificate
 // names, and the port of the client listener. With none it is listening, the
-// loopback address the server got.
+// loopback address the server got. Either way it is ErrNoWayToTheServer while
+// the node of this server does not listen: a request sent then finds nobody,
+// and the node of the printer would log each one as an error.
 func (c Config) ownJoinAddress(listening string) (string, error) {
-	if c.Accept == nil {
-		if listening == "" {
-			return "", ErrNoWayToTheServer
-		}
+	if listening == "" {
+		return "", ErrNoWayToTheServer
+	}
 
+	if c.Accept == nil {
 		return listening, nil
 	}
 

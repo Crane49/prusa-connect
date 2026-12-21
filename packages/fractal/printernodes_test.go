@@ -254,7 +254,7 @@ func TestAPrinterNodeSendsTheTokenOfItsSettings(t *testing.T) {
 		"jwt, a printer with none":    {jwt, other},
 		"tofu, a printer with none":   {tofu, other},
 	} {
-		binding, err := tc.cfg.printerBinding(tc.id, "")
+		binding, err := tc.cfg.printerBinding(tc.id, "127.0.0.1:4222")
 		got[name] = joined{Credential: binding.JoinCredential, Refused: errors.Is(err, ErrNoJoinToken)}
 
 		if err != nil && !errors.Is(err, ErrNoJoinToken) {
@@ -337,7 +337,7 @@ func TestAStrangerUnderAPrintersNameStillWaits(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	strangerCfg, err := cfg.printerBinding(printer, "")
+	strangerCfg, err := cfg.printerBinding(printer, "127.0.0.1:4222")
 	if err != nil {
 		t.Fatalf("build the settings of the stranger: %v", err)
 	}
@@ -421,7 +421,7 @@ func TestAPrinterNodeRunsTheFileExtensionOfItsServer(t *testing.T) {
 		"with files":    settings(`, "files": {"base_url": "https://hq.example:8443"}`),
 		"without files": settings(``),
 	} {
-		binding, err := cfg.printerBinding(printer, "")
+		binding, err := cfg.printerBinding(printer, "127.0.0.1:4222")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -1038,6 +1038,26 @@ func TestPrinterNodesAreUsedFromManyGoroutines(t *testing.T) {
 			}
 
 			return false
+		})
+	}
+}
+
+// TestAPrinterNodeWaitsForTheServerToListen: the node of a printer gets no
+// address to join while the node of the server does not listen, also with an
+// accept block, so it sends no request that finds nobody.
+func TestAPrinterNodeWaitsForTheServerToListen(t *testing.T) {
+	t.Parallel()
+
+	for name, accept := range map[string]*AcceptConfig{
+		"no accept block": nil,
+		"an accept block": {Advertise: "nats://brno.wan:4222"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := (Config{Accept: accept}).ownJoinAddress(""); !errors.Is(err, ErrNoWayToTheServer) {
+				t.Errorf("the address before the server listens is refused with %v, want ErrNoWayToTheServer", err)
+			}
 		})
 	}
 }

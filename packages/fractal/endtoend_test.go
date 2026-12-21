@@ -147,7 +147,25 @@ func started(
 		_ = built.binding.Close()
 	})
 
+	// The nodes of the printers of a server join it once it listens.
+	listening(t, built.binding)
+
 	return built
+}
+
+// listening waits until the node of a server listens for the nodes of its
+// printers. A node that joins nobody listens soon after it starts.
+func listening(t *testing.T, binding interface{ JoinAddress() string }) {
+	t.Helper()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for binding.JoinAddress() == "" {
+		if time.Now().After(deadline) {
+			t.Fatal("the node of the server does not listen")
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // settingsAbove returns the settings of the node at the top, "hq". It joins no
