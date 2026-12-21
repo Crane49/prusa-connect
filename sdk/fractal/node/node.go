@@ -37,6 +37,7 @@ type Node struct {
 	admissions Admissions
 	shadow     *shadow.Store
 	ancestors  *shadow.Store
+	removals   removals
 	// The upkeep goroutine reads the first two channels, the answerer
 	// goroutine the third and the rbrAnswerer goroutine the fourth. Each has
 	// room for one signal, so a send never blocks.
@@ -221,6 +222,7 @@ func (n *Node) SetPath(ctx context.Context, path fractal.NodePath) error {
 	signal(n.upkeepDue)
 	if old != "" {
 		n.discardPending(ctx, old, path)
+		n.removals.reset()
 	}
 	n.mu.Lock()
 	n.startupDone = false
@@ -236,9 +238,13 @@ func (n *Node) SetPath(ctx context.Context, path fractal.NodePath) error {
 // directly below this one, is up. The transport calls it. The node sends that
 // node an RBR, the request for a full state report.
 func (n *Node) ChildConnected(ctx context.Context, id fractal.NodeID) {
-	if _, ok := n.pathIfSet(); !ok {
+	state, ok := n.pathIfSet()
+	if !ok {
 		n.log.WarnContext(ctx, "a node below connected before this node had a node path", "child", id)
 		return
+	}
+	if path, err := state.Child(id); err == nil {
+		n.removals.rejoined(path)
 	}
 	n.sendRBR(ctx, id)
 }
@@ -266,7 +272,9 @@ func (n *Node) ChildLost(ctx context.Context, id fractal.NodeID) {
 // ChildRevoked deletes the shadow of a node below that this node revoked, or
 // that left the tree for good, and of every node under it. It sends a LOS
 // that says the node was removed to the node above, so every node above
-// deletes it too. Call it after ChildLost.
+// deletes it too. Call it after ChildLost. The node keeps the LOS and sends it
+// again when it answers an RBR, because a LOS sent while the link above was
+// down is lost.
 func (n *Node) ChildRevoked(ctx context.Context, id fractal.NodeID) {
 	state, ok := n.pathIfSet()
 	if !ok {
@@ -280,7 +288,9 @@ func (n *Node) ChildRevoked(ctx context.Context, id fractal.NodeID) {
 	removed := n.shadow.RemoveNode(gone)
 	n.log.InfoContext(ctx, "a node below was revoked, so the node forgot its state", "child", id,
 		"removed", len(removed))
-	n.sendLOS(ctx, fractal.LOS{Version: fractal.Version, Sender: state, Child: id, Removed: true})
+	los := fractal.LOS{Version: fractal.Version, Sender: state, Child: id, Removed: true}
+	n.removals.add(los)
+	n.sendLOS(ctx, los)
 }
 
 // sendLOS sends a LOS to the node above. A root node has none and sends

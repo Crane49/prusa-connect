@@ -45,3 +45,4 @@
 - A Fractal node whose connection the node above refuses asks the node above to join at once. A revoked node then stops dialing, instead of every second until its next renewal.
 - The Fractal module starts the node of a printer once the node of its server listens, so it logs no failed join requests at start.
 - Home without an axis homes every axis of a printer of a server below, instead of doing nothing.
+- A printer retired on a server below while the link to a server above was down leaves that server once the link returns, instead of staying as not reporting.

@@ -49,8 +49,8 @@ so that such a device works like a local printer.
    `Presence1.lastSeen` the time it went away, and its methods refused.
 4. When the link to the child that leads to a printer is lost, the module
    withdraws the printer with the reason `lost`. When that child is revoked,
-   when the node leaves the shadow under rule 15, or when the node is absent
-   after a full resync, it withdraws it with `gone`. A printer withdrawn as
+   or when the node leaves the shadow under rule 15, it withdraws it with
+   `gone`. A printer withdrawn as
    `lost` before is withdrawn as `gone` too. Every withdrawal carries
    `here`.
 
@@ -137,6 +137,11 @@ so that such a device works like a local printer.
     the node, and every node under it, from its own shadow, and forwards the
     LOS. It checks nothing more than for any LOS. A server that does not know
     `removed` reads the LOS as a loss and still forwards it unchanged.
+    A LOS is lost while a link is down, so a server keeps the last 256 LOS
+    with `removed` true that it sent or forwarded. It sends each again when
+    it answers an RBR, so a server above forgets the node at the full resync
+    after the link returns. A server forgets a removal when the node connects
+    or reports again.
 
 ### the history
 
@@ -158,6 +163,7 @@ so that such a device works like a local printer.
 | 9 | `TestRemoteControlIsWhatTheHostAnswersForTheNodeAbove`, `TestAGrantToTheServerAboveScansTheStoragesAgain` | exists |
 | 10 | `TestAChangeTheServerBelowRefusesIsReported` | exists |
 | 15 | `TestARemovedNodeLeavesEveryShadowAbove`, `TestAPrinterThatLeftLeavesTheTree`, `TestARemovedPrinterLeavesTheTree` | exists |
+| 15 | `TestARemovalWhileTheLinkWasDownReachesTheTop`, `TestANodeThatRejoinedIsNotRemovedAgain` | exists |
 | 2 | a bridge case that a device of this module's instance gets no node | owed |
 | 5 | a config case that the printer interfaces are selected with empty `shadow.patterns` | owed |
 | 7, 8, 9 | the remote printers suite: switch off greys the actions on `hq`, switch on lets a pause through | owed |
@@ -184,9 +190,11 @@ so that such a device works like a local printer.
 - The Fractal specification does not yet define `LOS.removed` of rule 15.
   The author of Fractal is to review it. Three questions are open: the name
   of the field, whether a new message type fits better, and whether a node
-  should check anything before it removes a subtree.
+  should check anything before it removes a subtree. A fourth is whether the
+  answer to an RBR should carry the removals again.
 - A server that was not running when a node below was removed never receives
-  the LOS, and keeps the node as `STALE`. A restarted module does not know
+  the LOS, and keeps the node as `STALE`. A server that restarts forgets the
+  removals it kept, so it sends none of them again. A restarted module does not know
   what it announced before, so such a printer stays not reporting above.
 - A DES has no answer in the protocol. A change of a property waits for the
   value in the shadow, so a refusal shows only after 10 seconds, and a slow

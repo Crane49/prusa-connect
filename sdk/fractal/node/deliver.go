@@ -133,6 +133,7 @@ func (n *Node) deliverREP(ctx context.Context, state *pathState, in Inbound) {
 		n.drop(ctx, in, DropSenderInvalid)
 		return
 	}
+	n.removals.rejoined(m.Sender)
 	result := n.shadow.ApplyREP(m)
 	if result.Outcome == shadow.OutcomeDiscarded {
 		n.metrics.Drop(fractal.KindREP, DropStaleReport)
@@ -159,10 +160,16 @@ func (n *Node) deliverLOS(ctx context.Context, state *pathState, in Inbound) {
 		n.drop(ctx, in, DropMalformed)
 		return
 	}
-	if m.Removed {
+	switch {
+	case m.Removed && len(changed) == 0:
+		n.removals.add(m)
+		n.log.DebugContext(ctx, "a node below was removed from the tree again",
+			"sender", m.Sender, "child", m.Child)
+	case m.Removed:
+		n.removals.add(m)
 		n.log.InfoContext(ctx, "a node below was removed from the tree",
 			"sender", m.Sender, "child", m.Child, "removed", len(changed))
-	} else {
+	default:
 		n.log.InfoContext(ctx, "a node below lost its connection",
 			"sender", m.Sender, "child", m.Child, "stale", len(changed))
 	}

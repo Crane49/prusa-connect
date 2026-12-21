@@ -906,7 +906,7 @@ ChildLost tells the node that the link to the node with this Node ID, directly b
 func (n *Node) ChildRevoked(ctx context.Context, id fractal.NodeID)
 ```
 
-ChildRevoked deletes the shadow of a node below that this node revoked, or that left the tree for good, and of every node under it. It sends a LOS that says the node was removed to the node above, so every node above deletes it too. Call it after ChildLost.
+ChildRevoked deletes the shadow of a node below that this node revoked, or that left the tree for good, and of every node under it. It sends a LOS that says the node was removed to the node above, so every node above deletes it too. Call it after ChildLost. The node keeps the LOS and sends it again when it answers an RBR, because a LOS sent while the link above was down is lost.
 
 #### `Node.Close` {#fractal-node-node-close}
 
