@@ -97,7 +97,7 @@ func scannedBridge(t *testing.T, fleet *filesFleet) (*bridge.Bridge, *fakeNode) 
 func listOn(t *testing.T, node *fakeNode, storage fractal.InstanceID, id string) sdkfiles.Listing {
 	t.Helper()
 
-	result, err := node.owner(t, sdkfiles.InterfaceName, storage).Invoke(t.Context(), fractalnode.Call{
+	result, err := node.owner(t, bridge.StorageInterface, storage).Invoke(t.Context(), fractalnode.Call{
 		Method: "List", Caller: "hq", Params: []json.RawMessage{json.RawMessage(strconv.Quote(id))},
 	})
 	if err != nil {
@@ -122,12 +122,12 @@ func listOn(t *testing.T, node *fakeNode, storage fractal.InstanceID, id string)
 	return listing
 }
 
-// lastStoreReport returns the props of the last report of ContentStore1 usb
+// lastStoreReport returns the props of the last report of PrinterStorage1 usb
 // on printerOne.
 func lastStoreReport(t *testing.T, node *fakeNode) fractal.Props {
 	t.Helper()
 
-	reports := node.seenOf(sdkfiles.InterfaceName, "usb")
+	reports := node.seenOf(bridge.StorageInterface, "usb")
 	if len(reports) == 0 {
 		t.Fatal("the content store of usb sent no report")
 	}
@@ -136,7 +136,8 @@ func lastStoreReport(t *testing.T, node *fakeNode) fractal.Props {
 }
 
 // TestTheStorageOfAPrinterIsPublished: each storage of a printer is a
-// ContentStore1 instance on the node of the printer, named as the storage.
+// PrinterStorage1 instance on the node of the printer, named as the storage,
+// and never a ContentStore1, which a server above reads as a shared folder.
 // List answers every folder under the long names, and each file carries its
 // synthetic identity.
 // The bridge reads only what the host holds, as the server above, and sends
@@ -147,13 +148,22 @@ func TestTheStorageOfAPrinterIsPublished(t *testing.T) {
 	fleet := storageFleet()
 	_, node := scannedBridge(t, fleet)
 
-	if definition := node.definition(t, sdkfiles.InterfaceName, "usb"); definition == nil {
+	if definition := node.definition(t, bridge.StorageInterface, "usb"); definition == nil {
 		t.Fatal("no content store is registered for usb")
 	}
 
+	node.mu.Lock()
+	for _, one := range node.instances {
+		if one.Name == sdkfiles.InterfaceName {
+			t.Errorf("the printer node has %s %s, which a server above lists as a shared folder",
+				one.Name, one.Instance)
+		}
+	}
+	node.mu.Unlock()
+
 	props := lastStoreReport(t, node)
 	if string(props["mediaPresent"]) != "true" || string(props["removable"]) != "true" ||
-		string(props["free"]) != "1000" || string(props["capacity"]) != "null" {
+		string(props["free"]) != "1000" || props["capacity"] != nil {
 		t.Errorf("the store reported %v", props)
 	}
 
@@ -201,11 +211,11 @@ func TestAStorageIsScannedAgainWhenItsFilesChange(t *testing.T) {
 	fleet := storageFleet()
 	made, node := scannedBridge(t, fleet)
 	before := lastStoreReport(t, node)
-	count := len(node.seenOf(sdkfiles.InterfaceName, "usb"))
+	count := len(node.seenOf(bridge.StorageInterface, "usb"))
 
 	made.ScanStorages(t.Context())
 
-	if again := len(node.seenOf(sdkfiles.InterfaceName, "usb")); again != count {
+	if again := len(node.seenOf(bridge.StorageInterface, "usb")); again != count {
 		t.Fatalf("a scan nobody asked for sent %d reports", again-count)
 	}
 
@@ -263,7 +273,7 @@ func TestAStorageWithNoInstanceNameIsNotPublished(t *testing.T) {
 	var stores []string
 
 	for _, one := range node.instances {
-		if one.Name == sdkfiles.InterfaceName {
+		if one.Name == bridge.StorageInterface {
 			stores = append(stores, string(one.Instance))
 		}
 	}
@@ -316,7 +326,7 @@ func TestAGrantToTheServerAboveScansTheStoragesAgain(t *testing.T) {
 		access.allow["operate"] = allowed
 	}
 	root := func() string {
-		reports := node.seenOf(sdkfiles.InterfaceName, "usb")
+		reports := node.seenOf(bridge.StorageInterface, "usb")
 		if len(reports) == 0 {
 			return "none"
 		}

@@ -341,7 +341,7 @@ func TestThePrintersBelowAreAnnouncedAndWithdrawn(t *testing.T) {
 	})
 }
 
-// TestTheFilesOfAPrinterBelowAreListed: a printer node with ContentStore1
+// TestTheFilesOfAPrinterBelowAreListed: a printer node with PrinterStorage1
 // offers the verbs the host checks before a listing, lists the store as a
 // read-only storage, and prints a file already there through PrintFile with
 // the path on the printer.
@@ -368,10 +368,10 @@ func TestTheFilesOfAPrinterBelowAreListed(t *testing.T) {
 	}
 
 	root := fractalfiles.Sum(listing)
-	report(t, store, belowPrinter, "ContentStore1", "usb", `{"rootHash":"`+root.Text()+
-		`","mediaPresent":true,"removable":true,"capacity":null,"free":1000}`)
+	report(t, store, belowPrinter, "PrinterStorage1", "usb", `{"rootHash":"`+root.Text()+
+		`","mediaPresent":true,"removable":true,"free":1000}`)
 	made.session(belowPrinter).changed(shadow.Key{
-		Node: belowPrinter, Interface: fractalfiles.InterfaceName, Instance: "usb",
+		Node: belowPrinter, Interface: bridge.StorageInterface, Instance: "usb",
 	})
 
 	caps, _ = session.Capabilities()
@@ -494,10 +494,10 @@ func TestAChangedStoreBelowRescansTheListedFolders(t *testing.T) {
 		t.Fatalf("encode the listing: %v", err)
 	}
 
-	key := shadow.Key{Node: belowPrinter, Interface: fractalfiles.InterfaceName, Instance: "usb"}
+	key := shadow.Key{Node: belowPrinter, Interface: bridge.StorageInterface, Instance: "usb"}
 	reportRoot := func(root fractalfiles.Identity) {
-		report(t, store, belowPrinter, "ContentStore1", "usb", `{"rootHash":"`+root.Text()+
-			`","mediaPresent":true,"removable":true,"capacity":null,"free":null}`)
+		report(t, store, belowPrinter, "PrinterStorage1", "usb", `{"rootHash":"`+root.Text()+
+			`","mediaPresent":true,"removable":true,"free":null}`)
 	}
 
 	reportRoot(fractalfiles.Sum(listing))
@@ -803,10 +803,10 @@ func TestANewStoreBelowRescansTheRoot(t *testing.T) {
 	}
 
 	storeOf := func(name string) shadow.Key {
-		report(t, store, belowPrinter, "ContentStore1", name, `{"rootHash":"`+fractalfiles.Sum(listing).Text()+
-			`","mediaPresent":true,"removable":true,"capacity":null,"free":null}`)
+		report(t, store, belowPrinter, "PrinterStorage1", name, `{"rootHash":"`+fractalfiles.Sum(listing).Text()+
+			`","mediaPresent":true,"removable":true,"free":null}`)
 
-		return shadow.Key{Node: belowPrinter, Interface: fractalfiles.InterfaceName, Instance: fractal.InstanceID(name)}
+		return shadow.Key{Node: belowPrinter, Interface: bridge.StorageInterface, Instance: fractal.InstanceID(name)}
 	}
 
 	storeOf("internal")

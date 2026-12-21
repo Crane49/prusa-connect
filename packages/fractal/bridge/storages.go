@@ -11,11 +11,11 @@ import (
 	"time"
 
 	pfiles "github.com/prusa3d/fractal-link/files"
+	"github.com/prusa3d/fractal-link/interfaces"
 
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
 	"github.com/prusa3d/prusa-connect/sdk/event"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
-	sdkfiles "github.com/prusa3d/prusa-connect/sdk/fractal/files"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/schema"
 )
@@ -30,13 +30,18 @@ const (
 	DefaultStorageRescan = 5 * time.Minute
 )
 
+// StorageInterface is the interface each storage of a printer is published
+// as. It is not ContentStore1: the identity of a file on a printer names no
+// bytes, and a reader of ContentStore1 takes every one as a shared file.
+const StorageInterface fractal.InterfaceName = "PrinterStorage1"
+
 // filer is the half of a Fleet that reads the files of a device. The Client
 // of sdk/deviceapi implements it.
 type filer interface {
 	Files(ctx context.Context, params deviceapi.FilesParams) (deviceapi.Listing, error)
 }
 
-// heldStore is the ContentStore1 instance of one storage of a printer.
+// heldStore is the PrinterStorage1 instance of one storage of a printer.
 type heldStore struct {
 	store  *pfiles.PrinterStore
 	handle Reporter
@@ -44,16 +49,16 @@ type heldStore struct {
 	sent fractal.Props
 }
 
-// contentStoreDefinition reads the definition of ContentStore1.
-func contentStoreDefinition() (*schema.Definition, error) {
-	registry, err := schema.Load(sdkfiles.Definitions)
+// storageDefinition reads the definition of PrinterStorage1.
+func storageDefinition() (*schema.Definition, error) {
+	registry, err := interfaces.Registry()
 	if err != nil {
-		return nil, fmt.Errorf("load the definition of %s: %w", sdkfiles.InterfaceName, err)
+		return nil, fmt.Errorf("load the definition of %s: %w", StorageInterface, err)
 	}
 
-	definition, ok := registry.Definition(sdkfiles.InterfaceName)
+	definition, ok := registry.Definition(StorageInterface)
 	if !ok {
-		return nil, fmt.Errorf("the definitions hold no %s", sdkfiles.InterfaceName)
+		return nil, fmt.Errorf("the definitions hold no %s", StorageInterface)
 	}
 
 	return definition, nil
@@ -112,7 +117,7 @@ func filesEvent(envelope event.Envelope) bool {
 }
 
 // ScanStorages publishes the storages of every printer marked for a scan, one
-// ContentStore1 instance per storage on the node of the printer. A host
+// PrinterStorage1 instance per storage on the node of the printer. A host
 // without device.files publishes none.
 func (b *Bridge) ScanStorages(ctx context.Context) {
 	reader, ok := b.fleet.(filer)
@@ -248,12 +253,12 @@ func (b *Bridge) placeStores(ctx context.Context, id string, node Registrar, fou
 			handle, err := node.Register(fractalnode.Instance{
 				Definition: b.storeDefinition,
 				Owner:      made,
-				Name:       sdkfiles.InterfaceName,
+				Name:       StorageInterface,
 				Instance:   fractal.InstanceID(name),
 			})
 			if err != nil {
 				b.log.WarnContext(ctx, "an interface instance was refused", "device", id,
-					"interface", sdkfiles.InterfaceName, "storage", name, "error", err.Error())
+					"interface", StorageInterface, "storage", name, "error", err.Error())
 
 				continue
 			}
@@ -289,7 +294,7 @@ func (b *Bridge) storeChanges(entry *deviceEntry) []change {
 
 		store.sent = props
 		out = append(out, change{
-			handle: store.handle, props: props, iface: sdkfiles.InterfaceName,
+			handle: store.handle, props: props, iface: StorageInterface,
 			at: fractal.TimestampOf(b.now()),
 		})
 	}

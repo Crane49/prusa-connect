@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/prusa3d/fractal-link/bridge"
+
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
@@ -18,12 +20,12 @@ import (
 // maxListedSize caps the size of a listed file, so it always fits an int64.
 const maxListedSize = uint64(1) << 62
 
-// Storages returns the content stores of the printer node, read-only.
+// Storages returns the storages of the printer node, read-only.
 func (p *sourced) Storages(context.Context) ([]connectorapi.Storage, error) {
 	var out []connectorapi.Storage
 
 	for key := range p.live.store.Interfaces(p.path) {
-		if key.Interface != fractalfiles.InterfaceName {
+		if key.Interface != bridge.StorageInterface {
 			continue
 		}
 
@@ -45,10 +47,10 @@ func (p *sourced) Storages(context.Context) ([]connectorapi.Storage, error) {
 	return out, nil
 }
 
-// List returns one directory of a content store of the printer node, or one
-// file when the path ends in a file. It walks from the root listing of the
-// store, one List call per folder. A file carries no picture: ContentStore1
-// does not report one.
+// List returns one directory of a storage of the printer node, or one file
+// when the path ends in a file. It walks from the root listing of the
+// storage, one List call per folder. A file carries no picture:
+// PrinterStorage1 does not report one.
 func (p *sourced) List(ctx context.Context, path string) (connectorapi.Listing, error) {
 	if err := connectorapi.RefusePathEscape(path); err != nil {
 		return connectorapi.Listing{}, err //nolint:wrapcheck // the fault the contract names.
@@ -62,7 +64,7 @@ func (p *sourced) List(ctx context.Context, path string) (connectorapi.Listing, 
 	}
 
 	segments := strings.Split(path, "/")
-	key := shadow.Key{Node: p.path, Interface: fractalfiles.InterfaceName, Instance: fractal.InstanceID(segments[0])}
+	key := shadow.Key{Node: p.path, Interface: bridge.StorageInterface, Instance: fractal.InstanceID(segments[0])}
 
 	raw, ok := p.live.store.Prop(key, rootHashProp)
 	if !ok || schema.IsNull(raw) {
@@ -161,7 +163,8 @@ func (p *sourced) listing(
 ) (fractalfiles.Listing, error) {
 	data, cached := p.src.listings.get(id)
 	if !cached {
-		read, err := listStore(ctx, p.live.down, storeAddress{node: key.Node, instance: key.Instance, id: id})
+		read, err := listStore(ctx, p.live.down, key.Interface,
+			storeAddress{node: key.Node, instance: key.Instance, id: id})
 		if err != nil {
 			return fractalfiles.Listing{}, refused(path, "the server below did not list that folder", err)
 		}

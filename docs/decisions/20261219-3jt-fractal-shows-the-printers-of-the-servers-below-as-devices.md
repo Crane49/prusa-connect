@@ -1,6 +1,6 @@
 ---
 title: "ADR-20261219-3jt: Fractal shows the printers of the servers below as devices of this one"
-description: "The Fractal module announces every printer node below this server as a device, through the seam of ADR-20261219-5m2. It always keeps the printer interfaces in its shadow, never exports a printer it announced, and leaves control to the server that holds the printer. New Prusa interfaces carry the name, the presence, the control switch and the job history."
+description: "The Fractal module announces every printer node below this server as a device, through the seam of ADR-20261219-5m2. It always keeps the printer interfaces in its shadow, never exports a printer it announced, and leaves control to the server that holds the printer. New Prusa interfaces carry the name, the presence, the control switch, the job history and the storages."
 date: 2026-12-19
 status: proposed
 supersedes: []
@@ -104,6 +104,7 @@ so that such a device works like a local printer.
     | `PrintHistory1` | method `List(after)` returns a page of finished jobs | 0 or 1 |
     | `PrintFile1` | `path`, `displayName` string; `size` int, bytes; each may be null | 0 or 1 |
     | `PrintOutcome1` | `outcome` `HistoryOutcome`, null while a print runs | 0 or 1 |
+    | `PrinterStorage1` | `rootHash` string or null; `mediaPresent`, `removable` bool; `free` int or null; method `List(identity)` | one per storage |
 
     A page of `PrintHistory1.List` is JSON text. The `description` of the
     method in its definition file gives its format. The `state` of a print is
@@ -111,8 +112,12 @@ so that such a device works like a local printer.
     `FAILED` or `CANCELLED`. `PrintFile1` names the file of the current
     or last print, which `PrintJob1` does not carry. `PrintOutcome1` says how
     the last print ended. A server above reads it before `Printer1.state`
-    says the print is over. The issues and the cameras of a printer get an
-    interface when a server publishes them, not before.
+    says the print is over. A `PrinterStorage1` instance is named as its
+    storage. `PrinterStorage1.List` returns a listing in the format of
+    `ContentStore1.List`. The identity of a file in it names no
+    bytes, under rule 14. A printer reports no capacity, so the interface has
+    none. The issues and the cameras of a printer get an interface when a
+    server publishes them, not before.
 13. Each new interface follows these rules:
     - an interface has one concern, and a node may have any number of
       instances of it
@@ -125,9 +130,14 @@ so that such a device works like a local printer.
     - nothing travels outside the vocabulary, so there is no second channel
       between two servers
 14. The firmware version is `UpgradableDevice1.firmwareVersion`. The files on
-    the printer are `ContentStore1` on the printer node, for a listing and
+    the printer are `PrinterStorage1` on the printer node, for a listing and
     for a print of a file that is already there. A server above neither
-    uploads nor deletes there.
+    uploads nor deletes there. A printer gives no digest of its files. The
+    identity of a file there is the SHA-256 of the storage name, the path, the
+    size and the time of change. It names no bytes, and no server fetches the
+    file by it. A storage of a printer is therefore never `ContentStore1`.
+    Every server reads `ContentStore1` as a shared folder whose files it can
+    fetch (ADR-20261023-7r3 rules 20 and 22).
 
 ### a node that leaves the tree
 
@@ -161,6 +171,7 @@ so that such a device works like a local printer.
 | 3 | `TestALeftoverInterfaceKeepsThePrinterConnected`, `TestAPrinterThatIsAwayKeepsItsNode` | exists |
 | 4 | `TestARevokedChildRetiresItsPrintersAfterALoss`, `TestARemovedPrinterIsRetiredAfterALoss` | exists |
 | 9 | `TestRemoteControlIsWhatTheHostAnswersForTheNodeAbove`, `TestAGrantToTheServerAboveScansTheStoragesAgain` | exists |
+| 14 | `TestTheStorageOfAPrinterIsPublished`, `TestTheFilesOfAPrinterReachTheServerAbove`, `TestTheStoresListNoStorageOfAPrinter` | exists |
 | 10 | `TestAChangeTheServerBelowRefusesIsReported` | exists |
 | 15 | `TestARemovedNodeLeavesEveryShadowAbove`, `TestAPrinterThatLeftLeavesTheTree`, `TestARemovedPrinterLeavesTheTree` | exists |
 | 15 | `TestARemovalWhileTheLinkWasDownReachesTheTop`, `TestANodeThatRejoinedIsNotRemovedAgain` | exists |
@@ -181,6 +192,7 @@ so that such a device works like a local printer.
 | a server above retires a printer that stayed `STALE` for some days | a printer switched off for a holiday would lose its id and its history on every server above |
 | leave the printer interfaces to `shadow.patterns` | the list of printers would be empty on a server with default settings |
 | a share made on its own for each print | it would publish a file a person did not choose to share |
+| a storage of a printer as `ContentStore1` | every server above, an older one too, lists it as a shared folder, and a print from it fails |
 
 ## open items
 

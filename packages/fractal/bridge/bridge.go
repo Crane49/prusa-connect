@@ -203,7 +203,7 @@ type Bridge struct {
 	dirty   map[string]struct{}
 	// scans has the printers whose storages the next scan reads.
 	scans map[string]struct{}
-	// storeDefinition is the definition of ContentStore1, which each
+	// storeDefinition is the definition of PrinterStorage1, which each
 	// storage of a printer is published as.
 	storeDefinition *schema.Definition
 
@@ -313,7 +313,7 @@ func New(cfg Config) (*Bridge, error) {
 		fetched:       make(map[string]uint64),
 	}
 
-	definition, err := contentStoreDefinition()
+	definition, err := storageDefinition()
 	if err != nil {
 		return nil, err
 	}

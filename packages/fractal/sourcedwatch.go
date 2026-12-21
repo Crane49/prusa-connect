@@ -4,8 +4,9 @@ import (
 	"path"
 	"strings"
 
+	"github.com/prusa3d/fractal-link/bridge"
+
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
-	fractalfiles "github.com/prusa3d/prusa-connect/sdk/fractal/files"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
 )
 
@@ -52,7 +53,7 @@ func (p *sourced) watchStores(keys []shadow.Key) {
 	}
 
 	for _, key := range keys {
-		if key.Interface != fractalfiles.InterfaceName {
+		if key.Interface != bridge.StorageInterface {
 			continue
 		}
 

@@ -201,8 +201,8 @@ func (s *printerScan) keep(listing fractalfiles.Listing) (built, error) {
 	return built{id: id, size: uint64(len(data))}, nil
 }
 
-// PrinterStore is the owner of the ContentStore1 instance of one storage of a
-// printer. It answers List from the last scan, and nothing else: a file on a
+// PrinterStore is the owner of the PrinterStorage1 instance of one storage of
+// a printer. It answers List from the last scan, and nothing else: a file on a
 // printer has no content this server serves. It is safe for concurrent use.
 type PrinterStore struct {
 	mu        sync.RWMutex
@@ -247,8 +247,8 @@ func (s *PrinterStore) Gone() {
 	s.present, s.tree, s.free = false, nil, nil
 }
 
-// Props returns every property of the instance. A printer reports no
-// capacity, and a storage with no scan has a null root hash.
+// Props returns every property of the instance. A storage with no scan has a
+// null root hash.
 func (s *PrinterStore) Props() fractal.Props {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -267,7 +267,6 @@ func (s *PrinterStore) Props() fractal.Props {
 		rootHash:       root,
 		"mediaPresent": json.RawMessage(strconv.FormatBool(s.present)),
 		"removable":    json.RawMessage(strconv.FormatBool(s.removable)),
-		"capacity":     json.RawMessage(`null`),
 		"free":         free,
 	}
 }

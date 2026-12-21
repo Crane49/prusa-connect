@@ -18,7 +18,6 @@ import (
 
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
-	fractalfiles "github.com/prusa3d/prusa-connect/sdk/fractal/files"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/schema"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
@@ -174,8 +173,8 @@ func newSource(host hostCaller, reverse *bridge.Reverse, log *slog.Logger) *sour
 }
 
 // fileVerbs are the verbs the host checks before it lists the files of a
-// printer. A printer node with ContentStore1 offers them, and the session
-// answers them from the content stores, not with a call down the tree.
+// printer. A printer node with PrinterStorage1 offers them, and the session
+// answers them from its storages, not with a call down the tree.
 func fileVerbs() []connectorapi.Capability {
 	return []connectorapi.Capability{connectorapi.VerbSendInfo, connectorapi.VerbSendFileInfo}
 }
@@ -514,7 +513,7 @@ func (p *sourced) recount(keys []shadow.Key) {
 		}
 	}
 
-	if has(fractalfiles.InterfaceName) {
+	if has(bridge.StorageInterface) {
 		for _, verb := range fileVerbs() {
 			offered[verb] = connectorapi.Value{Flag: true}
 		}

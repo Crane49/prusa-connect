@@ -9,11 +9,11 @@ import (
 	"testing"
 
 	"github.com/prusa3d/fractal-link/files"
+	"github.com/prusa3d/fractal-link/interfaces"
 
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	fractalfiles "github.com/prusa3d/prusa-connect/sdk/fractal/files"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
-	"github.com/prusa3d/prusa-connect/sdk/fractal/schema"
 )
 
 // TestFileHashIsStable: the same storage, path, length and time give the same
@@ -149,18 +149,18 @@ func TestAPrinterStorageIsPublished(t *testing.T) {
 	}
 }
 
-// TestAPrinterStorageReportsItsProperties: the properties fit ContentStore1,
+// TestAPrinterStorageReportsItsProperties: the properties fit PrinterStorage1,
 // the root hash is null before the first scan, and a storage that went away
 // has no media and no root hash.
 func TestAPrinterStorageReportsItsProperties(t *testing.T) {
 	t.Parallel()
 
-	registry, err := schema.Load(fractalfiles.Definitions)
+	registry, err := interfaces.Registry()
 	if err != nil {
 		t.Fatalf("load the definitions: %v", err)
 	}
 
-	definition, _ := registry.Definition(fractalfiles.InterfaceName)
+	definition, _ := registry.Definition("PrinterStorage1")
 	free := int64(4096)
 
 	store := files.NewPrinterStore(true)
@@ -169,7 +169,7 @@ func TestAPrinterStorageReportsItsProperties(t *testing.T) {
 
 		props := store.Props()
 		if err = definition.ValidateREP(props); err != nil {
-			t.Fatalf("the properties do not fit %s: %v", fractalfiles.InterfaceName, err)
+			t.Fatalf("the properties do not fit %s: %v", definition.Name(), err)
 		}
 
 		for name, value := range want {
@@ -188,7 +188,7 @@ func TestAPrinterStorageReportsItsProperties(t *testing.T) {
 
 	store.Update(tree, &free)
 	check(map[string]string{
-		"rootHash": strconv.Quote(fractalfiles.EmptyListing.Text()), "free": "4096", "capacity": "null",
+		"rootHash": strconv.Quote(fractalfiles.EmptyListing.Text()), "free": "4096",
 	})
 
 	store.Forget()

@@ -59,7 +59,7 @@ require:
   # asks for it with PrintHistory1.List.
   core-device.job_history: "*"
   # Read the storages and the folders of a printer of this server, as this
-  # server holds them, to publish each storage as ContentStore1 on the node
+  # server holds them, to publish each storage as PrinterStorage1 on the node
   # of the printer.
   core-device.files: "*"
   core-driver.state: "*"
@@ -206,7 +206,7 @@ platforms:
 
 # The verbs a printer of a server below may accept, as bridge/mapping.json
 # maps them, and the two verbs the host checks before it lists the files of a
-# printer with ContentStore1. The host holds the session of each printer below to this set.
+# printer with PrinterStorage1. The host holds the session of each printer below to this set.
 # TestTheManifestDeclaresTheBaselineOfThePrintersBelow keeps it in step.
 devices:
   baseline:

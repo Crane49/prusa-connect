@@ -346,7 +346,8 @@ func (m machineWithFiles) Files(_ context.Context, params deviceapi.FilesParams)
 }
 
 // TestTheFilesOfAPrinterReachTheServerAbove: workshop publishes the USB drive
-// of its printer as ContentStore1 on the node of the printer. The session of
+// of its printer as PrinterStorage1 on the node of the printer, and no
+// ContentStore1, which hq would list as a shared folder. The session of
 // that printer on hq lists the drive and its folders from it, and a print of
 // a file there reaches the printer as start_print with the path on the
 // printer.
@@ -373,8 +374,14 @@ func TestTheFilesOfAPrinterReachTheServerAbove(t *testing.T) {
 	joined(t, below)
 
 	printerPath := "hq/workshop/" + machine
-	key := shadow.Key{Node: fractal.NodePath(printerPath), Interface: fractalfiles.InterfaceName, Instance: "usb"}
+	key := shadow.Key{Node: fractal.NodePath(printerPath), Interface: bridge.StorageInterface, Instance: "usb"}
 	awaitShadow(t, above, key)
+
+	for _, held := range above.shadow.Subtree(fractal.NodePath(printerPath)) {
+		if held.Interface == fractalfiles.InterfaceName {
+			t.Errorf("hq holds %s %s of the printer, which it lists as a shared folder", held.Interface, held.Instance)
+		}
+	}
 
 	reverse, err := mappingReverse()
 	if err != nil {

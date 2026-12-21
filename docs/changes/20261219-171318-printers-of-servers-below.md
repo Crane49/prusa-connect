@@ -11,12 +11,12 @@
 - [sdk] A module can rename a device with the `device.rename` wire call of `sdk/deviceapi`.
 - The Fractal module publishes the name of each printer and whether it is connected to the server above. The server above can rename a printer.
 - The Fractal module tells the server above whether your server lets it operate each printer.
-- The Files tab of a printer of a server below lists the files on the printer, read-only, when that server publishes its storage as `ContentStore1` on the printer node. The Fractal module keeps a copy of `ContentStore1` of every node below, also without a `files` block.
+- The Files tab of a printer of a server below lists the files on the printer, read-only, when that server publishes its storage as `PrinterStorage1` on the printer node.
 - [sdk] A driver session can carry the history of its device through the optional `HistorySource` part, and `driver.history` carries a page of it over the wire.
 - [sdk] `sdk/fractal/prusa` reads and writes the page `PrintHistory1.List` returns with `HistoryPage`.
 - A printer of a server below brings the prints that ended there before it arrived into the job history of this server, once.
 - The Fractal module publishes the job history of each printer as `PrintHistory1`, the file of its print as `PrintFile1` and how the print ended as `PrintOutcome1`. It reads them from the printers of the servers below.
-- The Fractal module publishes each storage of a printer as `ContentStore1` on the node of the printer, so the server above lists its files and prints them. The module now requires `core-device.files`.
+- The Fractal module publishes each storage of a printer as `PrinterStorage1` on the node of the printer, so the server above lists its files and prints them. The module now requires `core-device.files`.
 - [sdk] A driver module reports changes of the files of a session with the `driver.files_changed` wire call. The host takes them as it takes the file changes of a local driver.
 - The Files tab of a printer of a server below shows a change of the files on the printer without a refresh. The Fractal module now requires `core-driver.files_changed`.
 - [sdk] `driverwire.WithdrawParams` carries `Here`, and the host refuses an announce whose key names no server between here and the device, and file changes a session cannot list. It also refuses a file change whose path leaves its storage, and a module logs the refusal of an older host once.
@@ -46,3 +46,4 @@
 - The Fractal module starts the node of a printer once the node of its server listens, so it logs no failed join requests at start.
 - Home without an axis homes every axis of a printer of a server below, instead of doing nothing.
 - A printer retired on a server below while the link to a server above was down leaves that server once the link returns, instead of staying as not reporting.
+- The Storage page of a server above lists no storage of a printer of a server below among its shared folders.

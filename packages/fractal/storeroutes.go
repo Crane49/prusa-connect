@@ -236,15 +236,16 @@ func (t *tree) listBelow(ctx context.Context, at storeAddress) ([]byte, error) {
 		return nil, errors.New("this server is not serving yet")
 	}
 
-	return listStore(ctx, node, at)
+	return listStore(ctx, node, fractalfiles.InterfaceName, at)
 }
 
-// listStore calls List on the content store of a node below through node and
-// returns the listing it answered, checked against its identity.
-func listStore(ctx context.Context, node caller, at storeAddress) ([]byte, error) {
+// listStore calls List on iface, ContentStore1 or PrinterStorage1, of a node
+// below through node and returns the listing it answered, checked against its
+// identity.
+func listStore(ctx context.Context, node caller, iface fractal.InterfaceName, at storeAddress) ([]byte, error) {
 	res, err := callFractalMethod(ctx, node, fractalnode.CallRequest{
 		Target:    at.node,
-		Interface: fractalfiles.InterfaceName,
+		Interface: iface,
 		Instance:  at.instance,
 		Method:    "List",
 		Params:    []json.RawMessage{json.RawMessage(strconv.Quote(at.id.Text()))},

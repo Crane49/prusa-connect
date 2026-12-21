@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/prusa3d/fractal-link/bridge"
 	"github.com/prusa3d/fractal-link/natsbind"
 	"github.com/prusa3d/fractal-link/natsbind/joinwire"
 
@@ -352,8 +353,7 @@ func (f FilesConfig) checkGrant(held map[fractal.Identifier]json.RawMessage) err
 }
 
 // contentStores selects ContentStore1 on every node above and below. A server
-// that runs the file extension must shadow both, and every server shadows the
-// ones below for the files on the printers there.
+// that runs the file extension must shadow both.
 const contentStores fractal.Pattern = fractalfiles.InterfaceName
 
 // printerInterfaces select the interfaces of every printer below. The module
@@ -366,6 +366,7 @@ func printerInterfaces() []fractal.Pattern {
 		"Device1", "Printer1", "FDMPrinter1", "FDMPrinterHead1", "FilamentSlot1",
 		"PrintJob1", "FDMPrintJob1", "UpgradableDevice1", "DeviceName1", "Presence1",
 		"RemoteControl1", "PrintHistory1", "PrintFile1", "PrintOutcome1",
+		fractal.Pattern(bridge.StorageInterface),
 	}
 }
 
@@ -665,10 +666,13 @@ func (c Config) Binding() (natsbind.Config, error) {
 		return natsbind.Config{}, err
 	}
 
-	// A node selects ContentStore1 on every node below, with the file
-	// extension or without it: the files on a printer below are ContentStore1
-	// on its printer node (ADR-20261219-3jt rule 14).
-	selection.Patterns = append(selection.Patterns, contentStores)
+	// A node that browses the stores below it selects ContentStore1 on every
+	// node below. The files on a printer below are PrinterStorage1, one of
+	// the printer interfaces (ADR-20261219-3jt rule 14).
+	if c.Files != nil {
+		selection.Patterns = append(selection.Patterns, contentStores)
+	}
+
 	selection.Patterns = append(selection.Patterns, printerInterfaces()...)
 
 	cfg.Shadow = shadow.Config{Selection: selection}

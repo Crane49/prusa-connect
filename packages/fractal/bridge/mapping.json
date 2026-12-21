@@ -304,7 +304,7 @@
   "absent": [
     {
       "interface": "PrinterStorage1",
-      "reason": "The bridge does not publish the storages of a printer as PrinterStorage1 yet."
+      "reason": "A row of this table gives an interface to a printer or to each head or slot, and a printer has one PrinterStorage1 instance per storage. The bridge publishes them itself, from the folders the host holds, in storages.go."
     },
     {
       "interface": "FilamentSlot1",

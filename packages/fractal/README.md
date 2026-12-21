@@ -228,10 +228,10 @@ with no scheme, such as `school.example:7422`.
 keeps a copy of. A `*` matches any characters, so `["*"]` keeps a copy of every
 interface. Whatever `shadow` selects, this server always keeps the
 interfaces of the printers below it, because it shows them as its own
-devices. It also keeps every `ContentStore1` below it. On a printer node that
-is the storage of the printer, which the Files tab of the printer lists. On a
-server node it is a shared storage, which a server with a `files` block reads
-so that a person can print a shared file on a printer below.
+devices. Among them is `PrinterStorage1`, a storage of a printer, which the
+Files tab of the printer lists. A server with a `files` block also keeps every
+`ContentStore1` below it, a shared storage, so that a person can print a
+shared file on a printer below.
 
 A server in the middle of a tree writes both `join` and `accept`.
 
@@ -713,7 +713,7 @@ the state. The server above reads it once, when the printer first arrives
 there, and records the later prints itself. The description of `List` in
 `sdk/fractal/prusa/PrintHistory1.json` gives the format of a page.
 
-Each storage of a printer, such as its USB drive, is a `ContentStore1` on the
+Each storage of a printer, such as its USB drive, is a `PrinterStorage1` on the
 node of the printer, under the name of the storage. Its listings are the
 folders and files your server holds of that storage. The module reads them
 with `core-device.files` and sends no command to the printer. It reads them
@@ -728,10 +728,12 @@ change on the printer, when that permission changes, and every five minutes. One
 A printer gives no digest of its files. The identity of a file there is the
 SHA-256 of the storage name, its path, its length and its time of change, so
 it names no bytes. The server above can list such a file and print it with
-`PrintFile` and its `file` URL, but no server can fetch it.
+`PrintFile` and its `file` URL, but no server can fetch it. So a storage of a
+printer is not a `ContentStore1`. A server reads every `ContentStore1` as a
+shared folder whose files it can fetch.
 
-When the root hash of such a store changes, the server above reads again each
-folder of the store that it holds. The module tells the host with
+When the root hash of such a storage changes, the server above reads again
+each folder of the storage that it holds. The module tells the host with
 `core-driver.files_changed`.
 
 ## Permissions for commands from the server above
