@@ -1,6 +1,7 @@
 package formlabs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -250,6 +251,10 @@ type dashboard struct {
 	clientID     string
 	clientSecret string
 	timeout      time.Duration
+	// scheme is the word before the token in the Authorization header. Empty
+	// is "bearer", which the Web API takes. The website API takes only
+	// "Bearer": it refused the lowercase word on 2026-12-21.
+	scheme string
 
 	mu         sync.Mutex
 	token      string
@@ -472,7 +477,7 @@ func (d *dashboard) get(ctx context.Context, token, path string, into any) error
 		return fmt.Errorf("formlabs: build the request for %s: %w", path, err)
 	}
 
-	req.Header.Set("Authorization", "bearer "+token)
+	req.Header.Set("Authorization", cmp.Or(d.scheme, "bearer")+" "+token)
 
 	resp, err := d.client.Do(req)
 	if err != nil {
