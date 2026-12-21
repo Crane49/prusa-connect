@@ -335,9 +335,17 @@ export class DeviceDetail {
    * On a printer that only reads, every file is asked about. Its files are
    * the runs its driver lists with their pictures, such as a Formlabs
    * printer's Dashboard storage, and their names carry no G-code extension.
+   *
+   * `device` is the printer's record as the page holds it. A printer in the
+   * fleet takes its record from the fleet row, and `loadRecord` runs only for
+   * one that is not there, so without it a live printer that only reads
+   * would be asked about G-code files alone.
    */
-  thumbnailUrl(path: string): string | undefined {
-    if (!isPrintFile(path) && !onlyReads(this.#record)) return undefined;
+  thumbnailUrl(
+    path: string,
+    device: Pick<Device, 'capabilities'> | undefined = this.#record,
+  ): string | undefined {
+    if (!isPrintFile(path) && !onlyReads(device)) return undefined;
 
     const listed =
       this.#entries.find((entry) => entry.path === path) ??
