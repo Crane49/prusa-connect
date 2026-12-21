@@ -277,7 +277,7 @@ func jobStateOf(state map[string]json.RawMessage) string {
 
 	reported := jobText(state[jobStatePath])
 	if reported == "" {
-		return machine
+		return endedAs(machine, jobText(state[jobOutcomePath]))
 	}
 
 	if slices.Contains(jobRunningStates, reported) &&
@@ -290,6 +290,27 @@ func jobStateOf(state map[string]json.RawMessage) string {
 	}
 
 	return reported
+}
+
+// endedAs is the print's state on a driver that reports no separate one: the
+// machine's word, or the word for how the print ended once the machine says it
+// is over. A printer of a server below reports how its print ended and no
+// /job/state, and the machine word it reads back has lost STOPPED and FINISHED
+// to IDLE. Without this the row would say IDLE, which is what the machine did
+// next. An outcome of failed has no word of its own, so it keeps the machine's.
+func endedAs(machine string, outcome string) string {
+	if !(jobFacts{printerState: machine}).ended() {
+		return machine
+	}
+
+	switch outcome {
+	case connectorapi.JobFinished:
+		return stateFinished
+	case connectorapi.JobCancelled:
+		return stateStopped
+	default:
+		return machine
+	}
 }
 
 // jobDisplayNameOf is what to show the print as.

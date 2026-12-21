@@ -137,6 +137,32 @@ func TestTheJobIsReadOutOfTheStateTree(t *testing.T) {
 			held: false,
 		},
 		{
+			// A driver that reports how a print ended and no job state, as a
+			// printer of a server below does, keeps how it ended and not the
+			// IDLE the machine moved on to.
+			name: "a machine idle after a print that was stopped, with no job state",
+			tree: map[string]string{
+				"/state": `"IDLE"`, "/job/id": `7`, "/job/outcome": `"cancelled"`,
+			},
+			held: true, state: "STOPPED", running: false, ended: true,
+		},
+		{
+			name: "a machine idle after a print that finished, with no job state",
+			tree: map[string]string{
+				"/state": `"IDLE"`, "/job/id": `7`, "/job/outcome": `"finished"`,
+			},
+			held: true, state: "FINISHED", running: false, ended: true,
+		},
+		{
+			// An outcome left over from the print before says nothing about
+			// one that runs.
+			name: "a print running over the outcome of the one before, with no job state",
+			tree: map[string]string{
+				"/state": `"PRINTING"`, "/job/id": `8`, "/job/outcome": `"cancelled"`,
+			},
+			held: true, state: "PRINTING", current: "p-alpha:8", running: true,
+		},
+		{
 			// A driver that reports no separate job state still gets one.
 			name: "a driver that reports only the machine state",
 			tree: map[string]string{"/state": `"PRINTING"`, "/job/id": `7`},
