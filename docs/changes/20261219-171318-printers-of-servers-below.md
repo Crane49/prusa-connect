@@ -49,3 +49,4 @@
 - The Storage page of a server above lists no storage of a printer of a server below among its shared folders.
 - Allowing control from above takes the right to grant viewer on the storage kind. Stopping it keeps the storage grant when the caller may not withdraw it.
 - A printer of a server below that was removed there, or whose link module was uninstalled, stays retired on this server after a restart.
+- Uninstalling a link module while it still adds printers no longer hangs the configuration of this server.

@@ -243,6 +243,45 @@ func TestAnUninstalledLinkRetiresItsPrinters(t *testing.T) {
 	requireRetiredAtSource(t, plane, graph, id)
 }
 
+// An announce from a link that is being uninstalled waits for neither side,
+// and the link takes no printer once its sessions were stopped.
+func TestAnAnnounceDuringAnUninstallTakesNoPrinter(t *testing.T) {
+	t.Parallel()
+
+	plane := planeOn(t, newGraph(t))
+	link := linkOn(t, plane)
+
+	finished := make(chan struct{})
+
+	go func() {
+		defer close(finished)
+
+		for range 200 {
+			source := link.source()
+
+			var both sync.WaitGroup
+
+			both.Go(func() {
+				_ = source.Announce(t.Context(), driverwire.AnnounceParams{Key: zabovresky, Here: "hq"})
+			})
+			both.Go(func() { link.sources.SyncDeviceSources(t.Context(), nil) })
+			both.Wait()
+		}
+	}()
+
+	select {
+	case <-finished:
+	case <-time.After(30 * time.Second):
+		t.Fatal("an announce and an uninstall of one link deadlocked")
+	}
+
+	source := link.source()
+	link.sources.SyncDeviceSources(t.Context(), nil)
+
+	err := source.Announce(t.Context(), driverwire.AnnounceParams{Key: zabovresky, Here: "hq"})
+	require.ErrorIs(t, err, errSourceNotReady, "an uninstalled link took a printer")
+}
+
 // ADR-20261219-5m2 rule 16: a person cannot retire a printer another server
 // holds.
 func TestAPrinterFromASourceIsNotRetiredByAPerson(t *testing.T) {

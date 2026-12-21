@@ -376,7 +376,8 @@ func (m *moduleSources) bound() (*devices, *slog.Logger, bool) {
 // SyncDeviceSources retires every device of a link that is no longer declared
 // with a devices block, which is how an uninstall reaches the fleet
 // (ADR-20261219-5m2 rule 13). The store calls it holding its lock, so the
-// retirement runs on its own.
+// retirement runs on its own. The sessions are stopped after m.mu is let go,
+// because an announce holds the lock of its instance while it reads m.mu.
 func (m *moduleSources) SyncDeviceSources(ctx context.Context, declared []ref.Ref) {
 	fleet, log, ready := m.bound()
 	if !ready {
@@ -396,13 +397,14 @@ func (m *moduleSources) SyncDeviceSources(ctx context.Context, declared []ref.Re
 		}
 	}
 
+	var stopping []*linkSource
+
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	for instance, one := range m.sources {
 		if !kept[instance.String()] {
 			delete(m.sources, instance)
-			one.stopAll()
+			stopping = append(stopping, one)
 		}
 	}
 
@@ -419,6 +421,12 @@ func (m *moduleSources) SyncDeviceSources(ctx context.Context, declared []ref.Re
 		}
 
 		m.uninstalled[instance] = retireUninstalled(fleet, log, name, devices)
+	}
+
+	m.mu.Unlock()
+
+	for _, one := range stopping {
+		one.stopAll()
 	}
 }
 
@@ -503,6 +511,9 @@ type linkSource struct {
 	// asks it for one more pass, so a burst of retirements reads the stored
 	// fleet twice and not once per device.
 	purging, purgeAgain bool
+	// stopped is set once the instance is uninstalled, and the announces of
+	// its process are refused from then on.
+	stopped bool
 }
 
 var _ driverwire.Source = (*linkSource)(nil)
@@ -550,6 +561,10 @@ func (s *linkSource) Announce(ctx context.Context, announced driverwire.Announce
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if s.stopped {
+		return errSourceNotReady
+	}
 
 	var after *sourced
 
@@ -736,10 +751,13 @@ func (s *linkSource) forget(key string, one *sourced) {
 	}
 }
 
-// stopAll ends every session of an instance that is uninstalled.
+// stopAll ends every session of an instance that is uninstalled, and refuses
+// the announces that come after it.
 func (s *linkSource) stopAll() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.stopped = true
 
 	for key, one := range s.held {
 		one.stop()
