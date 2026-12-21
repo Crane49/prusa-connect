@@ -64,7 +64,8 @@ const (
 	MethodProgress wirerpc.Method = "driver.progress"
 	// MethodFilesChanged carries changes of a session's files, as a local
 	// driver reports them with FilesChanged. A module sends it for a session
-	// that has a FilesChanged method.
+	// that has a FilesChanged method. Only a rescan of the root, a folder,
+	// names no path.
 	MethodFilesChanged wirerpc.Method = "driver.files_changed"
 )
 

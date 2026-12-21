@@ -158,7 +158,8 @@ func (c *Client) filesChanged(_ context.Context, call wirerpc.Call) (any, error)
 	}
 
 	for _, change := range params.Changes {
-		if change.File.Path == "" || len(change.File.Path) > MaxPathBytes {
+		root := change.File.Path == "" && change.Rescan && change.File.Folder
+		if (change.File.Path == "" && !root) || len(change.File.Path) > MaxPathBytes {
 			return nil, &wirerpc.Error{Code: wirerpc.CodeInvalidParams, Message: "a change names no file path"}
 		}
 

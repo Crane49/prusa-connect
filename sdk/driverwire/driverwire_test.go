@@ -53,6 +53,28 @@ func TestARefusalKeepsItsFault(t *testing.T) {
 	}
 }
 
+// A listing refused for a path that holds nothing reaches the host as that
+// refusal, so the host answers it as it does for a builtin driver.
+func TestAListingOfNothingKeepsWhyItWasRefused(t *testing.T) {
+	t.Parallel()
+
+	session := connect(t, overTheWire(t, &memDriver{listing: true}))
+
+	files, ok := session.(connectorapi.Filesystem)
+	if !ok {
+		t.Fatal("the session has no files part")
+	}
+
+	_, err := files.List(t.Context(), emptyPath)
+	if !fault.HasCode(err, connectorapi.ListingRefused.Code()) {
+		t.Fatalf("the refusal arrived as %v", err)
+	}
+
+	if !errors.Is(err, connectorapi.ErrNothingAtPath) || !errors.Is(err, connectorapi.ErrListingRefused) {
+		t.Fatalf("the refusal lost why: %v", err)
+	}
+}
+
 // Patches cross in order, and a session the module ends closes the host's
 // state channel.
 func TestPatchesCrossAndAnEndedSessionCloses(t *testing.T) {
@@ -198,30 +220,37 @@ func TestAContentThatCannotOpenIsAnErrorOnTheWire(t *testing.T) {
 
 // A session whose module goes away ends.
 // A file change the module's session reports reaches the host's session, as
-// a local driver's FilesChanged does.
+// a local driver's FilesChanged does. A rescan of the root names no path: a
+// storage came or went.
 func TestAFileChangeCrossesTheWire(t *testing.T) {
 	t.Parallel()
 
-	driver := &memDriver{listing: true}
-	session := connect(t, overTheWire(t, driver))
+	for name, folder := range map[string]string{"a folder": "usb/models", "the root": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	watch, ok := session.(interface {
-		FilesChanged() <-chan connectorapi.FileChange
-	})
-	if !ok {
-		t.Fatal("the host's session has no FilesChanged")
-	}
+			driver := &memDriver{listing: true}
+			session := connect(t, overTheWire(t, driver))
 
-	sent := connectorapi.FileChange{File: connectorapi.File{Path: "usb/models", Folder: true}, Rescan: true}
-	driver.last().files <- sent
+			watch, ok := session.(interface {
+				FilesChanged() <-chan connectorapi.FileChange
+			})
+			if !ok {
+				t.Fatal("the host's session has no FilesChanged")
+			}
 
-	select {
-	case got := <-watch.FilesChanged():
-		if got.File.Path != sent.File.Path || !got.File.Folder || !got.Rescan {
-			t.Fatalf("the host got %+v, want %+v", got, sent)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the file change never reached the host")
+			sent := connectorapi.FileChange{File: connectorapi.File{Path: folder, Folder: true}, Rescan: true}
+			driver.last().files <- sent
+
+			select {
+			case got := <-watch.FilesChanged():
+				if got.File.Path != sent.File.Path || !got.File.Folder || !got.Rescan {
+					t.Fatalf("the host got %+v, want %+v", got, sent)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the file change never reached the host")
+			}
+		})
 	}
 }
 
@@ -237,6 +266,7 @@ func TestTheHostRefusesAFileChangeItCannotList(t *testing.T) {
 	}{
 		"a session with no files part": {listing: false, path: "usb/box.bgcode"},
 		"a path that leaves storage":   {listing: true, path: "usb/../secret"},
+		"a change of no path":          {listing: true, path: ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -480,7 +510,16 @@ func (listingSession) Storages(context.Context) ([]connectorapi.Storage, error) 
 	return []connectorapi.Storage{}, nil
 }
 
-func (listingSession) List(context.Context, string) (connectorapi.Listing, error) {
+// emptyPath is a path a listingSession holds nothing at.
+const emptyPath = "usb/none.bgcode"
+
+func (listingSession) List(_ context.Context, path string) (connectorapi.Listing, error) {
+	if path == emptyPath {
+		return connectorapi.Listing{}, connectorapi.ListingRefused.New("nothing there").
+			With(fault.StringParam("path", path)).
+			Wrap(errors.Join(connectorapi.ErrListingRefused, connectorapi.ErrNothingAtPath))
+	}
+
 	return connectorapi.Listing{}, nil
 }
 
