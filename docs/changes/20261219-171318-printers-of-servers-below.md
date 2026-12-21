@@ -44,3 +44,4 @@
 - [sdk] A driver module logs a report the host refused for a session it already closed only for debugging.
 - A Fractal node whose connection the node above refuses asks the node above to join at once. A revoked node then stops dialing, instead of every second until its next renewal.
 - The Fractal module starts the node of a printer once the node of its server listens, so it logs no failed join requests at start.
+- Home without an axis homes every axis of a printer of a server below, instead of doing nothing.

@@ -159,6 +159,13 @@ func TestACommandBecomesTheFractalCallItCameFrom(t *testing.T) {
 				Params: []json.RawMessage{json.RawMessage(`true`), json.RawMessage(`false`), json.RawMessage(`true`)},
 			},
 		},
+		"a home of every axis": {
+			cmd: connectorapi.Command{Verb: "core.command.home"},
+			want: bridge.Call{
+				Interface: "FDMPrinter1", Instance: "1", Method: "Home",
+				Params: []json.RawMessage{json.RawMessage(`true`), json.RawMessage(`true`), json.RawMessage(`true`)},
+			},
+		},
 		"a filament by the printer's name": {
 			cmd: connectorapi.Command{Verb: "core.command.load_filament", Args: map[string]string{"filament": "FLEX"}},
 			want: bridge.Call{

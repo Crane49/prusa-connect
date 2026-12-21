@@ -234,9 +234,11 @@ func (v *reverseVerb) methodCall(args map[string]string) (Call, error) {
 
 	for _, arg := range v.method.Args {
 		if len(arg.Letters) > 0 {
+			// No letters means all of them, as a bare G28 homes every axis.
 			text := args[arg.Arg]
 			for _, letter := range arg.Letters {
-				params[letter.Param] = json.RawMessage(strconv.FormatBool(strings.Contains(text, letter.Letter)))
+				set := text == "" || strings.Contains(text, letter.Letter)
+				params[letter.Param] = json.RawMessage(strconv.FormatBool(set))
 			}
 
 			continue
