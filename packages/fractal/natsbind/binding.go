@@ -127,6 +127,10 @@ type Binding struct {
 	// refusedJoin receives the error of a grant this node refused in a Join
 	// while it runs, so Run stops the link and the renewals. It buffers one.
 	refusedJoin chan error
+	// askedAt is when the leafnode connection to the node above was last
+	// refused and this node asked the node above to join again. b.mu guards
+	// it.
+	askedAt time.Time
 
 	// provisioning is held while provisionLink builds a link.
 	provisioning sync.Mutex
@@ -728,6 +732,7 @@ func (b *Binding) bringUp(ctx context.Context, path fractal.NodePath) error {
 		leafRemote: leafRemote,
 		signLeaf:   b.signLeafNonce,
 		anchors:    b.anchors,
+		leafError:  func() { b.uplinkRefused(ctx) },
 	})
 	if err != nil {
 		return err
