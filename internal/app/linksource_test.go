@@ -566,6 +566,50 @@ func TestClosingTheFleetWaitsForARetirementAtSource(t *testing.T) {
 	require.Equal(t, retirementSourceGone, stored[index].RetiredReason, "Close returned before the retirement")
 }
 
+// A departure the flush has not written yet when the printer is retired is
+// older than the retirement, so the flush that follows does not write it over
+// the retirement, whether the plane still holds the entry or not.
+func TestARetirementIsNotWrittenOverByAQueuedDeparture(t *testing.T) {
+	t.Parallel()
+
+	for name, dropped := range map[string]bool{"held": false, "dropped": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			plane := planeOn(t, newGraph(t))
+			link := linkOn(t, plane)
+
+			id := link.announce(t, zabovresky, "hq")
+			link.exit(t, id)
+			plane.flush()
+
+			departure := plane.entryOf(t, id).forceRecord()
+
+			plane.mu.Lock()
+			plane.pending[id] = departure
+
+			if dropped {
+				delete(plane.departed, id)
+			}
+			plane.mu.Unlock()
+
+			require.NoError(t, plane.retireSourced(t.Context(), id))
+			plane.flush()
+
+			stored, err := plane.records.DeviceRecords(t.Context())
+			require.NoError(t, err)
+
+			index := slices.IndexFunc(stored, func(record devicestore.DeviceRecord) bool {
+				return record.DeviceID == id
+			})
+			require.NotEqual(t, -1, index, "the printer has no stored record")
+			require.Equal(t, retirementSourceGone, stored[index].RetiredReason,
+				"the departure was written over the retirement")
+			require.NotEmpty(t, stored[index].Departure, "the retirement was written over the departure")
+		})
+	}
+}
+
 // An announce that comes while the session of the key is still being dialled
 // may come from a module process that started after the one dialled. The
 // session is dialled once more, so the announce is not lost.

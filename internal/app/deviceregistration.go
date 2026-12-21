@@ -309,6 +309,11 @@ func openOwnerOf(core config.Core, mode *setupMode) func() string {
 // device being transferred may have been dropped from both tables long ago and
 // exist only as a row.
 //
+// The write holds the flush lock, and the record writeSoon queued for the
+// device, such as the departure of the session that just ended, is retired
+// too. That record is older than the retirement, and a flush that wrote it as
+// it was would put the device back in the store unretired.
+//
 // The session goes last, after the row is on the disk. The machine behind it
 // belongs to the new id from here on, and a socket left open would keep
 // reporting a retired device's telemetry into the previous owner's rows.
@@ -325,16 +330,26 @@ func (d *devices) retireIdentity(ctx context.Context, id string, reason string, 
 
 	d.mu.Unlock()
 
-	if entry == nil {
+	if entry != nil {
+		entry.markRetired(reason, at)
+	}
+
+	d.flushing.Lock()
+
+	taken, queued := d.takeRetired(id, entry, reason, at)
+	if !queued {
+		defer d.flushing.Unlock()
+
 		return d.retireStored(ctx, id, reason, at)
 	}
 
-	entry.markRetired(reason, at)
-
-	taken := entry.forceRecord()
 	if err := d.records.SaveDeviceRecords(ctx, taken.record); err != nil {
+		d.flushing.Unlock()
+
 		return fmt.Errorf("write the retirement of %s: %w", id, err)
 	}
+
+	d.flushing.Unlock()
 
 	d.announce(ctx, []changedRecord{taken})
 
@@ -348,6 +363,46 @@ func (d *devices) retireIdentity(ctx context.Context, id string, reason string, 
 	}
 
 	return nil
+}
+
+// takeRetired is the retired record of a device to write now, and retires the
+// record writeSoon queued for it, which the next flush still writes with the
+// jobs and frames of its own change. With no entry the record to write is the
+// queued one. It reports false when there is no entry and nothing queued.
+func (d *devices) takeRetired(id string, entry *device, reason string, at time.Time) (changedRecord, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	queued, held := d.pending[id]
+
+	if entry == nil {
+		if !held {
+			return changedRecord{}, false
+		}
+
+		taken := queued
+		taken.moved = 0
+
+		if queued.record.RetiredReason == "" {
+			queued.record.RetiredReason, queued.record.RetiredAt = reason, at.UTC()
+			taken.record, taken.moved = queued.record, fieldRetired
+			d.pending[id] = queued
+		}
+
+		return taken, true
+	}
+
+	taken := entry.forceRecord()
+
+	if held {
+		retired := taken
+		retired.moved = queued.moved
+		retired.jobMoved = taken.jobMoved || queued.jobMoved
+		retired.quiet = taken.quiet || queued.quiet
+		d.pending[id] = retired
+	}
+
+	return taken, true
 }
 
 // retireStored retires a device this process holds no entry for, by rewriting
