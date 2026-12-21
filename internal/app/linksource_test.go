@@ -635,8 +635,9 @@ func TestAGoneWithHereRetiresOnlyThatKey(t *testing.T) {
 
 	id := link.announce(t, "hq/brno/7d1c0a2e", "hq")
 
+	zlinPrinter := "hq/zlin/brno/7d1c0a2e"
 	require.NoError(t, link.module.Withdraw(t.Context(), driverwire.WithdrawParams{
-		Key: "hq/zlin/brno/7d1c0a2e", Reason: driverwire.WithdrawGone, Here: "hq",
+		Key: zlinPrinter, Reason: driverwire.WithdrawGone, Here: "hq",
 	}))
 	plane.sourcing.Wait()
 
