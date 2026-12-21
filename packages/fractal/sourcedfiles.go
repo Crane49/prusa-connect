@@ -2,12 +2,13 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
+	"github.com/prusa3d/prusa-connect/sdk/fault"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	fractalfiles "github.com/prusa3d/prusa-connect/sdk/fractal/files"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/schema"
@@ -44,8 +45,10 @@ func (p *sourced) Storages(context.Context) ([]connectorapi.Storage, error) {
 	return out, nil
 }
 
-// List returns one directory of a content store of the printer node. It walks
-// from the root listing of the store, one List call per folder.
+// List returns one directory of a content store of the printer node, or one
+// file when the path ends in a file. It walks from the root listing of the
+// store, one List call per folder. A file carries no picture: ContentStore1
+// does not report one.
 func (p *sourced) List(ctx context.Context, path string) (connectorapi.Listing, error) {
 	if err := connectorapi.RefusePathEscape(path); err != nil {
 		return connectorapi.Listing{}, err //nolint:wrapcheck // the fault the contract names.
@@ -58,15 +61,13 @@ func (p *sourced) List(ctx context.Context, path string) (connectorapi.Listing, 
 		return p.root(ctx)
 	}
 
-	// Also a folder the store does not hold yet: the host keeps the failure
-	// until the store changes.
-	p.listedFolder(path)
-
 	segments := strings.Split(path, "/")
 	key := shadow.Key{Node: p.path, Interface: fractalfiles.InterfaceName, Instance: fractal.InstanceID(segments[0])}
 
 	raw, ok := p.live.store.Prop(key, rootHashProp)
 	if !ok || schema.IsNull(raw) {
+		p.listedFolder(path)
+
 		return connectorapi.Listing{}, nothingAt(path)
 	}
 
@@ -80,40 +81,58 @@ func (p *sourced) List(ctx context.Context, path string) (connectorapi.Listing, 
 		return connectorapi.Listing{}, nothingAt(path)
 	}
 
-	listing, err := p.listing(ctx, key, id)
+	listing, err := p.listing(ctx, key, id, path)
 	if err != nil {
 		return connectorapi.Listing{}, err
 	}
 
-	for _, segment := range segments[1:] {
-		next := slices.IndexFunc(listing.Entries, func(entry fractalfiles.Entry) bool {
-			return entry.Name == segment && entry.Kind == fractalfiles.KindDirectory
-		})
+	for i, segment := range segments[1:] {
+		next := slices.IndexFunc(listing.Entries, func(entry fractalfiles.Entry) bool { return entry.Name == segment })
 		if next < 0 {
+			// Also a folder the store does not hold yet: the host keeps the
+			// failure until the store changes.
+			p.listedFolder(path)
+
 			return connectorapi.Listing{}, nothingAt(path)
 		}
 
-		if listing, err = p.listing(ctx, key, listing.Entries[next].Hash); err != nil {
+		entry := listing.Entries[next]
+		if entry.Kind != fractalfiles.KindDirectory {
+			if i != len(segments)-2 {
+				return connectorapi.Listing{}, nothingAt(path)
+			}
+
+			return connectorapi.Listing{Directory: listedFile(path, entry)}, nil
+		}
+
+		if listing, err = p.listing(ctx, key, entry.Hash, path); err != nil {
 			return connectorapi.Listing{}, err
 		}
 	}
+
+	p.listedFolder(path)
 
 	out := connectorapi.Listing{
 		Directory: connectorapi.File{Path: path, Name: segments[len(segments)-1], Folder: true, ReadOnly: true},
 	}
 
 	for _, entry := range listing.Entries {
-		file := connectorapi.File{Path: path + "/" + entry.Name, Name: entry.Name, ReadOnly: true}
-		if entry.Kind == fractalfiles.KindDirectory {
-			file.Folder = true
-		} else {
-			file.Size = int64(min(entry.Size, maxListedSize))
-		}
-
-		out.Entries = append(out.Entries, file)
+		out.Entries = append(out.Entries, listedFile(path+"/"+entry.Name, entry))
 	}
 
 	return out, nil
+}
+
+// listedFile is one entry of a listing as the file at path.
+func listedFile(path string, entry fractalfiles.Entry) connectorapi.File {
+	file := connectorapi.File{Path: path, Name: entry.Name, ReadOnly: true}
+	if entry.Kind == fractalfiles.KindDirectory {
+		file.Folder = true
+	} else {
+		file.Size = int64(min(entry.Size, maxListedSize))
+	}
+
+	return file
 }
 
 // root lists the storages as the folders of the root.
@@ -136,12 +155,15 @@ func (p *sourced) root(ctx context.Context) (connectorapi.Listing, error) {
 
 // listing reads one listing of a content store of the printer node. A
 // listing read lately comes from the cache: its identity names its bytes.
-func (p *sourced) listing(ctx context.Context, key shadow.Key, id fractalfiles.Identity) (fractalfiles.Listing, error) {
+// path is the path the caller asked for, which a refusal names.
+func (p *sourced) listing(
+	ctx context.Context, key shadow.Key, id fractalfiles.Identity, path string,
+) (fractalfiles.Listing, error) {
 	data, cached := p.src.listings.get(id)
 	if !cached {
 		read, err := listStore(ctx, p.live.down, storeAddress{node: key.Node, instance: key.Instance, id: id})
 		if err != nil {
-			return fractalfiles.Listing{}, fmt.Errorf("%w: %w", connectorapi.ErrListingRefused, err)
+			return fractalfiles.Listing{}, refused(path, "the server below did not list that folder", err)
 		}
 
 		p.src.listings.put(id, read)
@@ -150,7 +172,7 @@ func (p *sourced) listing(ctx context.Context, key shadow.Key, id fractalfiles.I
 
 	listing, err := fractalfiles.DecodeListing(data)
 	if err != nil {
-		return fractalfiles.Listing{}, fmt.Errorf("%w: %w", connectorapi.ErrListingRefused, err)
+		return fractalfiles.Listing{}, refused(path, "the server below sent a listing that does not decode", err)
 	}
 
 	return listing, nil
@@ -214,5 +236,14 @@ func (c *listingCache) put(id fractalfiles.Identity, data []byte) {
 
 // nothingAt is the error of a path the printer holds nothing at.
 func nothingAt(path string) error {
-	return fmt.Errorf("%w: %w: %s", connectorapi.ErrListingRefused, connectorapi.ErrNothingAtPath, path)
+	return refused(path, "nothing is at that path", connectorapi.ErrNothingAtPath)
+}
+
+// refused is the ListingRefused fault the contract names for a listing of path
+// that did not happen, for cause.
+func refused(path string, message string, cause error) error {
+	return connectorapi.ListingRefused.
+		New(message).
+		With(fault.StringParam("path", path)).
+		Wrap(errors.Join(connectorapi.ErrListingRefused, cause))
 }

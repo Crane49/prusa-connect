@@ -19,6 +19,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi/connectorapitest"
 	"github.com/prusa3d/prusa-connect/sdk/driverwire"
+	"github.com/prusa3d/prusa-connect/sdk/fault"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	fractalfiles "github.com/prusa3d/prusa-connect/sdk/fractal/files"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
@@ -396,6 +397,21 @@ func TestTheFilesOfAPrinterBelowAreListed(t *testing.T) {
 	got, err := files.List(t.Context(), "usb")
 	if err != nil || len(got.Entries) != 1 || got.Entries[0].Path != "usb/box.bgcode" || got.Entries[0].Size != 2048 {
 		t.Fatalf("the listing of usb is %+v, %v", got, err)
+	}
+
+	// The host asks about one file for its picture: it is the file, with no
+	// picture, and not a folder that holds nothing.
+	got, err = files.List(t.Context(), "/usb/box.bgcode")
+	if err != nil || got.Directory.Folder || got.Directory.Path != "usb/box.bgcode" ||
+		got.Directory.Size != 2048 || got.Directory.Preview != nil || len(got.Entries) != 0 {
+		t.Fatalf("the listing of usb/box.bgcode is %+v, %v", got, err)
+	}
+
+	for _, missing := range []string{"usb/none.bgcode", "usb/box.bgcode/inside", "sd/box.bgcode"} {
+		_, err = files.List(t.Context(), missing)
+		if !fault.HasCode(err, connectorapi.ListingRefused.Code()) || !errors.Is(err, connectorapi.ErrNothingAtPath) {
+			t.Errorf("the listing of %s, which holds nothing, failed with %v", missing, err)
+		}
 	}
 
 	start := connectorapi.Command{Verb: "core.command.start_print", Args: map[string]string{"path": "usb/box.bgcode"}}
