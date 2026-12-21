@@ -74,7 +74,12 @@ so that such a device works like a local printer.
 8. Each printer has a switch on the server that holds it: allow control from
    the servers above. It is off by default. On, it grants `operator` on the
    device to `node:<parent>`, and `viewer` on the storage kind, so a file
-   can be printed. Off removes both grants.
+   can be printed. Off removes the operator grant. It removes the storage
+   grant only when no printer lets the node in. The grants API rules decide
+   both grants. Turning the switch on takes the right to confer both.
+   Turning it off leaves the storage grant to a caller who may not withdraw
+   it, so a grant written directly by someone the caller does not outrank
+   stays.
 9. The server that holds the printer publishes the state of the switch in
    `RemoteControl1.allowed`. It reads the value from its own grants again at
    each resync, so a change shows within one resync interval. The core sends

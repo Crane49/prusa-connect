@@ -74,7 +74,7 @@ type GrantStore interface {
 	// SetNodeControl lets the server above, a node principal, control one
 	// printer, or stops it: operator on the printer and viewer on the storage
 	// kind, in one transaction. Off keeps the storage viewer while the node
-	// holds operator on any other printer.
+	// holds operator on any other printer or the caller may not withdraw it.
 	SetNodeControl(ctx context.Context, who authz.Subject, device string, node authz.Subject, on bool) error
 }
 
@@ -198,8 +198,10 @@ func registerSetNodeControl(api huma.API, store GrantStore) {
 			"and withdraws the storage viewer only when the node holds operator on no printer at all. " +
 			"The server decides that from every printer, not only those the caller administers, and makes " +
 			"both changes in one transaction." + paragraphBreak +
-			"It takes administer on the printer, and the operator grant is decided as write-grant and " +
-			"withdraw-grant decide it. It answers 204 whether or not anything changed.",
+			"It takes administer on the printer, and both grants are decided as write-grant and " +
+			"withdraw-grant decide them, so a caller who may not confer the storage viewer may not allow " +
+			"control. A caller who may not withdraw the storage viewer still stops control, and the " +
+			"storage viewer stays. It answers 204 whether or not anything changed.",
 		Tags:          []string{"grants"},
 		DefaultStatus: http.StatusNoContent,
 		Errors:        grantErrors,

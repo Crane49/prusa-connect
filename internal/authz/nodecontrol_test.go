@@ -74,3 +74,50 @@ func TestNodeControlIsRefusedToWhoDoesNotAdministerThePrinter(t *testing.T) {
 		require.Empty(t, heldTexts(t, store))
 	})
 }
+
+// The storage grant reaches every storage of the server, so a printer's
+// administrator who may not confer it may not turn the switch on. One who may
+// not withdraw it still turns the switch off, and the storage grant stays.
+func TestNodeControlDecidesTheStorageGrantAsTheGrantsDo(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedFixture(t, e)
+		root, audit := subjectOf(t, "user:root"), subjectOf(t, "service_account:audit")
+		node := subjectOf(t, "node:hq")
+
+		// audit administers p-alpha and holds nothing on the storage kind.
+		requireCode(t, store.SetNodeControl(t.Context(), audit, "p-alpha", node, true), accessDenied.Code())
+		require.Empty(t, heldTexts(t, store), "the switch conferred what its caller could not")
+
+		require.NoError(t, store.SetNodeControl(t.Context(), root, "p-alpha", node, true))
+		require.NoError(t, store.SetNodeControl(t.Context(), audit, "p-alpha", node, false))
+		require.Equal(t, []string{storageViewer}, heldTexts(t, store),
+			"the switch withdrew what its caller could not")
+
+		require.NoError(t, store.SetNodeControl(t.Context(), root, "p-alpha", node, false))
+		require.Empty(t, heldTexts(t, store), "the storage grant stayed after its administrator turned the switch off")
+	})
+}
+
+// A storage grant written directly is the same tuple the switch writes. A
+// caller who does not outrank its writer cannot withdraw it by turning the
+// switch off.
+func TestNodeControlKeepsAStorageGrantItsCallerMayNotWithdraw(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedFixture(t, e)
+		root, audit := subjectOf(t, "user:root"), subjectOf(t, "service_account:audit")
+		node := subjectOf(t, "node:hq")
+
+		_, err := store.WriteGrant(t.Context(), root, mustTuple(t, storageViewer))
+		require.NoError(t, err)
+		require.NoError(t, store.SetNodeControl(t.Context(), root, "p-alpha", node, true))
+
+		// audit administers p-alpha and holds nothing on the storage kind.
+		require.NoError(t, store.SetNodeControl(t.Context(), audit, "p-alpha", node, false))
+		require.Equal(t, []string{storageViewer}, heldTexts(t, store),
+			"the switch withdrew a grant its caller could not")
+	})
+}

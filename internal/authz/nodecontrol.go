@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
+	"github.com/prusa3d/prusa-connect/sdk/fault"
 )
 
 // heldOperatorGrantSQL finds any device a node principal holds operator on
@@ -22,10 +23,15 @@ const heldOperatorGrantSQL = `SELECT 1 FROM authz_tuple
 // above reads its file through. Off withdraws the operator, and the storage
 // viewer only once the node holds operator on no printer at all.
 //
-// The caller must administer the printer, and the operator grant is decided
-// as WriteGrant and WithdrawGrant decide it. The storage grant follows from
-// the printer grants, so it is decided here from every printer of the graph
-// and never from what the caller can see.
+// The caller must administer the printer, and both grants are decided as
+// WriteGrant and WithdrawGrant decide them, so a caller who may not confer
+// the storage grant may not turn the switch on. The storage grant follows
+// from the printer grants, so whether any printer still needs it is decided
+// from every printer of the graph and never from what the caller can see.
+//
+// Off withdraws the storage grant only when the caller may withdraw it, so a
+// storage grant written directly by someone the caller does not outrank stays.
+// A caller refused the storage grant still turns the switch off.
 func (s *Store) SetNodeControl(ctx context.Context, who Subject, device string, node Subject, on bool) error {
 	object, err := NewObject(TypeDevice, device)
 	if err != nil {
@@ -55,37 +61,57 @@ func (s *Store) SetNodeControl(ctx context.Context, who Subject, device string, 
 		return err
 	}
 
-	change := grantWritten
-	if !on {
-		change = grantWithdrawn
-	}
-
 	return s.mutate(ctx, func(ctx context.Context, tx *sql.Tx, moved *scope) (int64, error) {
-		if refused := s.authorize(ctx, tx, who, operator, change); refused != nil {
-			return 0, refused
-		}
-
 		moved.moved(object)
 		moved.moved(kind)
 
 		if on {
-			return s.execTuples(ctx, tx, insertTupleSQL, operator, storage)
+			return s.nodeControlOn(ctx, tx, who, operator, storage)
 		}
 
-		changed, failed := s.execTuples(ctx, tx, deleteTupleSQL, operator)
-		if failed != nil {
-			return 0, failed
-		}
-
-		held, failed := s.holdsOperatorGrant(ctx, tx, node)
-		if failed != nil || held {
-			return changed, failed
-		}
-
-		removed, failed := s.execTuples(ctx, tx, deleteTupleSQL, storage)
-
-		return changed + removed, failed
+		return s.nodeControlOff(ctx, tx, who, operator, storage)
 	})
+}
+
+func (s *Store) nodeControlOn(ctx context.Context, tx *sql.Tx, who Subject, operator, storage Tuple) (int64, error) {
+	for _, grant := range []Tuple{operator, storage} {
+		if refused := s.authorize(ctx, tx, who, grant, grantWritten); refused != nil {
+			return 0, refused
+		}
+	}
+
+	return s.execTuples(ctx, tx, insertTupleSQL, operator, storage)
+}
+
+func (s *Store) nodeControlOff(ctx context.Context, tx *sql.Tx, who Subject, operator, storage Tuple) (int64, error) {
+	if refused := s.authorize(ctx, tx, who, operator, grantWithdrawn); refused != nil {
+		return 0, refused
+	}
+
+	changed, err := s.execTuples(ctx, tx, deleteTupleSQL, operator)
+	if err != nil {
+		return 0, err
+	}
+
+	held, err := s.holdsOperatorGrant(ctx, tx, storage.subject)
+	if err != nil || held {
+		return changed, err
+	}
+
+	if refused := s.authorize(ctx, tx, who, storage, grantWithdrawn); refused != nil {
+		if fault.HasCode(refused, accessDenied.Code()) {
+			return changed, nil
+		}
+
+		return 0, refused
+	}
+
+	removed, err := s.execTuples(ctx, tx, deleteTupleSQL, storage)
+	if err != nil {
+		return 0, err
+	}
+
+	return changed + removed, nil
 }
 
 // execTuples runs one insert or delete for each tuple and counts the rows it

@@ -381,7 +381,7 @@ The server answers `200`:
 
 Lets the server above, named by its node principal, control this printer, or stops it. Allowed writes operator on the printer and viewer on the storage resource kind, because a print sent from above reads its file through the storage. Not allowed withdraws the operator, and withdraws the storage viewer only when the node holds operator on no printer at all. The server decides that from every printer, not only those the caller administers, and makes both changes in one transaction.
 
-It takes administer on the printer, and the operator grant is decided as write-grant and withdraw-grant decide it. It answers 204 whether or not anything changed.
+It takes administer on the printer, and both grants are decided as write-grant and withdraw-grant decide them, so a caller who may not confer the storage viewer may not allow control. A caller who may not withdraw the storage viewer still stops control, and the storage viewer stays. It answers 204 whether or not anything changed.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|

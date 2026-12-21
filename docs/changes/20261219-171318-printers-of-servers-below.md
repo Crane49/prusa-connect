@@ -47,3 +47,4 @@
 - Home without an axis homes every axis of a printer of a server below, instead of doing nothing.
 - A printer retired on a server below while the link to a server above was down leaves that server once the link returns, instead of staying as not reporting.
 - The Storage page of a server above lists no storage of a printer of a server below among its shared folders.
+- Allowing control from above takes the right to grant viewer on the storage kind. Stopping it keeps the storage grant when the caller may not withdraw it.
