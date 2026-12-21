@@ -136,6 +136,47 @@ downloaded once and kept in memory. Without the Dashboard the printer has no
 Files tab. [ADR-20261220-372](../../docs/decisions/20261220-372-a-formlabs-print-s-picture-reaches-the-page-through-a-read.md)
 has the rules.
 
+## Add the website API (pre-release)
+
+A Form Studio 1 on firmware 1.1.1 tells the Dashboard's Web API about a print
+only once it is over. While it prints, the page has no name and no picture.
+The Formlabs website has its own API, which the Dashboard page in a browser
+reads, and it has the running print. This option reads that API too.
+
+> [!WARNING]
+> Formlabs does not document this API and may change it at any time. It signs
+> in with your Formlabs website login, so the password is in the config file.
+> It is off by default.
+
+It needs the Dashboard API client above. Add three keys and restart the
+service:
+
+```yaml
+    formlabs:
+      type: formlabs
+      config:
+        dashboard_client_id: "your client id"
+        dashboard_client_secret: "your client secret"
+        website_api: true
+        website_email: "you@example.com"
+        website_password: "your Formlabs password"
+```
+
+The password is declared as a secret, like the client secret: the API never
+returns it and the server never logs it. The driver signs in at the first
+print after the server starts, keeps the token in memory, and signs in again
+before the token ends, which is after 90 days. A refused sign-in is tried
+again after 30 minutes. If you sign in to Formlabs with Google or another
+single sign-on, this option does not work.
+
+While a print runs, the website API is asked once every `dashboard_interval`.
+`/formlabs/website/reachable` in the printer's state says whether it answered.
+If it stops answering, the printer shows what the Web API gives, and the log
+says "the Formlabs website API did not answer". To stop it, set
+`website_api: false` or remove the three keys.
+[ADR-20261221-pyw](../../docs/decisions/20261221-pyw-a-formlabs-printer-may-also-be-read-through-the-website-s.md)
+has the rules.
+
 ## Settings
 
 | key | default | what it does |
@@ -147,6 +188,9 @@ has the rules.
 | `dashboard_interval` | `1m` | how often the Dashboard is asked about each printer, at least `30s` |
 | `dashboard_events_interval` | `1m` | how often the Dashboard's events for each printer are read, at least `30s` |
 | `dashboard_url` | `https://api.formlabs.com` | the Web API, changed only for a test server |
+| `website_api` | `false` | pre-release: also read the running print from the Formlabs website's own API |
+| `website_email` | none | the Formlabs website login `website_api` signs in with |
+| `website_password` | none | its password |
 
 The Web API allows 1500 requests an hour for each user. Each printer costs
 one request every `dashboard_interval` and one every
@@ -156,8 +200,9 @@ each, one account covers 8 printers.
 
 A Form Studio 1 on firmware 1.1.1 leaves its running print out of the printer
 answer, and out of every run list, until the print is over. The driver then
-names the ended print from the run that ended within 15 minutes of it, and its
-row in History takes that name and picture. This works while the print is
+names the ended print from the run that ended within 15 minutes of it, or of
+the end the printer last predicted while it printed. Its row in History takes
+that name and picture. This works while the print is
 still on the printer: a platform cleared before the run is listed leaves the
 print unnamed. While it prints, the page shows the time left and the progress
 PreFormServer gives. [ADR-20261220-yqp](../../docs/decisions/20261220-yqp-an-ended-print-that-has-no-name-takes-the-name-it-is-given.md)
@@ -177,6 +222,7 @@ has the rules.
 | the printer goes offline after a minute | PreFormServer stopped answering. The server dials again on its own |
 | no print name | the Dashboard is not configured, or the printer is not on your account |
 | "dashboard_client_id and dashboard_client_secret were not accepted" in the log | copy both again from Developer Tools on the Dashboard, with no space before or after, or make a new API client |
+| "website_email and website_password were not accepted" in the log | sign in at dashboard.formlabs.com with the same email and password to check them, then restart the service |
 
 ## Test it
 

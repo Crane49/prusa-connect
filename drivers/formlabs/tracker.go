@@ -26,6 +26,8 @@ type reading struct {
 	// runs is the Dashboard's newest runs, read only while a print that ended
 	// waits for its name.
 	runs []dashboardRun
+	// website is how the website API last answered, when it is switched on.
+	website webState
 }
 
 // run is the Dashboard's current print run, nil when there is none.
@@ -48,6 +50,10 @@ type print struct {
 	run string
 	// endedAt is when this driver saw the print end, zero while it is on.
 	endedAt time.Time
+	// predictedEnd is when the last reading that had time left said the print
+	// would end. PreFormServer can go on saying Printing well after the end,
+	// so this is often nearer the Dashboard's end of the run than endedAt is.
+	predictedEnd time.Time
 	// firstSeen starts the wait for the Dashboard's id.
 	firstSeen time.Time
 	// observed is when this driver saw the print start, zero when the print
@@ -148,6 +154,10 @@ func (t *tracker) step(r reading) view {
 
 		t.adopt(r, run)
 
+		if remaining > 0 {
+			t.job.predictedEnd = r.at.Add(remaining)
+		}
+
 		state = statePrinting
 		if w == wordPaused {
 			state = statePaused
@@ -186,6 +196,17 @@ func (t *tracker) step(r reading) view {
 	return t.measure(r, run, state)
 }
 
+// endedNear says whether a run that ended at finished may be this print: it
+// ended within endedRunWindow of the end this driver saw, or of the end the
+// printer last predicted while it printed.
+func (p *print) endedNear(finished time.Time) bool {
+	if finished.Sub(p.endedAt).Abs() <= endedRunWindow {
+		return true
+	}
+
+	return !p.predictedEnd.IsZero() && finished.Sub(p.predictedEnd).Abs() <= endedRunWindow
+}
+
 // nameEnded names a print that ended without a name, from the run that ended
 // within endedRunWindow of it. A Form Studio 1 on firmware 1.1.1 names a run
 // to the Web API only once it is over. The print keeps its own id, which its
@@ -205,7 +226,7 @@ func (t *tracker) nameEnded(r reading) {
 		}
 
 		finished, ok := run.finishedAt()
-		if !ok || finished.Sub(job.endedAt).Abs() > endedRunWindow {
+		if !ok || !job.endedNear(finished) {
 			continue
 		}
 

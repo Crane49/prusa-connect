@@ -11,12 +11,16 @@
 //   - the Formlabs Dashboard Web API, optional, reached with an API client an
 //     operator creates in the Dashboard. It names the print and reports its
 //     layers, which the Local API does not.
+//   - the Formlabs website's own API, optional and off unless an operator
+//     switches it on with a website login. It names a Form Studio 1's
+//     running print, which the Web API leaves out until the print is over.
 //
 // The driver monitors and commands nothing. Neither API offers this driver a
 // way to start, pause or cancel a print on a Form Studio 1.
 package formlabs
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"log/slog"
@@ -156,6 +160,18 @@ func Doc() extension.Doc {
 				Key: "dashboard_url", Type: extension.OptionURL, Default: DefaultDashboardURL,
 				Summary: "The Formlabs Web API. Change it only to test against another server.",
 			},
+			{
+				Key: "website_api", Type: extension.OptionBool, Default: "false",
+				Summary: "Pre-release: also read the running print from the Formlabs website's undocumented API.",
+			},
+			{
+				Key: "website_email", Type: extension.OptionString,
+				Summary: "The email of the Formlabs website login that website_api signs in with.",
+			},
+			{
+				Key: "website_password", Type: extension.OptionSecret,
+				Summary: "The password of that login.",
+			},
 		},
 	}
 }
@@ -169,6 +185,9 @@ type Config struct {
 	DashboardInterval     string `json:"dashboard_interval,omitempty"`
 	EventsInterval        string `json:"dashboard_events_interval,omitempty"`
 	DashboardURL          string `json:"dashboard_url,omitempty"`
+	WebsiteAPI            bool   `json:"website_api,omitempty"`
+	WebsiteEmail          string `json:"website_email,omitempty"`
+	WebsitePassword       string `json:"website_password,omitempty"`
 }
 
 // Options is a driver's settings, decoded. The zero value is the defaults
@@ -181,16 +200,24 @@ type Options struct {
 	DashboardURL      string
 	ClientID          string
 	ClientSecret      string
-	Logger            *slog.Logger
+	// WebsiteEmail and WebsitePassword are a Formlabs website login. With
+	// both set and a Dashboard API client, the website's own API is read too.
+	WebsiteEmail    string
+	WebsitePassword string
+	// WebsiteURL is the Dashboard page whose scripts name the website's
+	// client. Empty is DefaultWebsiteURL.
+	WebsiteURL string
+	Logger     *slog.Logger
 }
 
 // Driver is the connectorapi.Outbound this package registers. The only state
-// it shares between sessions is the Dashboard's token, which belongs to the
-// account.
+// it shares between sessions is the Dashboard's token and the website login,
+// which belong to the account.
 type Driver struct {
 	opts   Options
 	client *http.Client
 	dash   *dashboard
+	web    *website
 	log    *slog.Logger
 }
 
@@ -237,7 +264,35 @@ func New(spec connectorapi.Spec) (connectorapi.Driver, error) {
 		opts.DashboardURL = cfg.DashboardURL
 	}
 
+	if err = websiteOptions(cfg, &opts); err != nil {
+		return nil, err
+	}
+
 	return NewDriver(opts), nil
+}
+
+// websiteOptions reads the website keys. A login written while website_api is
+// off is kept out of the driver, so switching the key off is enough to stop
+// every sign-in.
+func websiteOptions(cfg Config, opts *Options) error {
+	if !cfg.WebsiteAPI {
+		return nil
+	}
+
+	if opts.ClientID == "" {
+		return InvalidConfig.New("website_api needs dashboard_client_id and dashboard_client_secret too").
+			With(fault.StringParam("key", "website_api"))
+	}
+
+	email := strings.TrimSpace(cfg.WebsiteEmail)
+	if email == "" || cfg.WebsitePassword == "" {
+		return InvalidConfig.New("website_api needs website_email and website_password").
+			With(fault.StringParam("key", "website_email"))
+	}
+
+	opts.WebsiteEmail, opts.WebsitePassword = email, cfg.WebsitePassword
+
+	return nil
 }
 
 // NewDriver returns a driver with its options given directly, for tests and a
@@ -268,6 +323,15 @@ func NewDriver(opts Options) *Driver {
 			clientID:     opts.ClientID,
 			clientSecret: opts.ClientSecret,
 			timeout:      opts.Timeout,
+		}
+
+		if opts.WebsiteEmail != "" && opts.WebsitePassword != "" {
+			d.web = &website{
+				api:      &dashboard{client: client, base: d.dash.base, timeout: opts.Timeout},
+				site:     strings.TrimSuffix(cmp.Or(opts.WebsiteURL, DefaultWebsiteURL), "/"),
+				email:    opts.WebsiteEmail,
+				password: opts.WebsitePassword,
+			}
 		}
 	}
 
@@ -336,7 +400,7 @@ func (d *Driver) Connect(
 		delete(caps, connectorapi.VerbSendFileInfo)
 	}
 
-	return newSession(local, d.dash, device, identity, caps, set, d.log), nil
+	return newSession(local, d.dash, d.web, device, identity, caps, set, d.log), nil
 }
 
 // find lists the printers and picks the one wanted, searching the network once
