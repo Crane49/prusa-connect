@@ -200,8 +200,9 @@ each, one account covers 8 printers.
 
 A Form Studio 1 on firmware 1.1.1 leaves its running print out of the printer
 answer, and out of every run list, until the print is over. The driver then
-names the ended print from the run that ended within 15 minutes of it, and its
-row in History takes that name and picture. This works while the print is
+names the ended print from the run that ended within 15 minutes of it, or of
+the end the printer last predicted while it printed. Its row in History takes
+that name and picture. This works while the print is
 still on the printer: a platform cleared before the run is listed leaves the
 print unnamed. While it prints, the page shows the time left and the progress
 PreFormServer gives. [ADR-20261220-yqp](../../docs/decisions/20261220-yqp-an-ended-print-that-has-no-name-takes-the-name-it-is-given.md)

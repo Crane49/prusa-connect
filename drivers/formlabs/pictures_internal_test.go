@@ -447,3 +447,55 @@ func TestASessionNamesAnEndedPrintFromTheRunList(t *testing.T) {
 		t.Fatalf("the ended print is named %s, want RigMasterHands", name)
 	}
 }
+
+// TestAPrintSeenEndingLateIsNamedByItsPredictedEnd covers PreFormServer going
+// on with Printing after the run is over. On 2026-12-20 a print's row ended 18
+// minutes after the Dashboard's end of its run, outside endedRunWindow. The
+// end the printer predicted while it printed is still near the run's end.
+func TestAPrintSeenEndingLateIsNamedByItsPredictedEnd(t *testing.T) {
+	t.Parallel()
+
+	track := &tracker{printer: examplePrinter, dashboard: true, wait: time.Minute}
+
+	var last reading
+
+	for i, step := range oneRealPrint {
+		last = load(t, step)
+		if i == len(oneRealPrint)-1 {
+			// The recorded end was 14:37, two minutes after the run. Here the
+			// printer is seen ending 40 minutes later.
+			last.at = last.at.Add(40 * time.Minute)
+		}
+
+		track.step(last)
+	}
+
+	if track.job == nil || track.job.on() || track.job.name != "" {
+		t.Fatalf("the replay left the print as %+v, want one ended with no name", track.job)
+	}
+
+	last.at = last.at.Add(time.Minute)
+	last.runs = endedRuns(t, "")
+	track.step(last)
+
+	if track.job.name != "RigMasterHands" || track.job.run != "run-now" {
+		t.Fatalf("a print seen ending late is named %q, run %q; want RigMasterHands, run-now",
+			track.job.name, track.job.run)
+	}
+}
+
+// TestARunFarFromBothEndsDoesNotNameThePrint keeps the predicted end from
+// widening the match: a run that ended an hour from both ends names nothing.
+func TestARunFarFromBothEndsDoesNotNameThePrint(t *testing.T) {
+	t.Parallel()
+
+	track, last := replayUnnamed(t)
+
+	last.at = last.at.Add(time.Minute)
+	last.runs = endedRuns(t, "")[1:]
+	track.step(last)
+
+	if track.job.name != "" {
+		t.Fatalf("a run from earlier in the day named the print %q", track.job.name)
+	}
+}
