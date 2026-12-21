@@ -41,6 +41,13 @@ const sourceNamePath = "/name"
 // call that caused them has been answered.
 const sourceTimeout = time.Minute
 
+// retireRetryFirst and retireRetryMax space the attempts to retire a device
+// its source says is gone.
+const (
+	retireRetryFirst = 500 * time.Millisecond
+	retireRetryMax   = 8 * time.Second
+)
+
 // errSourceNotReady refuses an announce that arrives before the host can take
 // a device, or from a link whose install recorded no devices block.
 var errSourceNotReady = errors.New("the host takes no device from this link module")
@@ -219,9 +226,33 @@ func (d *devices) sourceArrivals(instance ref.Ref, baseline connectorapi.Set) ar
 // so the printer announced again later is a new device, and its cameras are
 // removed (ADR-20261219-5m2 rule 11). Its history stays readable to the org.
 //
-// The grants go first. A retirement that fails after them leaves the device
-// bound, so the next gone or uninstall finds it and retires it again.
+// The grants go first. A step that fails is tried again until ctx ends: the
+// module has dropped the key by then and sends no second gone, and every step
+// is the same when it is done twice.
 func (d *devices) retireSourced(ctx context.Context, id string) error {
+	wait := retireRetryFirst
+
+	for {
+		err := d.retireSourcedOnce(ctx, id)
+		if err == nil {
+			return nil
+		}
+
+		d.log.WarnContext(ctx, "a printer removed at its own server is not retired here yet, so it is tried again",
+			"printer", id, "error", err.Error(), "retry_in", wait.String())
+
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+
+		wait = min(wait+wait, retireRetryMax)
+	}
+}
+
+// retireSourcedOnce is one attempt of retireSourced.
+func (d *devices) retireSourcedOnce(ctx context.Context, id string) error {
 	if err := d.graph.WithdrawDeviceGrants(ctx, id); err != nil {
 		return fmt.Errorf("withdraw the grants of %s: %w", id, err)
 	}

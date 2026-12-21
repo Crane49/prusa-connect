@@ -29,6 +29,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/platform/devicestore"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
+	"github.com/prusa3d/prusa-connect/internal/transport/stream"
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/driverwire"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
@@ -199,6 +200,34 @@ func TestAGonePrinterIsRetiredAndItsGrantsRemoved(t *testing.T) {
 	}))
 
 	requireRetiredAtSource(t, plane, graph, id)
+}
+
+// A retirement the record store refuses once is tried again, as the module
+// sends no second gone.
+func TestAGonePrinterIsRetiredAfterTheStoreRefusedItOnce(t *testing.T) {
+	t.Parallel()
+
+	graph := newGraph(t)
+
+	hub, err := stream.New(stream.Options{Site: "local", Authorizer: visibility{graph: graph}, Logger: discard()})
+	require.NoError(t, err)
+	t.Cleanup(hub.Close)
+
+	store := &refusingOnce{records: recordsOf(t, graph)}
+	plane := newDevices(graph, store, hub, discard(), bootstrapOrg, staging{}, fleetMeters{}, 0)
+	t.Cleanup(plane.Close)
+
+	link := linkOn(t, plane)
+
+	id := link.announce(t, zabovresky, "hq")
+	viewing(t, graph, id)
+
+	require.NoError(t, link.module.Withdraw(t.Context(), driverwire.WithdrawParams{
+		Key: zabovresky, Reason: driverwire.WithdrawGone,
+	}))
+
+	requireRetiredAtSource(t, plane, graph, id)
+	require.True(t, store.refused.Load(), "the store refused no retirement")
 }
 
 // ADR-20261219-5m2 rule 11: a printer withdrawn as gone by a module that
@@ -1239,3 +1268,24 @@ type sourcePipeEnd struct{ r, w *os.File }
 func (e *sourcePipeEnd) Read(p []byte) (int, error)  { return e.r.Read(p) }
 func (e *sourcePipeEnd) Write(p []byte) (int, error) { return e.w.Write(p) }
 func (e *sourcePipeEnd) Close() error                { return errors.Join(e.r.Close(), e.w.Close()) }
+
+// refusingOnce is a record store that refuses the first write of a
+// retirement and takes the rest, which is a database that did not answer for
+// a moment.
+type refusingOnce struct {
+	records
+
+	refused atomic.Bool
+}
+
+func (r *refusingOnce) SaveDeviceRecords(ctx context.Context, records ...devicestore.DeviceRecord) error {
+	retires := slices.ContainsFunc(records, func(record devicestore.DeviceRecord) bool {
+		return record.RetiredReason != ""
+	})
+
+	if retires && r.refused.CompareAndSwap(false, true) {
+		return errors.New("the record store is not answering")
+	}
+
+	return r.records.SaveDeviceRecords(ctx, records...)
+}
