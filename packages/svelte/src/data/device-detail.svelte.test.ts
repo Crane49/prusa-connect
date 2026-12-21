@@ -141,6 +141,22 @@ describe('DeviceDetail', () => {
     );
   });
 
+  // A Form Studio 1 print the driver could not name is recorded with an
+  // empty path, and asking the printer about "" only answers no picture.
+  it('asks for no picture of a print that has no path', () => {
+    const formStudio = {
+      id: 'form-01',
+      capabilities: [
+        'core.command.send_state_info',
+        'core.command.send_file_info',
+      ],
+    } as unknown as Device;
+    const { client } = heldClient();
+    const store = new DeviceDetail(client, 'form-01');
+
+    expect(store.thumbnailUrl('', formStudio)).toBeUndefined();
+  });
+
   it('still asks for no picture of a model on a printer that takes files', async () => {
     const mk4 = {
       id: 'mk4-01',
