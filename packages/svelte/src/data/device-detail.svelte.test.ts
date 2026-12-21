@@ -122,6 +122,25 @@ describe('DeviceDetail', () => {
     );
   });
 
+  // The printer page holds a live printer's record from the fleet row and
+  // never calls loadRecord for it, so the page hands the record in.
+  it('asks for the picture of any file on a fleet printer that only reads', () => {
+    const formStudio = {
+      id: 'form-01',
+      capabilities: [
+        'core.command.send_state_info',
+        'core.command.send_info',
+        'core.command.send_file_info',
+      ],
+    } as unknown as Device;
+    const { client } = heldClient();
+    const store = new DeviceDetail(client, 'form-01');
+
+    expect(store.thumbnailUrl('dashboard/run-1', formStudio)).toBe(
+      '/api/v1/devices/form-01/files/thumbnail?path=dashboard%2Frun-1',
+    );
+  });
+
   it('still asks for no picture of a model on a printer that takes files', async () => {
     const mk4 = {
       id: 'mk4-01',

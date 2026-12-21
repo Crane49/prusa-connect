@@ -393,7 +393,7 @@
   );
   const thumbnailFor = $derived(
     (path: string): string | undefined =>
-      plates.get(path) ?? detail.thumbnailUrl(path),
+      plates.get(path) ?? detail.thumbnailUrl(path, device),
   );
 
   const landings = new TransferAnnouncer();
