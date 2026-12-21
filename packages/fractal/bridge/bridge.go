@@ -678,6 +678,18 @@ func (b *Bridge) takeDirty() []string {
 	return out
 }
 
+// notSent logs a report the node did not send. A printer node that has not
+// joined yet holds no node path. The node above asks it for its whole state
+// when it joins, so that report is not lost and is logged only for debugging.
+func (b *Bridge) notSent(ctx context.Context, id string, iface fractal.InterfaceName, err error) {
+	level := slog.LevelWarn
+	if errors.Is(err, fractalnode.ErrNoNodePath) {
+		level = slog.LevelDebug
+	}
+
+	b.log.Log(ctx, level, "a state report was not sent", "device", id, "interface", string(iface), "error", err.Error())
+}
+
 // report sends the changed properties of one device, one message per
 // interface. It logs a report the node did not send and continues.
 func (b *Bridge) report(ctx context.Context, id string) {
@@ -686,8 +698,7 @@ func (b *Bridge) report(ctx context.Context, id string) {
 
 	for _, change := range b.changesOf(id) {
 		if err := change.handle.Report(ctx, change.props, change.at); err != nil {
-			b.log.WarnContext(ctx, "a state report was not sent",
-				"device", id, "interface", string(change.iface), "error", err.Error())
+			b.notSent(ctx, id, change.iface, err)
 		}
 	}
 }

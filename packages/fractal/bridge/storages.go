@@ -198,8 +198,7 @@ func (b *Bridge) scanStorages(ctx context.Context, reader filer, id string) {
 func (b *Bridge) send(ctx context.Context, id string, changes []change) {
 	for _, change := range changes {
 		if err := change.handle.Report(ctx, change.props, change.at); err != nil {
-			b.log.WarnContext(ctx, "a state report was not sent",
-				"device", id, "interface", string(change.iface), "error", err.Error())
+			b.notSent(ctx, id, change.iface, err)
 		}
 	}
 }
