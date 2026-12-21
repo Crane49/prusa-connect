@@ -30,6 +30,7 @@ const (
 	dashboardReachablePath = "/formlabs/dashboard/reachable"
 	dashboardStatusPath    = "/formlabs/dashboard/status"
 	dashboardAliasPath     = "/formlabs/dashboard/alias"
+	websiteReachablePath   = "/formlabs/website/reachable"
 
 	printLayerPath      = "/formlabs/print/layer"
 	printLayerCountPath = "/formlabs/print/layer_count"
@@ -149,6 +150,12 @@ func tree(r reading, v view, dashboardConfigured, dashboardReachable bool) map[s
 
 	if dashboardConfigured {
 		put(dashboardReachablePath, dashboardReachable)
+	}
+
+	// The website API is asked only during a print, so the path appears with
+	// the first print after the server starts.
+	if r.website != webUnknown {
+		put(websiteReachablePath, r.website == webAnswered)
 	}
 
 	dashboardTree(put, r, v)

@@ -57,8 +57,10 @@ type Session struct {
 	// a session, so a printer reporting another one ends it. See moved.
 	firmware string
 
-	local    preform
-	dash     *dashboard
+	local preform
+	dash  *dashboard
+	// web is the website login, nil unless website_api is on.
+	web      *website
 	printer  string
 	settings settings
 	log      *slog.Logger
@@ -84,6 +86,9 @@ type Session struct {
 	// naming is whether a print that ended waits for its name, for the
 	// Dashboard loop, which reads the runs for it only then.
 	naming atomic.Bool
+	// webState is the website API's last answer: webUnknown before the first
+	// read, then webAnswered or webFailed.
+	webState atomic.Int32
 
 	// Owned by run.
 	tracker  tracker
@@ -102,7 +107,7 @@ var (
 // newSession starts reading the printer. first is the reading Connect took,
 // which becomes the first state the host sees.
 func newSession(
-	local preform, dash *dashboard, first localDevice, identity connectorapi.Identity,
+	local preform, dash *dashboard, web *website, first localDevice, identity connectorapi.Identity,
 	caps connectorapi.Set, set settings, log *slog.Logger,
 ) *Session {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -113,6 +118,7 @@ func newSession(
 		firmware:  first.FirmwareVersion,
 		local:     local,
 		dash:      dash,
+		web:       web,
 		printer:   first.ID,
 		settings:  set,
 		log:       log.With("printer", first.ID),
@@ -322,7 +328,7 @@ func (s *Session) read(ctx context.Context) (localDevice, error) {
 
 // apply turns one reading into patches.
 func (s *Session) apply(device localDevice) {
-	r := reading{at: time.Now(), local: device}
+	r := reading{at: time.Now(), local: device, website: webState(s.webState.Load())}
 
 	configured := s.dash != nil
 	reachable := false
@@ -433,6 +439,7 @@ func (s *Session) dashboardLoop(ctx context.Context) {
 
 			if s.printing.Load() {
 				printer = s.withRunningRun(ctx, printer)
+				printer = s.withWebsiteRun(ctx, printer)
 			}
 
 			// A run is listed only once it is over, so the list is read again

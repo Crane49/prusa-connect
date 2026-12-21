@@ -82,7 +82,7 @@ func picturesSession(t *testing.T, dash *dashboard) *Session {
 		t.Fatal(err)
 	}
 
-	session := newSession(local, dash, first, connectorapi.Identity{Model: Model},
+	session := newSession(local, dash, nil, first, connectorapi.Identity{Model: Model},
 		connectorapi.Set{VerbSendStateInfo: {Flag: true}}, settings{
 			poll: time.Hour, dashPoll: time.Hour, grace: time.Minute,
 			dashSerial: examplePrinter, discoverEvery: time.Minute,
@@ -289,7 +289,7 @@ func TestARunningPrintTheAnswerLeavesOutIsFoundInTheList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	session := newSession(preform, dash, first, connectorapi.Identity{Model: Model},
+	session := newSession(preform, dash, nil, first, connectorapi.Identity{Model: Model},
 		connectorapi.Set{VerbSendStateInfo: {Flag: true}}, settings{
 			poll: 20 * time.Millisecond, dashPoll: 20 * time.Millisecond, grace: time.Minute,
 			dashSerial: examplePrinter, discoverEvery: time.Minute,
@@ -426,7 +426,7 @@ func TestASessionNamesAnEndedPrintFromTheRunList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	session := newSession(preform, dash, first, connectorapi.Identity{Model: Model},
+	session := newSession(preform, dash, nil, first, connectorapi.Identity{Model: Model},
 		connectorapi.Set{VerbSendStateInfo: {Flag: true}}, settings{
 			poll: 20 * time.Millisecond, dashPoll: 20 * time.Millisecond, grace: time.Minute,
 			dashSerial: examplePrinter, discoverEvery: time.Minute,

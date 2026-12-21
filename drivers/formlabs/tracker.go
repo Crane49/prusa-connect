@@ -26,6 +26,8 @@ type reading struct {
 	// runs is the Dashboard's newest runs, read only while a print that ended
 	// waits for its name.
 	runs []dashboardRun
+	// website is how the website API last answered, when it is switched on.
+	website webState
 }
 
 // run is the Dashboard's current print run, nil when there is none.

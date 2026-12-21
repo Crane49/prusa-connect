@@ -130,7 +130,7 @@ func startSession(t *testing.T, local preform, set settings) *Session {
 		t.Fatal(err)
 	}
 
-	session := newSession(local, nil, first, connectorapi.Identity{Model: Model},
+	session := newSession(local, nil, nil, first, connectorapi.Identity{Model: Model},
 		connectorapi.Set{VerbSendStateInfo: {Flag: true}}, set, nopLogger())
 	t.Cleanup(func() { _ = session.Close() })
 
@@ -373,7 +373,7 @@ func TestADashboardAnswerNamesARunningPrintAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	session := newSession(local, dash, first, connectorapi.Identity{Model: Model},
+	session := newSession(local, dash, nil, first, connectorapi.Identity{Model: Model},
 		connectorapi.Set{VerbSendStateInfo: {Flag: true}}, settings{
 			poll: time.Hour, dashPoll: time.Hour, grace: time.Minute,
 			dashSerial: examplePrinter, discoverEvery: time.Minute,
