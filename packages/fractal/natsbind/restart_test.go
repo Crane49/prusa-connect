@@ -1,7 +1,10 @@
 package natsbind_test
 
 import (
+	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -97,5 +100,32 @@ func TestTheRemovalsOutliveARestart(t *testing.T) {
 	got, err := again.LoadRemovals()
 	if err != nil || !slices.Equal(got, kept) {
 		t.Errorf("brno read %v, %v after the restart, want %v", got, err, kept)
+	}
+}
+
+// TestAnUnreadableRemovalsFileIsMovedAside: brno cannot decode its removals,
+// so it reads none and keeps the file aside, where the next save does not
+// write over it.
+func TestAnUnreadableRemovalsFileIsMovedAside(t *testing.T) {
+	t.Parallel()
+	cfg, _ := baseConfig(t, nodeOptions{id: "brno", accepts: true})
+	broken := []byte(`[{"version":`)
+	if err := os.WriteFile(filepath.Join(cfg.DataDir, "removals.json"), broken, 0o600); err != nil {
+		t.Fatalf("write the removals: %v", err)
+	}
+	brno, err := natsbind.New(t.Context(), cfg, fractaltest.NewRecorder(true))
+	if err != nil {
+		t.Fatalf("build brno: %v", err)
+	}
+	t.Cleanup(func() { _ = brno.Close() })
+	if saved, loadErr := brno.LoadRemovals(); loadErr == nil || len(saved) != 0 {
+		t.Fatalf("brno read %v, %v, want no removal and an error", saved, loadErr)
+	}
+	if err = brno.SaveRemovals(nil); err != nil {
+		t.Fatalf("save the removals: %v", err)
+	}
+	aside, err := os.ReadFile(filepath.Join(cfg.DataDir, "removals.json.unreadable"))
+	if err != nil || !bytes.Equal(aside, broken) {
+		t.Errorf("the file aside holds %q, %v, want %q", aside, err, broken)
 	}
 }

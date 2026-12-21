@@ -15,8 +15,14 @@ import (
 // (ADR-20261219-3jt rule 15).
 const removalsFile = "removals.json"
 
+// unreadableSuffix names the copy of a removalsFile that cannot be decoded.
+// It is moved aside before the node writes the file again, so an operator can
+// still read what it held.
+const unreadableSuffix = ".unreadable"
+
 // LoadRemovals returns the removals in removalsFile, oldest first. With no
-// file there are none. It implements RemovalStore of sdk/fractal/node.
+// file there are none. A file that cannot be decoded is moved aside, and the
+// error names where. It implements RemovalStore of sdk/fractal/node.
 func (b *Binding) LoadRemovals() ([]fractal.LOS, error) {
 	path := filepath.Join(b.cfg.DataDir, removalsFile)
 	data, err := os.ReadFile(path)
@@ -28,7 +34,11 @@ func (b *Binding) LoadRemovals() ([]fractal.LOS, error) {
 	}
 	var kept []fractal.LOS
 	if err = json.Unmarshal(data, &kept); err != nil {
-		return nil, fmt.Errorf("decode %s: %w", path, err)
+		aside := path + unreadableSuffix
+		if moveErr := os.Rename(path, aside); moveErr != nil {
+			return nil, fmt.Errorf("decode %s: %w, and it cannot be moved aside: %w", path, err, moveErr)
+		}
+		return nil, fmt.Errorf("decode %s, moved aside to %s: %w", path, aside, err)
 	}
 	return kept, nil
 }
