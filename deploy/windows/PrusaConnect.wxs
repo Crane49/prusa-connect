@@ -83,6 +83,7 @@
         -->
         <ServiceConfig DelayedAutoStart="yes"
                        FailureActionsWhen="failedToStopOrReturnedError"
+                       ServiceSid="unrestricted"
                        OnInstall="yes"
                        OnReinstall="yes" />
         <!--
@@ -96,6 +97,27 @@
                             ThirdFailureActionType="restart"
                             RestartServiceDelayInSeconds="5"
                             ResetPeriodInDays="1" />
+        <!--
+          An extension runs as a program of its own, from a folder under
+          C:\ProgramData\PrusaConnect, and some extensions listen on a port of
+          their own, such as 9443 for Buddy3D cameras. The rules for the
+          program below do not cover them. These rules name the service
+          instead: Windows matches every process that runs with the service's
+          security identifier (SID), and an extension the service starts runs
+          with it too. Windows adds that SID only when the service's SID type
+          is set, which is why the ServiceConfig above sets ServiceSid.
+          Unrestricted adds the SID and takes no right away from the service.
+        -->
+        <fw:FirewallException Id="FirewallServicePrivate"
+                              Name="Prusa Connect extensions (private networks)"
+                              Description="Lets printers and cameras on this network reach the extensions of Prusa Connect."
+                              Scope="any"
+                              Profile="private" />
+        <fw:FirewallException Id="FirewallServiceDomain"
+                              Name="Prusa Connect extensions (domain networks)"
+                              Description="Lets printers and cameras on this network reach the extensions of Prusa Connect."
+                              Scope="any"
+                              Profile="domain" />
       </ServiceInstall>
       <ServiceControl Id="ServiceControl"
                       Name="PrusaConnect"

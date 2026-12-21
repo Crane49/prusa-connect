@@ -184,6 +184,16 @@ jobs:
         if (-not (Get-NetFirewallRule -DisplayName 'Prusa Connect (private networks)' -ErrorAction SilentlyContinue)) {
           throw 'the firewall rule for private networks is missing'
         }
+        # The rules for extensions match the service's SID, and Windows gives the
+        # service one only when its SID type is set.
+        $sid = sc.exe qsidtype PrusaConnect | Out-String
+        if ($sid -notmatch 'UNRESTRICTED') { throw "the service has no SID for its firewall rules:`n$sid" }
+        foreach ($network in 'private', 'domain') {
+          $rule = Get-NetFirewallRule -DisplayName "Prusa Connect extensions ($network networks)" -ErrorAction SilentlyContinue
+          if (-not $rule) { throw "the firewall rule for extensions on $network networks is missing" }
+          $service = ($rule | Get-NetFirewallServiceFilter).Service
+          if ($service -ne 'PrusaConnect') { throw "the firewall rule for extensions on $network networks names the service '$service'" }
+        }
 
     - name: Check Windows starts the service again after a crash
       run: |
@@ -218,6 +228,7 @@ jobs:
         if ($remove.ExitCode -ne 0) { throw "the uninstall exited with $($remove.ExitCode); build\uninstall.log says why" }
         if (Get-Service PrusaConnect -ErrorAction SilentlyContinue) { throw 'the service is still installed' }
         if (Test-Path "$env:INSTALLED\prusa-connect.exe") { throw 'prusa-connect.exe is still installed' }
+        if (Get-NetFirewallRule -DisplayName 'Prusa Connect*' -ErrorAction SilentlyContinue) { throw 'a Prusa Connect firewall rule is still there' }
         if (-not (Test-Path "$env:DATA\logs\prusa-connect.log")) { throw 'the uninstall removed the data folder' }
 
     # The service log is under the data folder, which the upload cannot read
