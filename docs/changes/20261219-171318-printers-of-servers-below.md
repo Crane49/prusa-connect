@@ -36,3 +36,11 @@
 - A printer of a server below takes no file from an extension. Its Files tab offers no Delete and no New folder.
 - The heater chips and the filament menu are shut only for a printer whose server below does not allow control from above. A keyboard or a screen reader reaches the reason. A printer of this server opens them again to say why.
 - Screen readers read since when a printer stopped reporting.
+- [sdk] A fault a driver module returns keeps `ErrListingRefused`, `ErrNothingAtPath` and `ErrFileChangeRefused` on the host. The host takes a rescan of the root, which names no path, from `driver.files_changed`.
+- A thumbnail of a file on a printer of a server below answers that the file has no picture, instead of 500.
+- A print stopped on a printer of a server below is STOPPED in the job history of the servers above, not IDLE.
+- [sdk] A root Fractal node sends no LOS when a node below goes away or is revoked, so it logs no refused message.
+- The Fractal module logs a state report sent before the node of a printer joined only for debugging. The node above reads the whole state when the node joins.
+- [sdk] A driver module logs a report the host refused for a session it already closed only for debugging.
+- A Fractal node whose connection the node above refuses asks the node above to join at once. A revoked node then stops dialing, instead of every second until its next renewal.
+- The Fractal module starts the node of a printer once the node of its server listens, so it logs no failed join requests at start.
