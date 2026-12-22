@@ -13,6 +13,7 @@ import type {
   DeviceStates,
   DiscoveryVisibility,
   AllowedOrigins,
+  ConnectorSettings,
   TimeServerSwitch,
   Fleet,
   FleetListing,
@@ -122,6 +123,8 @@ export interface AppContext {
   /** Whether this server answers the time on its network. */
   timeServer: TimeServerSwitch;
   allowedOrigins: AllowedOrigins;
+  /** The settings of each printer connection, for Settings, Server, Connections. */
+  connectorSettings: ConnectorSettings;
   /** The address printers dial, with this server's addresses. */
   printerAddress: PrinterAddressStore;
   /** Whether this server is ready, and how the printers behind each connector stand. */
@@ -219,6 +222,7 @@ export const SCREENS: ScreenRoute[] = [
   { pattern: PATHS.settingsServerUpdates, component: Server },
   { pattern: PATHS.settingsServerBackups, component: Server },
   { pattern: PATHS.settingsServerNetwork, component: Server },
+  { pattern: PATHS.settingsServerConnections, component: Server },
   { pattern: PATHS.settingsMaintenance, component: MaintenancePage },
   ...(FEATURES.diagnostics
     ? [{ pattern: PATHS.settingsDiagnostics, component: Diagnostics }]

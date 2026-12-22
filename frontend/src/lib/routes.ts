@@ -66,6 +66,7 @@ export const PATHS = {
   settingsServerUpdates: '/settings/server/updates',
   settingsServerBackups: '/settings/server/backups',
   settingsServerNetwork: '/settings/server/network',
+  settingsServerConnections: '/settings/server/connections',
   settingsMaintenance: '/settings/maintenance',
   settingsTokens: '/settings/tokens',
   // The page an app sends a person to, with its code in the query.

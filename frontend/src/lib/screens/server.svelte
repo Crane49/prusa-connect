@@ -1,10 +1,12 @@
 <!-- The Server room inside Settings: an overview of the server, readiness and
-     the printers behind each connector, updates, backups, and how the server
-     appears on the local network. -->
+     the printers behind each connector, updates, backups, how the server
+     appears on the local network, and the settings of each printer
+     connection. -->
 <script lang="ts">
   import { translateFor } from '@prusa/connect-ui/i18n';
   import type { RestartMode } from '@prusa/connect-ui/data';
   import {
+    ConnectorSettingsSection,
     ServerOverview,
     ServerRestartPanel,
     ServerSettingsShell,
@@ -34,12 +36,14 @@
   const allowedOrigins = $derived(ctx.allowedOrigins);
   const printerAddress = $derived(ctx.printerAddress);
   const restart = $derived(ctx.restart);
+  const connectorSettings = $derived(ctx.connectorSettings);
   let confirming = $state(false);
   const tabOf = (path: string): ServerSettingsTab => {
     if (path === PATHS.settingsServerHealth) return 'health';
     if (path === PATHS.settingsServerBackups) return 'backups';
     if (path === PATHS.settingsServerUpdates) return 'updates';
     if (path === PATHS.settingsServerNetwork) return 'network';
+    if (path === PATHS.settingsServerConnections) return 'connections';
 
     return 'overview';
   };
@@ -88,6 +92,10 @@
   $effect(() => {
     if (active === 'network') void printerAddress.load();
   });
+
+  $effect(() => {
+    if (active === 'connections') void connectorSettings.load();
+  });
 </script>
 
 {#if !upgrades && (active === 'updates' || active === 'backups')}
@@ -101,6 +109,7 @@
       {updatesHref}
       {backupsHref}
       networkHref={PATHS.settingsServerNetwork}
+      connectionsHref={PATHS.settingsServerConnections}
       onNavigate={ctx.go}
     >
       {#if active === 'overview'}
@@ -148,6 +157,31 @@
             : undefined}
           docsHref={ctx.settings.documentation}
         />
+      {:else if active === 'connections'}
+        <div class="flex flex-col gap-4">
+          <ConnectorSettingsSection source={connectorSettings} />
+          <!-- A stored change takes effect at the next start, so the
+               restart is offered here once one is waiting. -->
+          {#if connectorSettings.restartNeeded}
+            <ServerRestartPanel
+              safeMode={ctx.settings.safeMode !== undefined}
+              allowed={restartAllowed(maintenance)}
+              phase={restart.phase}
+              refusal={restart.refusal}
+              error={restart.error}
+              readError={restartAllowed(maintenance) === undefined
+                ? maintenance.loadError
+                : undefined}
+              onRetryRead={() => {
+                void maintenance.load();
+              }}
+              bind:confirming
+              onRestart={(mode: RestartMode) => {
+                void restart.restart(mode);
+              }}
+            />
+          {/if}
+        </div>
       {:else}
         <SettingsBackupsScreen source={maintenance} />
       {/if}

@@ -1,4 +1,5 @@
 import type {
+  ConnectorSettingsRow,
   ServerHealth,
   ServerRestartPhase,
   ServerRestartRefusal,
@@ -17,7 +18,26 @@ export interface SettingsServerScreenProps {
 }
 
 export type ServerSettingsTab =
-  'overview' | 'health' | 'updates' | 'backups' | 'network';
+  'overview' | 'health' | 'updates' | 'backups' | 'network' | 'connections';
+
+/** What the Connections tab reads of its store. */
+export interface ConnectorSettingsSource {
+  readonly rows: readonly ConnectorSettingsRow[];
+  readonly loaded: boolean;
+  readonly loadError: unknown;
+  /** The connector whose settings are on their way to the server. */
+  readonly saving: string | undefined;
+  /** The connector the last refused save was for. */
+  readonly faultFor: string | undefined;
+  readonly fault: unknown;
+  readonly conflict: boolean;
+  save(name: string, settings: Record<string, unknown>): Promise<boolean>;
+  load(): Promise<void>;
+}
+
+export interface ConnectorSettingsSectionProps {
+  source: ConnectorSettingsSource;
+}
 
 /** What the Overview tab reads of the stores behind the other tabs. */
 export interface ServerOverviewProps {

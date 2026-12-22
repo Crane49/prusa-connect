@@ -241,6 +241,9 @@ type Config struct {
 	// Resources, so one implementation satisfies both and a write to either
 	// fences the other.
 	Endpoints EndpointStore
+	// ConnectorSettings is the connector settings a person stores from the
+	// web app. Nil answers not found to both operations.
+	ConnectorSettings ConnectorSettingsStore
 	// Grants is the authorization graph the grant operations read and write.
 	Grants GrantStore
 	// Verbs is the dangerous tier and the first-seen record: the rows that

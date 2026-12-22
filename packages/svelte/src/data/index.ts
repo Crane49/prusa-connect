@@ -52,6 +52,7 @@ export { DiscoveryVisibility } from './discovery-visibility.svelte';
 export { TimeServerSwitch } from './time-server.svelte';
 export { PrinterAddressStore } from './printer-address.svelte';
 export { AllowedOrigins } from './allowed-origins.svelte';
+export { ConnectorSettings } from './connector-settings.svelte';
 export { DeviceFacts, FACTS_PAGE_LIMIT } from './device-facts.svelte';
 export {
   DeviceHistory,
@@ -258,6 +259,11 @@ export {
   type AllowedOrigin,
   type AllowedOriginsClient,
 } from './services/origins';
+export {
+  type ConnectorSettingsClient,
+  type ConnectorSettingsRow,
+  type ConnectorSettingValue,
+} from './services/connector-settings';
 export {
   type PrinterAddressClient,
   type PrinterAddressState,

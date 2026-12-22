@@ -148,6 +148,7 @@ type profiled interface {
 func mountConnectors(
 	ctx context.Context, core config.Core, deviceAddr string, logger *slog.Logger, plane *devices,
 	driverKinds map[string]authz.DeviceKind, registrations admission.Store, admissionChoice string,
+	stored map[string]map[string]json.RawMessage,
 ) (connectorPlane, error) {
 	types, err := connectorapi.NewRegistry()
 	if err != nil {
@@ -179,13 +180,17 @@ func mountConnectors(
 			config.ErrInvalid, len(declared))
 	}
 
-	var built connectorPlane
+	built := connectorPlane{types: types, declared: declared, builtWith: map[string]map[string]json.RawMessage{}}
 
 	for _, connector := range declared {
 		one, mountErr := mountOne(ctx, types, logger, plane, connector,
-			driverKinds, registrations, admissionChoice, deviceAddr)
+			driverKinds, registrations, admissionChoice, deviceAddr, stored[connector.Name])
 		if mountErr != nil {
 			return connectorPlane{}, mountErr
+		}
+
+		if len(one.storedUsed) > 0 {
+			built.builtWith[connector.Name] = one.storedUsed
 		}
 
 		built.mounts = append(built.mounts, one.mounts...)
@@ -227,6 +232,12 @@ type connectorPlane struct {
 	// mounted connector, in declaration order. placedStates turns them into
 	// what the device-state vocabulary serves.
 	states []mountedStates
+	// types, declared and builtWith are what the connector settings page
+	// reads: the registry the drivers came from, the declarations, and the
+	// stored settings each connector was built with (ADR-20261221-rzv).
+	types     *connectorapi.Registry
+	declared  []config.NamedConnector
+	builtWith map[string]map[string]json.RawMessage
 }
 
 // mountedStates is one mounted connector's declared state set, with what the
@@ -254,6 +265,9 @@ type builtConnector struct {
 	admission *admissionTable
 	listener  *deviceListener
 	states    *mountedStates
+	// storedUsed is the stored settings the driver was built with, empty when
+	// it was built without any.
+	storedUsed map[string]json.RawMessage
 }
 
 // reservations are the wildcards under the directories a frozen dialect's own
@@ -326,6 +340,7 @@ func mountOne(
 	registrations admission.Store,
 	admissionChoice string,
 	deviceAddr string,
+	stored map[string]json.RawMessage,
 ) (builtConnector, error) {
 	key := "core.connectors." + declared.Name
 	instance := connectorapi.Ref(declared.Name)
@@ -342,28 +357,10 @@ func mountOne(
 		return builtConnector{}, fmt.Errorf("%s.type: %w", key, err)
 	}
 
-	settings, err := declared.Connector.Settings()
-	if err != nil {
-		return builtConnector{}, fmt.Errorf("%s.config: %w", key, err)
-	}
-
-	settings, err = withAdmission(ctx, logger, key,
-		registration.Dialect().Admission, settings, admissionChoice)
+	driver, used, err := buildDriver(ctx, logger, registration, declared, stored,
+		hostSettings(ctx, logger, key, registration, admissionChoice, deviceAddr))
 	if err != nil {
 		return builtConnector{}, err
-	}
-
-	settings, err = withListenerAddr(ctx, logger, key, settings, deviceAddr)
-	if err != nil {
-		return builtConnector{}, err
-	}
-
-	driver, err := registration.Build(connectorapi.Spec{
-		Ref: instance, Type: registration.Qualified(), Config: settings,
-		Logger: logger.With("connector", instance.String()),
-	})
-	if err != nil {
-		return builtConnector{}, fmt.Errorf("%s: %w", key, err)
 	}
 
 	inbound, outbound, err := connectorapi.Directions(driver)
@@ -411,7 +408,9 @@ func mountOne(
 	// is the default kind.
 	arrivals := plane.Arrivals(instance, driver.Baseline(), resolver, kind)
 
-	built := builtConnector{admission: admissionOf(instance, driver), listener: listenerOf(instance, driver)}
+	built := builtConnector{
+		admission: admissionOf(instance, driver), listener: listenerOf(instance, driver), storedUsed: used,
+	}
 
 	// A dialect that declared no state set has nothing to place, and the
 	// vocabulary then carries no entry for it.

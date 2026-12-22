@@ -149,7 +149,7 @@ may see an instance. `openGraph` also runs `graph.Reconcile`, which writes the
 relation vocabulary into the schema; the tuple table's foreign key points at
 that, so no tuple is storable until it has run.
 
-`bootstrapGraph` (`internal/app/app.go:980`) writes the first grant into a
+`bootstrapGraph` (`internal/app/app.go:988`) writes the first grant into a
 graph that holds none: `core.principal` becomes admin of `org:local`. It is a
 write and not a rule about emptiness, so there is no later state in which it is
 consulted again. On a graph that already has tuples it checks whether the
@@ -181,14 +181,14 @@ connector's lifetime is the process's, and changing one is a restart.
 For each registered driver it:
 
 1. builds the driver from its registration (`mountOne`,
-   `internal/app/connectors.go:319`)
+   `internal/app/connectors.go:333`)
 2. asks `connectorapi.Directions` which half it implements, and skips an
    outbound one, which has no routes to mount (`internal/app/connectors.go:351`)
 3. builds a [capability](../glossary.md#capability) resolver over that driver's
-   own profiles (`resolverFor`, `internal/app/connectors.go:705`)
+   own profiles (`resolverFor`, `internal/app/connectors.go:704`)
 4. calls `inbound.Handler(arrivals)` (`internal/app/connectors.go:407`), which
    ties the mounted route to the device plane
-5. decides where the routes go: `mountsFor` (`internal/app/connectors.go:731`)
+5. decides where the routes go: `mountsFor` (`internal/app/connectors.go:730`)
 
 Where they go depends on the dialect. A driver that implements
 `dialsAbsolutePaths` (`internal/app/connectors.go:42`) is mounted on the paths

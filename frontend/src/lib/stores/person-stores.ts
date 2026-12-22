@@ -8,6 +8,7 @@
 import type { PrusaConnect } from '@prusa/connect';
 import {
   AllowedOrigins,
+  ConnectorSettings,
   Accounts,
   AppPairingReview,
   Cameras,
@@ -100,6 +101,8 @@ export interface PersonStores {
   readonly timeServer: TimeServerSwitch;
   /** The browser origins that may call this server. */
   readonly allowedOrigins: AllowedOrigins;
+  /** The settings of each printer connection. */
+  readonly connectorSettings: ConnectorSettings;
   /** The address printers dial, with this server's addresses. */
   readonly printerAddress: PrinterAddressStore;
   /** Whether this server is ready, as far as this person may see. */
@@ -173,6 +176,7 @@ export const personStores = (
     discovery: new DiscoveryVisibility(client),
     timeServer: new TimeServerSwitch(client),
     allowedOrigins: new AllowedOrigins(client),
+    connectorSettings: new ConnectorSettings(client),
     printerAddress: new PrinterAddressStore(client),
     health: new ServerHealth(client),
     notices: new Notices({ onNotice: announceNotice, ...notices }),

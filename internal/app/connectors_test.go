@@ -435,7 +435,7 @@ func TestAnOutboundDialectMountsNoRouteAndIsHandedToTheDialLoop(t *testing.T) {
 	built, err := mountOne(t.Context(), types, discard(), newPlane(t), config.NamedConnector{
 		Name:      "far",
 		Connector: config.Connector{Type: "dialled-out"},
-	}, nil, nil, "", "")
+	}, nil, nil, "", "", nil)
 	require.NoError(t, err, "a declared outbound dialect is not a configuration error")
 	require.Empty(t, built.mounts, "an outbound dialect mounted a route, and a route is what a device dials")
 
@@ -515,7 +515,7 @@ func TestTheRecordedAdmissionChoiceIsWhatTheConnectorAdmitsOn(t *testing.T) {
 			t.Parallel()
 
 			built, err := mountConnectors(t.Context(), config.Default(), "", discard(),
-				newPlane(t), nil, nil, one.choice)
+				newPlane(t), nil, nil, one.choice, nil)
 			require.NoError(t, err)
 
 			require.Equal(t, http.StatusOK,

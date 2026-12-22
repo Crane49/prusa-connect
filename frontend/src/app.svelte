@@ -463,6 +463,9 @@
     get allowedOrigins() {
       return person.allowedOrigins;
     },
+    get connectorSettings() {
+      return person.connectorSettings;
+    },
     get printerAddress() {
       return person.printerAddress;
     },

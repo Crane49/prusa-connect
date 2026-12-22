@@ -104,6 +104,7 @@ export const operationTable = {
   "list-camera-types": { id: "list-camera-types", method: "GET", path: "/api/v1/camera-types", response: "json", anonymous: false },
   "list-cameras": { id: "list-cameras", method: "GET", path: "/api/v1/cameras", response: "json", anonymous: false },
   "list-connector-endpoints": { id: "list-connector-endpoints", method: "GET", path: "/api/v1/connector-endpoints", response: "json", anonymous: false },
+  "list-connector-settings": { id: "list-connector-settings", method: "GET", path: "/api/v1/connector-settings", response: "json", anonymous: false },
   "list-credentials": { id: "list-credentials", method: "GET", path: "/api/v1/auth/credentials", response: "json", anonymous: false },
   "list-dashboards": { id: "list-dashboards", method: "GET", path: "/api/v1/dashboards", response: "json", anonymous: false },
   "list-declaration-acceptances": { id: "list-declaration-acceptances", method: "GET", path: "/api/v1/grants/kinds/{kind}/acceptances", response: "json", anonymous: false },
@@ -152,6 +153,7 @@ export const operationTable = {
   "put-camera": { id: "put-camera", method: "PUT", path: "/api/v1/cameras/{camera}", body: "application/json", response: "json", anonymous: false },
   "put-camera-snapshot": { id: "put-camera-snapshot", method: "PUT", path: "/api/v1/cameras/{camera}/snapshot", body: "image/jpeg", response: "none", anonymous: false },
   "put-connector-endpoint": { id: "put-connector-endpoint", method: "PUT", path: "/api/v1/connector-endpoints/{name}", body: "application/json", response: "json", anonymous: false },
+  "put-connector-settings": { id: "put-connector-settings", method: "PUT", path: "/api/v1/connector-settings/{name}", body: "application/json", response: "json", anonymous: false },
   "put-gcode-preset": { id: "put-gcode-preset", method: "PUT", path: "/api/v1/gcode-presets/{name}", body: "application/json", response: "json", anonymous: false },
   "put-module-state": { id: "put-module-state", method: "PUT", path: "/api/v1/modules/{namespace}/state/{key}", body: "application/json", response: "json", anonymous: false },
   "put-resource": { id: "put-resource", method: "PUT", path: "/api/v1/resources/{kind}/{name}", body: "application/json", response: "json", anonymous: false },
@@ -1374,6 +1376,16 @@ export interface Operations {
   ): Promise<operations["list-connector-endpoints"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * GET /api/v1/connector-settings
+   *
+   * The settings of each connector
+   */
+  listConnectorSettings(
+    request?: Record<string, never>,
+    signal?: AbortSignal,
+  ): Promise<operations["list-connector-settings"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * GET /api/v1/auth/credentials
    *
    * List api credentials
@@ -1935,6 +1947,21 @@ export interface Operations {
     },
     signal?: AbortSignal,
   ): Promise<operations["put-connector-endpoint"]["responses"][200]["content"]["application/json"] | operations["put-connector-endpoint"]["responses"][201]["content"]["application/json"]>;
+
+  /**
+   * PUT /api/v1/connector-settings/{name}
+   *
+   * Store the settings of one connector
+   */
+  putConnectorSettings(
+    request: {
+      path: operations["put-connector-settings"]["parameters"]["path"];
+      query?: operations["put-connector-settings"]["parameters"]["query"];
+      header?: operations["put-connector-settings"]["parameters"]["header"];
+      body: NonNullable<operations["put-connector-settings"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["put-connector-settings"]["responses"][200]["content"]["application/json"]>;
 
   /**
    * PUT /api/v1/gcode-presets/{name}
@@ -2611,6 +2638,7 @@ export function bindOperations(transport: Transport): Operations {
     listCameraTypes: (request = {}, signal) => transport.call(operationTable["list-camera-types"], request, signal),
     listCameras: (request = {}, signal) => transport.call(operationTable["list-cameras"], request, signal),
     listConnectorEndpoints: (request = {}, signal) => transport.call(operationTable["list-connector-endpoints"], request, signal),
+    listConnectorSettings: (request = {}, signal) => transport.call(operationTable["list-connector-settings"], request, signal),
     listCredentials: (request = {}, signal) => transport.call(operationTable["list-credentials"], request, signal),
     listDashboards: (request = {}, signal) => transport.call(operationTable["list-dashboards"], request, signal),
     listDeclarationAcceptances: (request, signal) => transport.call(operationTable["list-declaration-acceptances"], request, signal),
@@ -2659,6 +2687,7 @@ export function bindOperations(transport: Transport): Operations {
     putCamera: (request, signal) => transport.call(operationTable["put-camera"], request, signal),
     putCameraSnapshot: (request, signal) => transport.call(operationTable["put-camera-snapshot"], request, signal),
     putConnectorEndpoint: (request, signal) => transport.call(operationTable["put-connector-endpoint"], request, signal),
+    putConnectorSettings: (request, signal) => transport.call(operationTable["put-connector-settings"], request, signal),
     putGcodePreset: (request, signal) => transport.call(operationTable["put-gcode-preset"], request, signal),
     putModuleState: (request, signal) => transport.call(operationTable["put-module-state"], request, signal),
     putResource: (request, signal) => transport.call(operationTable["put-resource"], request, signal),

@@ -106,6 +106,11 @@ type overlayFile struct {
 	// API is the browser origins a person added in the web app. It is absent
 	// until somebody stores a list.
 	API *overlayAPI `json:"api,omitempty"`
+	// Connectors are the connector settings a person stored in the web app,
+	// by connector instance name and then by key. A key the operator's file
+	// sets in the connector's config block wins over the one stored here.
+	// See ADR-20261221-rzv.
+	Connectors map[string]map[string]json.RawMessage `json:"connectors,omitempty"`
 	// Databases are the modules' own databases that no declaration grants. A
 	// removal leaves one, and so does an update that moved the module's data
 	// to another place. They stay until the operator purges them.

@@ -1,0 +1,9 @@
+{
+  "connectorSettings.fromFile": "Set in config.yaml",
+  "connectorSettings.loading": "Reading the connection settings",
+  "connectorSettings.none": "No printer connection is declared.",
+  "connectorSettings.note": "The settings of each printer connection. A change takes effect after the server restarts.",
+  "connectorSettings.restartNeeded": "Saved. The server uses these settings after its next restart.",
+  "connectorSettings.secretSet": "Set",
+  "connectorSettings.title": "{name} ({type})"
+}
