@@ -24,7 +24,7 @@
         summary: 'The client id of a Formlabs Dashboard API client.',
         secret: false,
         source: 'file',
-        value: 'an-id',
+        value: 'GoWjExampleClientId0123456789abcd',
       },
       {
         key: 'website_api',

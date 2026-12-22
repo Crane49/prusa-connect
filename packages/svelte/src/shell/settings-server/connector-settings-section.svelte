@@ -47,12 +47,20 @@
         .map((setting) => [setting.key, setting.value]),
     );
 
+  // A long value with no space, no @ and no address in it reads as an id,
+  // such as an API client id: the page shows its start, so a screenshot of
+  // the settings does not carry it whole. The server still answers it in
+  // full to a person who may read it, because it is not a credential.
+  const ID_LIKE = /^[^\s@/:]{16,}$/;
+  const ID_SHOWN = 4;
+
   const shown = (setting: ConnectorSettingValue): string => {
     if (setting.secret) return t('connectorSettings.secretSet');
+    if (typeof setting.value !== 'string') return JSON.stringify(setting.value);
 
-    return typeof setting.value === 'string'
-      ? setting.value
-      : JSON.stringify(setting.value);
+    return ID_LIKE.test(setting.value)
+      ? `${setting.value.slice(0, ID_SHOWN)}…`
+      : setting.value;
   };
 </script>
 
