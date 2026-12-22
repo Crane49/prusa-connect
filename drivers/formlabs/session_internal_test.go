@@ -191,7 +191,7 @@ func TestTheHostReadsAPrintInTheOrderItNeeds(t *testing.T) {
 	})
 
 	idle := until(t, session, cartridgesRoot+"0400000000c001/remaining_ml")
-	if state, _ := valueOf(t, idle, statePath); state != `"READY"` {
+	if state, _ := valueOf(t, idle, statePath); state != `"IDLE"` {
 		t.Fatalf("idle reads as %s", state)
 	}
 
@@ -242,7 +242,7 @@ func TestTheHostReadsAPrintInTheOrderItNeeds(t *testing.T) {
 		t.Fatalf("the print id is %s after the printer was cleared, want it removed", gone)
 	}
 
-	if state, _ = valueOf(t, cleared, statePath); state != `"READY"` {
+	if state, _ = valueOf(t, cleared, statePath); state != `"IDLE"` {
 		t.Fatalf("the cleared printer reads as %s", state)
 	}
 

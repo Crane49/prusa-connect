@@ -146,7 +146,7 @@ describe('PrinterDetailScreen', () => {
           ...base.device!,
           model: 'Form Studio 1',
           capabilities: ['core.command.send_state_info'],
-          state: { '/state': 'READY', '/formlabs/status': 'Ready' },
+          state: { '/state': 'IDLE', '/formlabs/status': 'Ready' },
         },
       },
     });
@@ -178,7 +178,7 @@ describe('PrinterDetailScreen', () => {
             'core.command.send_info',
             'core.command.send_file_info',
           ],
-          state: { '/state': 'READY', '/formlabs/status': 'Ready' },
+          state: { '/state': 'IDLE', '/formlabs/status': 'Ready' },
         },
       },
     });

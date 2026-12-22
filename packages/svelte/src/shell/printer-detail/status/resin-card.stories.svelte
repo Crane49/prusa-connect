@@ -48,7 +48,7 @@
 
   /** What a Form Studio 1 on firmware 1.1.1 gives between prints. */
   const between = formStudio({
-    '/state': 'READY',
+    '/state': 'IDLE',
     '/formlabs/status': 'Ready',
     '/formlabs/previous/name': 'Omegaone Mask',
     '/formlabs/previous/outcome': 'unknown',

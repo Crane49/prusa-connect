@@ -141,6 +141,12 @@ func (t *tracker) step(r reading) view {
 		w = wordPrinting
 	}
 
+	// A word this driver has not seen, on a printer that says it would start a
+	// print now, is a printer with a clear platform.
+	if ready := r.local.ReadyToPrintNow; w == wordOther && ready != nil && *ready {
+		w = wordReady
+	}
+
 	firstLook := !t.seen
 	t.seen = true
 
@@ -159,10 +165,21 @@ func (t *tracker) step(r reading) view {
 		}
 
 		state = statePrinting
-		if w == wordPaused {
+
+		switch {
+		case run.waiting():
+			state = stateAttention
+		case w == wordPaused:
 			state = statePaused
 		}
 	case wordNotReady:
+		// A print that waits for an answer at the printer is not over.
+		if t.job.on() && run.waiting() && run.GUID == t.job.id {
+			state = stateAttention
+
+			break
+		}
+
 		if t.job.on() {
 			t.end(r, run, connectorapi.JobFinished)
 		}
@@ -183,7 +200,7 @@ func (t *tracker) step(r reading) view {
 		}
 
 		t.job = nil
-		state = stateReady
+		state = stateIdle
 	default:
 		state = stateAttention
 		if t.job != nil && !t.job.on() {

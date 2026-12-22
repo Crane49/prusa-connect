@@ -5,8 +5,11 @@ import "github.com/prusa3d/prusa-connect/sdk/connectorapi"
 // The states this dialect reports at /state. The words are the server's own
 // /state vocabulary, so a Formlabs printer sorts and filters beside a Prusa
 // one. Formlabs' own word is kept beside them at statusPath.
+//
+// Formlabs' "Ready" is IDLE here. READY on this server is a printer a person
+// has marked for the next print, which no Formlabs printer reports.
 const (
-	stateReady     connectorapi.StateName = "READY"
+	stateIdle      connectorapi.StateName = "IDLE"
 	statePrinting  connectorapi.StateName = "PRINTING"
 	statePaused    connectorapi.StateName = "PAUSED"
 	stateFinished  connectorapi.StateName = "FINISHED"
@@ -20,13 +23,14 @@ const (
 //
 // FINISHED is a print that ended with the platform still in the printer: a
 // Form Studio 1 reports "Not ready" until somebody takes it out. ATTENTION is
-// "Not ready" with no print before it, such as a missing tank.
+// "Not ready" with no print before it, such as a missing tank, or a print that
+// waits for an answer at the printer.
 func states() connectorapi.StateSet {
 	read := []connectorapi.Capability{VerbSendStateInfo, connectorapi.VerbSendInfo, connectorapi.VerbSendFileInfo}
 
 	return connectorapi.StateSet{
 		States: []connectorapi.DeviceState{
-			{Name: stateReady, DisplayName: "Ready", Accepts: read},
+			{Name: stateIdle, DisplayName: "Idle", Accepts: read},
 			{Name: statePrinting, DisplayName: "Printing", Accepts: read},
 			{Name: statePaused, DisplayName: "Paused", Accepts: read},
 			{Name: stateFinished, DisplayName: "Finished, clear the platform", Accepts: read},
@@ -34,23 +38,27 @@ func states() connectorapi.StateSet {
 			{Name: stateAttention, DisplayName: "Needs attention", Accepts: read},
 		},
 		Transitions: []connectorapi.Transition{
-			{From: stateReady, To: statePrinting},
-			{From: stateReady, To: stateAttention},
+			{From: stateIdle, To: statePrinting},
+			{From: stateIdle, To: stateAttention},
 			{From: statePrinting, To: statePaused},
 			{From: statePrinting, To: stateFinished},
 			{From: statePrinting, To: stateStopped},
-			{From: statePrinting, To: stateReady},
+			{From: statePrinting, To: stateIdle},
 			{From: statePrinting, To: stateAttention},
 			{From: statePaused, To: statePrinting},
 			{From: statePaused, To: stateStopped},
 			{From: statePaused, To: stateFinished},
-			{From: statePaused, To: stateReady},
-			{From: stateFinished, To: stateReady},
+			{From: statePaused, To: stateIdle},
+			{From: statePaused, To: stateAttention},
+			{From: stateFinished, To: stateIdle},
 			{From: stateFinished, To: statePrinting},
-			{From: stateStopped, To: stateReady},
+			{From: stateStopped, To: stateIdle},
 			{From: stateStopped, To: statePrinting},
-			{From: stateAttention, To: stateReady},
+			{From: stateAttention, To: stateIdle},
 			{From: stateAttention, To: statePrinting},
+			{From: stateAttention, To: statePaused},
+			{From: stateAttention, To: stateFinished},
+			{From: stateAttention, To: stateStopped},
 		},
 	}
 }

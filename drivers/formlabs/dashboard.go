@@ -169,8 +169,10 @@ func (l *loose[T]) UnmarshalJSON(data []byte) error {
 // get answers the value and whether the Web API sent one of the declared type.
 func (l loose[T]) get() (T, bool) { return l.value, l.ok }
 
-// The print run states of the Web API, verbatim. QUEUED is a run not yet on
-// the printer.
+// The print run states of the Web API this driver acts on, verbatim. QUEUED is
+// a run not yet on the printer. The rest of the published list, PREPRINT,
+// PREHEAT, PRECOAT, PRINTING and POSTCOAT, are steps of a print that is on, and
+// read as printing.
 const (
 	runQueued     = "QUEUED"
 	runPaused     = "PAUSED"
@@ -199,6 +201,12 @@ func (r *dashboardRun) active() bool {
 // paused says whether the run is held.
 func (r *dashboardRun) paused() bool {
 	return r != nil && (r.Status == runPaused || r.Status == runPausing)
+}
+
+// waiting says whether the run is stopped on a question only a person at the
+// printer can answer. The print is still on.
+func (r *dashboardRun) waiting() bool {
+	return r != nil && r.GUID != "" && r.Status == runResolution
 }
 
 // finishedAt is when the Web API says the run ended, and whether it said.
