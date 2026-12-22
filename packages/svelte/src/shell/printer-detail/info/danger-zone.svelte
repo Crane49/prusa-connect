@@ -22,9 +22,9 @@
   }: {
     name: string;
     administration: PrinterAdministration;
-    /** False for a printer that runs this server: the zone says why it offers no removal. */
+    /** False where the server refuses the removal: the zone says why it offers none. */
     removable: boolean;
-    /** The servers down to the one that holds a printer of a server below, which removes it. */
+    /** The servers down to the one that holds a printer of a server below. */
     source?: readonly string[] | undefined;
     onRemoved?: (() => void) | undefined;
   } = $props();
@@ -65,14 +65,24 @@
   <CardContent class="flex flex-col items-start gap-4">
     {#if removable}
       <p class="text-sm text-muted-foreground">
-        {t('printerDetailInfo.danger.explain', { name })}
+        {source === undefined
+          ? t('printerDetailInfo.danger.explain', { name })
+          : t('printerDetailInfo.danger.sourcedExplain', {
+              name,
+              path: sourcePathText(source),
+            })}
       </p>
       <FaultAlert {fault} />
       <!-- The title names the printer. -->
       <ConfirmDialog
         trigger={removeTrigger}
         title={t('printerDetailInfo.danger.title', { name })}
-        description={t('printerDetailInfo.danger.detail', { name })}
+        description={source === undefined
+          ? t('printerDetailInfo.danger.detail', { name })
+          : t('printerDetailInfo.danger.sourcedDetail', {
+              name,
+              path: sourcePathText(source),
+            })}
         confirmLabel={t('printerDetailInfo.danger.confirm')}
         onConfirm={() => {
           void remove();

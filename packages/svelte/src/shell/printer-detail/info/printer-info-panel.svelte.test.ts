@@ -667,6 +667,7 @@ describe('PrinterInfoPanel', () => {
       .element(
         page.getByText(
           'This printer belongs to the server brno › zabovresky. Remove it there.',
+          { exact: false },
         ),
       )
       .toBeVisible();
@@ -676,6 +677,42 @@ describe('PrinterInfoPanel', () => {
     await expect
       .element(page.getByRole('button', { name: 'Rename printer' }))
       .toBeEnabled();
+  });
+
+  it('offers the removal of a printer of a server below once its session here has ended', async () => {
+    const admin = administration();
+    await render(PrinterInfoPanel, {
+      props: {
+        device: {
+          ...fakeRemoteDevice('printer-1', ['brno', 'zabovresky'], 'Zab MK4'),
+          actions: device.actions,
+          connected: false,
+          departed: { at: '2026-12-19T07:00:00Z', reason: 'session_ended' },
+        },
+        history: printed,
+        administration: admin,
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          'Zab MK4 belongs to the server brno › zabovresky, and this server has lost touch with it.',
+          { exact: false },
+        ),
+      )
+      .toBeVisible();
+    await page.getByRole('button', { name: 'Remove this printer' }).click();
+    await expect
+      .element(
+        page.getByText('The server brno › zabovresky keeps it.', {
+          exact: false,
+        }),
+      )
+      .toBeVisible();
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+
+    await expect.poll(() => admin.retired).toBe(1);
   });
 
   it('greys the rename of a printer whose server below refuses control, and says why', async () => {

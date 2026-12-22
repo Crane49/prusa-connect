@@ -20,13 +20,15 @@ export const mayAdminister = (device: Device): boolean =>
 /**
  * Whether this caller may remove the printer. A printer that runs this server
  * is refused, because it would come back at once under a new id
- * (ADR-20261103-szc). So is a printer of a server below, which belongs to
- * that server and is removed there (ADR-20261219-5m2 rule 16).
+ * (ADR-20261103-szc). So is a printer of a server below while its session
+ * here is open: it belongs to that server and is removed there. Once the
+ * session has ended it may be removed here, for a printer that server removed
+ * without this one hearing of it (ADR-20261219-5m2 rule 16).
  */
 export const mayRemove = (device: Device): boolean =>
   mayAdminister(device) &&
   device.resident !== true &&
-  sourcePathOf(device) === undefined;
+  (sourcePathOf(device) === undefined || device.departed !== undefined);
 
 /**
  * Why a rename of a printer of a server below cannot go down to it, or
