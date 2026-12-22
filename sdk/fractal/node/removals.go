@@ -11,8 +11,12 @@ import (
 )
 
 // maxRemovals is the highest number of removals a node keeps to send again.
-// When full it forgets the oldest.
-const maxRemovals = 256
+// It is linkapi.MaxNodes, the number of nodes below a server that its link
+// status reports, and above the printers a server holds from the Fractal
+// module of one server below, twice driverwire.MaxAnnounced. When full the
+// node forgets the oldest and logs each one it forgot, because a node above
+// that missed that removal keeps the removed node.
+const maxRemovals = 4096
 
 // removals keeps each LOS that said a node below was removed, whether this
 // node sent it or forwarded it. A LOS is best effort, so one sent while the
@@ -57,9 +61,7 @@ func (r *removals) load(path fractal.NodePath) {
 	r.order = slices.DeleteFunc(saved, func(m fractal.LOS) bool {
 		return path == "" || !path.Covers(m.Sender)
 	})
-	if len(r.order) > maxRemovals {
-		r.order = slices.Delete(r.order, 0, len(r.order)-maxRemovals)
-	}
+	r.trimLocked(context.Background())
 	r.publishLocked()
 }
 
@@ -71,9 +73,7 @@ func (r *removals) add(ctx context.Context, los fractal.LOS) {
 		return m.Sender == los.Sender && m.Child == los.Child
 	})
 	r.order = append(r.order, los)
-	if len(r.order) > maxRemovals {
-		r.order = slices.Delete(r.order, 0, len(r.order)-maxRemovals)
-	}
+	r.trimLocked(ctx)
 	r.changedLocked(ctx)
 }
 
@@ -117,6 +117,21 @@ func (r *removals) reset(ctx context.Context) {
 	defer r.mu.Unlock()
 	r.order = nil
 	r.changedLocked(ctx)
+}
+
+// trimLocked forgets the oldest removals past maxRemovals and logs the node
+// each one removed. The caller holds mu.
+func (r *removals) trimLocked(ctx context.Context) {
+	over := len(r.order) - maxRemovals
+	if over <= 0 {
+		return
+	}
+	for _, m := range r.order[:over] {
+		gone, _ := m.Affected()
+		r.log.WarnContext(ctx, "the node keeps too many removals of nodes below and forgot the oldest, "+
+			"so a node above that missed it keeps the removed node", "node", gone, "limit", maxRemovals)
+	}
+	r.order = slices.Delete(r.order, 0, over)
 }
 
 // changedLocked publishes order and saves it in the store. The caller holds

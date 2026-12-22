@@ -2,6 +2,8 @@ package node_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"testing"
@@ -79,6 +81,70 @@ func TestANodeSendsTheSavedRemovalsAgain(t *testing.T) {
 		synctest.Wait()
 		if saved, _ := store.LoadRemovals(); len(saved) != 0 {
 			t.Errorf("the store holds %+v after the node connected again, want nothing", saved)
+		}
+	})
+}
+
+// TestANodeSendsAgainEveryRemovalOfALongOutage: more removals than a few
+// hundred happen while the link above is down. The node sends each again when
+// it answers an RBR, so no removed node stays above.
+func TestANodeSendsAgainEveryRemovalOfALongOutage(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, brnoPath)
+		const removed = 1000
+		for i := range removed {
+			h.node.ChildRevoked(t.Context(), fractal.NodeID(fmt.Sprintf("printer-%d", i)))
+		}
+		synctest.Wait()
+		h.binding.Reset()
+
+		h.node.Deliver(t.Context(), node.Inbound{
+			Kind:    fractal.KindRBR,
+			Payload: encode(t, fractal.RBR{Version: fractal.Version}),
+		})
+		synctest.Wait()
+
+		if sent := len(h.binding.OfKind(fractal.KindLOS)); sent != removed {
+			t.Errorf("the node sent %d LOS again, want all %d removals", sent, removed)
+		}
+	})
+}
+
+// TestARemovalPastTheBoundIsForgottenWithAWarning: one removal more than the
+// node keeps. The node forgets the oldest, says so at warn, and sends the rest
+// again.
+func TestARemovalPastTheBoundIsForgottenWithAWarning(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, brnoPath)
+		for i := range node.MaxRemovals + 1 {
+			h.node.ChildRevoked(t.Context(), fractal.NodeID(fmt.Sprintf("printer-%d", i)))
+		}
+		synctest.Wait()
+		h.binding.Reset()
+
+		h.node.Deliver(t.Context(), node.Inbound{
+			Kind:    fractal.KindRBR,
+			Payload: encode(t, fractal.RBR{Version: fractal.Version}),
+		})
+		synctest.Wait()
+
+		sent := h.binding.OfKind(fractal.KindLOS)
+		if len(sent) != node.MaxRemovals {
+			t.Fatalf("the node sent %d LOS again, want %d", len(sent), node.MaxRemovals)
+		}
+		var first fractal.LOS
+		if err := json.Unmarshal(sent[0].dispatch.Payload, &first); err != nil {
+			t.Fatalf("decode the LOS: %v", err)
+		}
+		if first.Child != "printer-1" {
+			t.Errorf("the oldest LOS sent again removes %s, want printer-1", first.Child)
+		}
+		warned := h.log.Levels("the node keeps too many removals of nodes below and forgot the oldest, " +
+			"so a node above that missed it keeps the removed node")
+		if !slices.Equal(warned, []slog.Level{slog.LevelWarn}) {
+			t.Errorf("the node logged the forgotten removal at %v, want one warning", warned)
 		}
 	})
 }
