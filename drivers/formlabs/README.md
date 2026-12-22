@@ -11,10 +11,17 @@ It monitors. It does not start, pause or cancel a print.
 
 | Formlabs says | Prusa Connect shows |
 |---|---|
-| Ready | Ready |
+| Ready | Idle |
 | Printing | Printing, with the time left and the progress |
+| Printing, and the Dashboard says Pausing or Paused | Paused |
+| Printing or Not ready, and the Dashboard says Waiting for Resolution | Needs attention, and the print stays open |
 | Not ready, after a print | Finished, clear the platform, and the print is recorded as finished |
+| Not ready, after a print the Dashboard says was aborted | Stopped |
 | Not ready, with no print before it | Needs attention |
+
+The Formlabs Dashboard shows a printer as Idle whenever it does not print, also
+while parts are still on the platform. This driver shows Idle once the printer
+itself says Ready, which is after the platform was cleared.
 
 With the Local API alone the progress is an estimate from the time elapsed and
 the time left, shown once the driver has seen the print start. With the

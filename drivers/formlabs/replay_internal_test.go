@@ -70,7 +70,7 @@ func TestTheRecordedPrintReadsAsOnePrint(t *testing.T) {
 		outcome  connectorapi.JobOutcome
 		left     time.Duration
 	}{
-		{stateReady, -1, "", 0},
+		{stateIdle, -1, "", 0},
 		// The driver saw the print start at 13:04:13, so it has no elapsed
 		// time yet and no progress.
 		{statePrinting, -1, "", 87*time.Minute + 49*time.Second},
@@ -99,7 +99,7 @@ func TestTheRecordedPrintReadsAsOnePrint(t *testing.T) {
 		}
 
 		if v.job == nil {
-			if expect.state != stateReady {
+			if expect.state != stateIdle {
 				t.Fatalf("%s: no print, in state %s", step.at, v.state)
 			}
 
@@ -131,8 +131,8 @@ func TestTheRecordedPrintReadsAsOnePrint(t *testing.T) {
 	cleared := load(t, oneRealPrint[0])
 	cleared.at = cleared.at.Add(2 * time.Hour)
 
-	if v := track.step(cleared); v.state != stateReady || v.job != nil {
-		t.Fatalf("after the platform came out the state is %s with print %v, want READY and none", v.state, v.job)
+	if v := track.step(cleared); v.state != stateIdle || v.job != nil {
+		t.Fatalf("after the platform came out the state is %s with print %v, want IDLE and none", v.state, v.job)
 	}
 }
 
@@ -181,7 +181,7 @@ func TestADashboardNamesThePrint(t *testing.T) {
 	track := tracker{printer: examplePrinter, dashboard: true, wait: 2 * time.Minute}
 
 	idle := load(t, oneRealPrint[0])
-	if v := track.step(idle); v.state != stateReady {
+	if v := track.step(idle); v.state != stateIdle {
 		t.Fatalf("idle reads as %s", v.state)
 	}
 
