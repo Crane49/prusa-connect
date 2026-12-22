@@ -131,7 +131,9 @@ ADR-20261219-3jt.
     tell that printer from one that is only switched off. The retirement
     reaches this server only: the server below keeps the printer, and an
     announce of its key arrives as a new device. Its grants stay, as for a
-    printer of this server retired by a person.
+    printer of this server retired by a person. It counts among the retired
+    devices of its link instance. Past `maxRetiredSourced` of rule 23 the
+    oldest of them go with their prints and grants.
 
 ### rename
 

@@ -996,7 +996,7 @@ func registerRetireDevice(api huma.API, fleet DeviceFleet) {
 			"A printer another server holds has `source` on its record, and its retirement is " +
 			"refused with DEVICE_SOURCED while it reports. It is removed on the server that holds " +
 			"it, and this server retires it with the reason `removed_at_source` when that server " +
-			"says it is gone. One that does not report, because `departure` is set on its record, " +
+			"says it is gone. One that does not report, because `departed` is set on its record, " +
 			"is retired here with the reason `removed_by_operator`, for a printer that server " +
 			"removed without this server hearing of it. That server keeps it, and a printer it " +
 			"announces again arrives here as a new device.",
