@@ -76,6 +76,18 @@ export interface PrinterRow {
   retired: { reason: string; at: string } | undefined;
   /** Whether this reader may remove the printer from its card. */
   removable: boolean;
+  /**
+   * The servers below this one, down to the one that holds the printer.
+   * Absent for a printer of this server.
+   */
+  source?: readonly string[] | undefined;
+  /** The server below that refuses control from above, when one does. */
+  controlRefusedBy?: string | undefined;
+  /**
+   * When the printer was last heard from, as an ISO time, while it is not
+   * reporting and the time is known.
+   */
+  notReportingSince?: string | undefined;
   detailHref: string;
 }
 

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -87,6 +88,29 @@ func TestAGrantIsWithdrawnFromThePathAndTheQuery(t *testing.T) {
 
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	require.Equal(t, "resource_kind:storage#viewer@user:alice", graph.withdrawn[0].String())
+}
+
+// Control from above names the device in the path and the node in the body,
+// and goes to the graph as one call, so both grants change together.
+func TestControlFromAboveIsOneCallToTheGraph(t *testing.T) {
+	t.Parallel()
+
+	graph := &fakeGrantStore{}
+	handler := serverWithGrants(t, graph).Handler()
+	path := "/api/v1/devices/9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93/node-control"
+
+	rec := call(t, handler, http.MethodPut, path, `{"node":"node:hq","allowed":true}`)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	require.Equal(t, "device:9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93#operator@node:hq", graph.written[0].String())
+	require.Equal(t, "user:operator", graph.callers[0].String())
+
+	rec = call(t, handler, http.MethodPut, path, `{"node":"node:hq","allowed":false}`)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	require.Equal(t, "device:9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93#operator@node:hq", graph.withdrawn[0].String())
+
+	graph.refuse = errors.New("refused")
+	rec = call(t, handler, http.MethodPut, path, `{"node":"node:hq","allowed":true}`)
+	require.GreaterOrEqual(t, rec.Code, http.StatusBadRequest, "a refusal of the graph was answered as success")
 }
 
 // TestTheListReturnsTheTuplesTheGraphHolds is the read half. The object is
@@ -451,6 +475,39 @@ func (g *fakeGrantStore) SetOrgRole(
 
 	g.callers = append(g.callers, who)
 	g.roles = append(g.roles, grant)
+
+	return nil
+}
+
+// SetNodeControl records the two grants control from above writes or
+// withdraws, as the real store would.
+func (g *fakeGrantStore) SetNodeControl(
+	_ context.Context, who authz.Subject, device string, node authz.Subject, on bool,
+) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if g.refuse != nil {
+		return g.refuse
+	}
+
+	object, err := authz.NewObject(authz.TypeDevice, device)
+	if err != nil {
+		return err
+	}
+
+	grant, err := authz.NewTuple(object, authz.RelOperator, node)
+	if err != nil {
+		return err
+	}
+
+	g.callers = append(g.callers, who)
+
+	if on {
+		g.written = append(g.written, grant)
+	} else {
+		g.withdrawn = append(g.withdrawn, grant)
+	}
 
 	return nil
 }

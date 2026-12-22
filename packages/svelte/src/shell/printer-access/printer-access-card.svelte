@@ -13,6 +13,7 @@
   import {
     type AccessChoice,
     hasOwner,
+    nodeSubjectOf,
     offersClaim,
     orgRoleOf,
   } from '../../domain';
@@ -22,7 +23,9 @@
     AlertDescription,
     AlertTitle,
     Button,
+    Label,
     ListingState,
+    Switch,
     viewModes,
   } from '../../primitives';
   import { browserStore, matches } from '../settings-people/presentation';
@@ -38,7 +41,10 @@
     self,
     store = browserStore(),
     onOwned,
+    parent,
   }: PrinterAccessCardProps = $props();
+
+  const switchId = $props.id();
 
   let search = $state('');
 
@@ -85,6 +91,20 @@
     if (await grants.claimOwnership(deviceId, self)) onOwned?.();
   };
 
+  // The server above is let in by an operator grant written for it, and by
+  // nothing it inherits, so the switch reads only what is written here.
+  const parentSubject = $derived(
+    parent === undefined ? undefined : nodeSubjectOf(parent),
+  );
+  const parentControls = $derived(
+    parentSubject !== undefined &&
+      grants.direct(deviceId, parentSubject).includes('operator'),
+  );
+  const setParentControl = (on: boolean): void => {
+    if (parentSubject === undefined) return;
+    void grants.setNodeControl(deviceId, parentSubject, on);
+  };
+
   const reload = (): void => {
     void people.load();
     void grants.load();
@@ -116,12 +136,35 @@
   </Alert>
 {/snippet}
 
+{#snippet parentControl(above: string, subject: string)}
+  <div class="flex items-center gap-2" data-part="parent-control">
+    <Switch
+      id={switchId}
+      size="sm"
+      bind:checked={() => parentControls, setParentControl}
+      disabled={!grants.loaded || grants.busy(deviceId, subject)}
+    />
+    <Label for={switchId}>
+      {t('printerAccess.parentControl', { parent: above })}
+    </Label>
+  </div>
+{/snippet}
+
+{#snippet notices()}
+  {#if parent !== undefined && parentSubject !== undefined}
+    {@render parentControl(parent, parentSubject)}
+  {/if}
+  {#if claimOffered}
+    {@render noOwner()}
+  {/if}
+{/snippet}
+
 {#if shown}
   <AccessList
     title={t('printerAccess.title')}
     description={t('printerAccess.description')}
     rows={listing.page}
-    notice={claimOffered ? noOwner : undefined}
+    notice={claimOffered || parent !== undefined ? notices : undefined}
     waiting={!grants.loaded && grants.error === undefined}
     fault={grants.error}
     {search}

@@ -29,9 +29,11 @@
     PageHeader,
     Pager,
     Skeleton,
+    sourcePathText,
     Toggle,
     viewModes,
   } from '../../primitives';
+  import { LOCAL_SOURCE } from '../../data';
   import FleetIssueSummary from './fleet-issue-summary.svelte';
   import { browserStore, inHeldOrder, printerRowOf } from './presentation';
   import PrinterCard from './printer-card.svelte';
@@ -71,6 +73,9 @@
 
   const SEARCH_DEBOUNCE_MS = 250;
 
+  /** The query parameter of the server filter. */
+  const SOURCE = 'source';
+
   const FIELDS: ListField[] = [
     { id: 'printer', label: t('printers.printer'), required: true },
     { id: 'state', label: t('printers.state') },
@@ -92,6 +97,7 @@
     state: 'printers.sort.state',
     last_seen: 'printers.sort.last_seen',
     id: 'printers.sort.id',
+    source: 'printers.sort.source',
   };
 
   // The strip owns severity, so it has no facet here.
@@ -101,6 +107,7 @@
     state: 'printers.state',
     model: 'printers.type',
     tag: 'printers.tags',
+    source: 'printers.filter.server',
   };
 
   const listingState = new ListingState<PrinterRow>({
@@ -250,6 +257,12 @@
   };
 
   const labelFor = (param: string): ((value: string) => string) => {
+    if (param === SOURCE) {
+      return (value) =>
+        value === LOCAL_SOURCE
+          ? t('printers.source.local')
+          : sourcePathText(value.split('/'));
+    }
     if (param === 'state') {
       return (value) => t(PRINTER_STATE_LABEL_KEY[printerStateOf(value)]);
     }
@@ -267,13 +280,24 @@
     listing.filters.find((one) => one.param === 'search'),
   );
 
+  // A fleet with no printer of a server below has no use for the server
+  // filter or the order by server.
+  const sourced = $derived(
+    listing.filters.some(
+      (one) =>
+        one.param === SOURCE &&
+        (one.values ?? []).some((entry) => entry.value !== LOCAL_SOURCE),
+    ),
+  );
+
   // The tag filter needs a host that keeps the chosen tags.
   $effect(() => {
-    listingState.setFacets(
-      listing.filters.flatMap((one): FacetDimension[] => {
+    listingState.setFacets([
+      ...listing.filters.flatMap((one): FacetDimension[] => {
         const label = FACET_LABEL_KEY[one.param];
         if (one.kind !== 'multi' || label === undefined) return [];
         if (one.param === 'tag' && tags === undefined) return [];
+        if (one.param === SOURCE && !sourced) return [];
         const values = (one.values ?? []).map((entry) => entry.value);
 
         return [
@@ -292,7 +316,7 @@
           },
         ];
       }),
-    );
+    ]);
   });
 
   // The field and direction the server ordered this page by, until the reader
@@ -325,8 +349,14 @@
       : listingState.page,
   );
 
+  const sorts = $derived(
+    sourced
+      ? listing.sorts
+      : listing.sorts.filter(({ field }) => field !== SOURCE),
+  );
+
   const sortChoices = $derived(
-    listing.sorts
+    sorts
       .filter(
         ({ field }) =>
           field !== 'camera' || listingState.view.value === 'frames',

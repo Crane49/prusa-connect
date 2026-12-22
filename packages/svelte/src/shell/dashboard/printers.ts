@@ -3,6 +3,7 @@
 // the same row keeps a card and the listing in agreement about every state.
 import type { DeviceIssueEntry } from '../../data';
 import type { Device } from '../../domain';
+import { LOCAL_SOURCE, sourceValuesOf } from '../../data/fleet-listing.svelte';
 import { PRINTER_STATE_SEVERITY } from '../../domain';
 import { printerRowOf } from '../printers/presentation';
 import type { PrinterRow } from '../printers/types';
@@ -61,10 +62,48 @@ export const needsPerson = (view: PrinterView): boolean =>
  */
 export const selected = (
   view: PrinterView,
-  selection: { readonly devices: readonly string[]; readonly tag: string },
+  selection: {
+    readonly devices: readonly string[];
+    readonly tag: string;
+    readonly server?: string | undefined;
+  },
 ): boolean =>
   (selection.devices.length === 0 || selection.devices.includes(view.id)) &&
-  tagged(view, selection.tag);
+  tagged(view, selection.tag) &&
+  onServer(view, selection.server ?? '');
+
+/**
+ * True when a printer is one of a server's, or of a server under it, or when
+ * no server is asked for. `local` asks for the printers of this server.
+ */
+export const onServer = (
+  view: Pick<PrinterView, 'source'>,
+  server: string,
+): boolean => {
+  if (server === '') return true;
+  if (server === LOCAL_SOURCE) return view.source === undefined;
+
+  return (
+    view.source !== undefined && sourceValuesOf(view.source).includes(server)
+  );
+};
+
+/**
+ * Every server the printers come from, for a form: this one, then each
+ * server below by its path, each with every server above it. Empty when every
+ * printer is this server's.
+ */
+export const serversOf = (
+  views: readonly Pick<PrinterView, 'source'>[],
+): string[] => {
+  const below = [
+    ...new Set(views.flatMap((view) => sourceValuesOf(view.source ?? []))),
+  ];
+
+  return below.length === 0
+    ? []
+    : [LOCAL_SOURCE, ...below.sort((a, b) => a.localeCompare(b))];
+};
 
 /** True when a printer carries a tag, or when no tag is asked for. */
 export const tagged = (view: PrinterView, tag: string): boolean =>

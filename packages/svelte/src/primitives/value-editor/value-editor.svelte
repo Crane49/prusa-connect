@@ -84,6 +84,15 @@
         })
       : t('primitives.valueEditor.trigger', { value: valueName }),
   );
+  // A trigger that cannot open and has a reason stays focusable, so a
+  // keyboard and a screen reader reach the reason as well as a pointer.
+  const shut = $derived(disabled === true && reason !== undefined);
+  const reasonId = $props.id();
+  const triggerState = $derived(
+    shut
+      ? { 'aria-disabled': true, 'aria-describedby': reasonId, title: reason }
+      : { disabled },
+  );
   const title = $derived(
     shownSubject === undefined
       ? label
@@ -129,7 +138,15 @@
 </script>
 
 <div data-slot="value-editor" class={['inline-flex', className]} {...rest}>
-  <Popover bind:open onOpenChange={startSession}>
+  <Popover
+    bind:open={
+      () => open,
+      (next: boolean) => {
+        if (!next || !shut) open = next;
+      }
+    }
+    onOpenChange={startSession}
+  >
     <PopoverTrigger>
       <!-- Annotated because the trigger's attributes go into an object. -->
       {#snippet child({ props }: { props: Record<string, unknown> })}
@@ -139,7 +156,7 @@
               ...props,
               'aria-label': triggerName,
               title: triggerName,
-              disabled,
+              ...triggerState,
             },
           })}
         {:else}
@@ -148,7 +165,7 @@
             variant="ghost"
             size="icon-md"
             label={triggerName}
-            {disabled}
+            {...triggerState}
           >
             <PencilIcon />
           </Button>
@@ -288,4 +305,7 @@
       </div>
     </PopoverContent>
   </Popover>
+  {#if shut}
+    <span id={reasonId} class="sr-only">{reason}</span>
+  {/if}
 </div>

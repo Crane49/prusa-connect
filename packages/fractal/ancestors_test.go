@@ -54,8 +54,9 @@ func TestAncestorShadowSelection(t *testing.T) {
 
 // TestAServerWithFilesKeepsThePrintersBelow: a server that runs the file
 // extension prints a shared file on a printer below it, so it keeps
-// ContentStore1, Printer1 and Device1 of every node below, whatever its
-// settings select. A server that does not keeps what its settings select.
+// ContentStore1 of every node below, whatever its settings select. Every
+// server keeps the printer interfaces of every node below, PrinterStorage1
+// among them, and one without the file extension keeps no ContentStore1.
 func TestAServerWithFilesKeepsThePrintersBelow(t *testing.T) {
 	t.Parallel()
 
@@ -64,11 +65,11 @@ func TestAServerWithFilesKeepsThePrintersBelow(t *testing.T) {
 		files string
 		want  []fractal.Pattern
 	}{
-		{name: "files off", want: []fractal.Pattern{"PrintJob1"}},
+		{name: "files off", want: append([]fractal.Pattern{"PrintJob1"}, printerInterfaces()...)},
 		{
 			name:  "files on",
 			files: `,"files":{"base_url":"https://brno.example:8443/fractal"}`,
-			want:  []fractal.Pattern{"PrintJob1", "ContentStore1", "Printer1", "Device1"},
+			want:  append([]fractal.Pattern{"PrintJob1", "ContentStore1"}, printerInterfaces()...),
 		},
 	} {
 		t.Run(row.name, func(t *testing.T) {

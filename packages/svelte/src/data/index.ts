@@ -200,6 +200,8 @@ export {
   type FleetListingOptions,
   type FleetListingQuery,
   type ListingOrder,
+  LOCAL_SOURCE,
+  sourceValuesOf,
 } from './fleet-listing.svelte';
 export { createLink, Link, type LinkOptions } from './link.svelte';
 export {

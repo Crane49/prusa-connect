@@ -416,6 +416,25 @@ func (i *deviceIdentities) metDevice(spelling string) string {
 	return ""
 }
 
+// metUnder is every binding of a device this fleet has met whose key starts
+// with prefix, as key to device id. It reads the index and not the entry
+// tables, because a restore binds every unretired device and the departed
+// table holds only the newest departedLimit of them.
+func (i *deviceIdentities) metUnder(prefix string) map[string]string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+
+	out := map[string]string{}
+
+	for key, id := range i.bound {
+		if i.met[id] && strings.HasPrefix(key, prefix) {
+			out[key] = id
+		}
+	}
+
+	return out
+}
+
 // release drops every binding that resolves to one device id, so the machine
 // behind it is given a new id at its next handshake rather than arriving on a
 // record an operator has retired.

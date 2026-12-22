@@ -2,8 +2,12 @@
 import type { RunningTransferRow } from '../../data/running-transfers.svelte';
 import { START_PRINT_VERB } from '../../data/services/print';
 import {
+  controlRefusedByOf,
+  isReporting,
   printerStateOf,
+  holdingServerOf,
   projectCommand,
+  sourcePathOf,
   STATE_PATH,
   textAt,
   type Device,
@@ -36,6 +40,7 @@ export const REASON_KEY = {
   noVerb: 'printPicker.reason.noVerb',
   locked: 'printPicker.reason.locked',
   noStorage: 'printPicker.reason.noStorage',
+  notShared: 'printPicker.reason.notShared',
 } as const;
 
 /**
@@ -74,6 +79,12 @@ export interface PrintTargetOptions {
    * is no USB drive in them. A file from this server has nowhere to land.
    */
   readonly noStorage?: readonly string[] | undefined;
+  /**
+   * True for a file of this server outside every folder it shares. A printer
+   * of a server below prints only from a shared folder (ADR-20261219-3jt
+   * rule 11), so it cannot take this file.
+   */
+  readonly unshared?: boolean | undefined;
 }
 
 /**
@@ -82,7 +93,7 @@ export interface PrintTargetOptions {
  * printers listing's rule, written again here over the fields the picker draws.
  */
 const wireStateOf = (device: Device): string | undefined => {
-  if (!device.connected) return 'OFFLINE';
+  if (!isReporting(device)) return 'OFFLINE';
 
   return textAt(device, STATE_PATH);
 };
@@ -94,6 +105,7 @@ const declaresStart = (transitions: readonly StateTransition[]): boolean =>
 interface Reason {
   readonly key: string;
   readonly states?: readonly string[] | undefined;
+  readonly server?: string | undefined;
 }
 
 const reasonOf = (
@@ -102,7 +114,11 @@ const reasonOf = (
   wire: string | undefined,
   options: PrintTargetOptions,
 ): Reason | undefined => {
-  if (!device.connected) return { key: REASON_KEY.offline };
+  if (!isReporting(device)) return { key: REASON_KEY.offline };
+  const server = holdingServerOf(device);
+  if (server !== undefined && options.unshared === true) {
+    return { key: REASON_KEY.notShared, server };
+  }
   if (options.noStorage?.includes(device.id) === true) {
     return { key: REASON_KEY.noStorage };
   }
@@ -115,6 +131,7 @@ const reasonOf = (
     locked: options.locked?.includes(device.id) ?? false,
     permitted: device.verbs,
     actions: device.actions,
+    refusedBy: controlRefusedByOf(device),
   });
 
   if (projection.kind === 'absent') return { key: REASON_KEY.noVerb };
@@ -126,7 +143,11 @@ const reasonOf = (
       return { key: REASON_KEY.locked };
     }
 
-    return { key: projection.reason.key, states: projection.reason.states };
+    return {
+      key: projection.reason.key,
+      states: projection.reason.states,
+      server: projection.reason.server,
+    };
   }
 
   // The kind published moves for the start verb, so its own table decided and
@@ -151,9 +172,11 @@ export const printTargetOf = (
     id: device.id,
     model: device.model,
     name: device.name,
+    source: sourcePathOf(device),
     ready: reason === undefined,
     reasonKey: reason?.key,
     reasonStates: reason?.states,
+    reasonServer: reason?.server,
     state,
   };
 };

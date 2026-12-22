@@ -362,6 +362,51 @@
   />
 </Story>
 
+<!-- A printer of a server below: the Danger zone sends a person to that
+     server to remove it. -->
+<Story name="Of A Server Below" asChild>
+  <PrinterInfoPanel
+    device={{
+      ...healthy,
+      source: { module: 'fractal', path: ['brno', 'zabovresky'] },
+      state: { ...healthy.state, '/remote/control': true },
+    }}
+    history={loaded}
+    {recent}
+    {administration}
+  />
+</Story>
+
+<!-- The server below refuses control from above, so the name is greyed with
+     the reason. -->
+<Story name="Of A Server Below That Refuses Control" asChild>
+  <PrinterInfoPanel
+    device={{
+      ...healthy,
+      source: { module: 'fractal', path: ['brno', 'zabovresky'] },
+      state: { ...healthy.state, '/remote/control': false },
+    }}
+    history={loaded}
+    {recent}
+    {administration}
+  />
+</Story>
+
+<!-- The server below sends no name, so this server made one up and the name
+     cannot be changed from here. -->
+<Story name="Of A Server Below That Sends No Name" asChild>
+  <PrinterInfoPanel
+    device={{
+      ...healthy,
+      name: `${healthy.model} …${healthy.serial.slice(-4)}`,
+      source: { module: 'fractal', path: ['brno'] },
+    }}
+    history={loaded}
+    {recent}
+    {administration}
+  />
+</Story>
+
 <!-- A reader who may look and not touch: no tag controls, no Danger zone. -->
 <Story name="Read Only" asChild>
   <PrinterInfoPanel device={healthy} history={loaded} {recent} />

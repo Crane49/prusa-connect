@@ -17,7 +17,7 @@ const ADMINISTER = ['observe', 'operate', 'configure', 'administer'];
 
 const card = (
   grants = fakeGrants(grantsOnPrinter),
-  extra: { self?: string; onOwned?: () => void } = {},
+  extra: { self?: string; onOwned?: () => void; parent?: string } = {},
 ) =>
   render(PrinterAccessCard, {
     props: {
@@ -214,5 +214,46 @@ describe('PrinterAccessCard', () => {
     const { container } = await card();
 
     await expectNoViolations(container);
+  });
+
+  describe('control from the server above', () => {
+    const PARENT_CONTROL =
+      'Allow control from the servers above (brno and every server above it)';
+
+    it('is not offered without a server above', async () => {
+      await card();
+
+      await expect
+        .element(page.getByText('jana@printfarm.example'))
+        .toBeVisible();
+      expect(page.getByRole('switch', { name: PARENT_CONTROL }).query()).toBe(
+        null,
+      );
+    });
+
+    it('is off by default and turns on for the server directly above', async () => {
+      const grants = fakeGrants(grantsOnPrinter);
+      await card(grants, { parent: 'brno' });
+
+      const control = page.getByRole('switch', { name: PARENT_CONTROL });
+      await expect.element(control).not.toBeChecked();
+      await control.click();
+
+      expect(grants.asked).toEqual([`${PRINTER} node:brno control on`]);
+    });
+
+    it('reads the operator grant written for the server above', async () => {
+      const grants = fakeGrants({
+        ...grantsOnPrinter,
+        'node:brno': ['operator'],
+      });
+      await card(grants, { parent: 'brno' });
+
+      const control = page.getByRole('switch', { name: PARENT_CONTROL });
+      await expect.element(control).toBeChecked();
+      await control.click();
+
+      expect(grants.asked).toEqual([`${PRINTER} node:brno control off`]);
+    });
   });
 });

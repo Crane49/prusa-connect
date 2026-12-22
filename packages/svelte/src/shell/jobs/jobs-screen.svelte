@@ -15,6 +15,7 @@
     ListingSkeleton,
     ListingState,
     ListingToolbar,
+    nameWithSourcePath,
     PageHeader,
     Pager,
     type FacetDimension,
@@ -126,8 +127,13 @@
     compare: (a, b) => compareJobs(a, b, sort),
   });
 
-  const nameOf = (id: string): string =>
-    jobs.printers.find((printer) => printer.id === id)?.name ?? id;
+  const nameOf = (id: string): string => {
+    const printer = jobs.printers.find((one) => one.id === id);
+
+    return printer === undefined
+      ? id
+      : nameWithSourcePath(printer.name, printer.source);
+  };
 
   const dimension = (
     id: JobFacet,

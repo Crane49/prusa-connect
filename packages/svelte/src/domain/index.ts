@@ -232,3 +232,16 @@ export {
   settledAddress,
   staleAddress,
 } from './printer-address';
+export {
+  controlRefusedByOf,
+  holdingServerOf,
+  isMadeUpNameOf,
+  isReporting,
+  nodeSubjectOf,
+  notReportingSinceOf,
+  parentNodeOf,
+  REMOTE_CONNECTED_PATH,
+  REMOTE_CONTROL_PATH,
+  REMOTE_LAST_SEEN_PATH,
+  sourcePathOf,
+} from './remote';

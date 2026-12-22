@@ -19,6 +19,7 @@ const (
 	filterModel    = "model"
 	filterSeverity = "severity"
 	filterTag      = "tag"
+	filterSource   = "source"
 )
 
 // listingSorts is every field the fleet may be ordered by, with the direction
@@ -33,6 +34,7 @@ var listingSorts = []httpapi.DeviceSort{
 	{Field: sortBySeen, DefaultOrder: orderDescending},
 	{Field: sortByID, DefaultOrder: orderAscending},
 	{Field: sortByCamera, DefaultOrder: orderAscending},
+	{Field: sortBySource, DefaultOrder: orderAscending},
 }
 
 // tally counts one dimension's values by a folded key and keeps the first
@@ -112,13 +114,15 @@ func tagFold(tag string) string { return strings.ToLower(withoutJoiners(tag)) }
 
 // facets is the tallies of one listing request.
 type facets struct {
-	state, model, tag, severity *tally
+	state, model, tag, severity, source *tally
 }
 
 // newFacets seeds the tallies with what the request chose, spelled as the
 // request spelled it.
 func newFacets(filter deviceFilter, query httpapi.DeviceQuery) facets {
-	out := facets{state: newTally(), model: newTally(), tag: newTally(), severity: newTally()}
+	out := facets{
+		state: newTally(), model: newTally(), tag: newTally(), severity: newTally(), source: newTally(),
+	}
 
 	for _, value := range trimmed(query.States) {
 		out.state.keep(strings.ToLower, value)
@@ -136,13 +140,37 @@ func newFacets(filter deviceFilter, query httpapi.DeviceQuery) facets {
 		out.severity.keep(strings.ToLower, value)
 	}
 
+	for _, value := range trimmed(query.Sources) {
+		out.source.keep(strings.ToLower, value)
+	}
+
 	return out
 }
 
 // count adds one device to every dimension whose other clauses it passes.
 func (f facets) count(match clauseMatch, facts deviceFacts, tags []string, issues []httpapi.DeviceIssue) {
-	f.state.add(strings.ToLower, facts.listedState(), match.search && match.model && match.tags && match.severity)
-	f.model.add(strings.ToLower, facts.model, match.search && match.state && match.tags && match.severity)
+	others := match.search && match.state && match.model && match.tags && match.severity
+
+	f.state.add(strings.ToLower, facts.listedState(),
+		match.search && match.model && match.tags && match.severity && match.source)
+	f.model.add(strings.ToLower, facts.model,
+		match.search && match.state && match.tags && match.severity && match.source)
+
+	// A printer counts under local or under its server and every server above
+	// that one, because choosing any of them lists it.
+	if !facts.sourced {
+		f.source.add(strings.ToLower, sourceLocal, others)
+	}
+
+	for index := range len(facts.sourcePath) {
+		if facts.sourcePath[index] == '/' {
+			f.source.add(strings.ToLower, facts.sourcePath[:index], others)
+		}
+	}
+
+	if facts.sourced {
+		f.source.add(strings.ToLower, facts.sourcePath, others)
+	}
 
 	// The tag filter is an AND, so a tag's count is the printers carrying
 	// every chosen tag and this one: the clause itself stays applied.
@@ -151,7 +179,8 @@ func (f facets) count(match clauseMatch, facts deviceFacts, tags []string, issue
 	for _, tag := range tags {
 		if key := tagFold(tag); !seen[key] {
 			seen[key] = true
-			f.tag.add(tagFold, tag, match.search && match.state && match.model && match.tags && match.severity)
+			f.tag.add(tagFold, tag,
+				match.search && match.state && match.model && match.tags && match.severity && match.source)
 		}
 	}
 
@@ -160,7 +189,8 @@ func (f facets) count(match clauseMatch, facts deviceFacts, tags []string, issue
 	for _, issue := range issues {
 		if !seen[issue.Severity] {
 			seen[issue.Severity] = true
-			f.severity.add(strings.ToLower, issue.Severity, match.search && match.state && match.model && match.tags)
+			f.severity.add(strings.ToLower, issue.Severity,
+				match.search && match.state && match.model && match.tags && match.source)
 		}
 	}
 }
@@ -178,6 +208,7 @@ func (f facets) describe() []httpapi.DeviceFilter {
 		{Param: filterModel, Kind: "multi", Values: f.model.values()},
 		{Param: filterSeverity, Kind: "multi", Values: severity},
 		{Param: filterTag, Kind: "multi", Values: f.tag.values()},
+		{Param: filterSource, Kind: "multi", Values: f.source.values()},
 	}
 }
 

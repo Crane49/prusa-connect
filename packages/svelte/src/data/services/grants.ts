@@ -12,7 +12,11 @@ export type Grant = NonNullable<
 /** What the grants store needs of the SDK. */
 export type GrantsClient = Pick<
   PrusaConnect,
-  'listGrants' | 'listSubjectDirectGrants' | 'writeGrant' | 'withdrawGrant'
+  | 'listGrants'
+  | 'listSubjectDirectGrants'
+  | 'writeGrant'
+  | 'withdrawGrant'
+  | 'setNodeControl'
 >;
 
 /** Every grant written on one printer. Only its administrator may read them. */
@@ -61,4 +65,22 @@ export const applyAccessSteps = async (
       });
     }
   }
+};
+
+/**
+ * Lets a server above control one printer, or stops it. The server writes
+ * operator on the printer and viewer on the storage, which a print from above
+ * reads its file through, in one transaction. Off withdraws the operator, and
+ * the server withdraws the storage viewer once no printer lets that server in.
+ */
+export const applyNodeControl = async (
+  client: GrantsClient,
+  deviceId: string,
+  subject: string,
+  on: boolean,
+): Promise<void> => {
+  await client.setNodeControl({
+    path: { device_id: deviceId },
+    body: { node: subject, allowed: on },
+  });
 };

@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 import { createFleet, FLEET_HEATER_WINDOW_MS } from '../../data/fleet.svelte';
 import { fakeClock } from '../../data/stubs';
-import { fakeDevice, fakeFleetClient } from '../../test/fakes';
+import {
+  fakeDevice,
+  fakeFleetClient,
+  fakeRemoteDevice,
+} from '../../test/fakes';
 import { FleetViews } from './fleet-views.svelte';
 
 const SAMPLED = 'com.prusa.connect.device.telemetry.sampled';
@@ -57,5 +61,20 @@ describe('FleetViews over a live fleet', () => {
     clock.advance(FLEET_HEATER_WINDOW_MS);
 
     expect(views.view('xl')?.nozzle).toBe(214);
+  });
+
+  // Two printers of one name on two servers read apart in a card's form.
+  it('names a printer of a server below with its server path', async () => {
+    const { client } = fakeFleetClient([
+      fakeDevice('here', 'MK4'),
+      fakeRemoteDevice('below', ['brno', 'zabovresky'], 'MK4'),
+    ]);
+    const fleet = createFleet(client);
+    await fleet.load();
+
+    expect(new FleetViews(fleet).printers).toEqual([
+      { value: 'here', label: 'MK4' },
+      { value: 'below', label: 'MK4 (brno › zabovresky)' },
+    ]);
   });
 });

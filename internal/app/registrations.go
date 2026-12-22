@@ -58,7 +58,7 @@ func (r registrations) Pending(context.Context) ([]httpapi.Registration, error) 
 
 			// The device this machine is already here as, so the person
 			// deciding learns that approving takes that device's access away.
-			if r.fleet != nil {
+			if r.fleet != nil && !isSourcedUnit(item.Fingerprint) {
 				row.Replaces = r.fleet.identities.metDevice(item.Fingerprint)
 			}
 
@@ -128,7 +128,9 @@ func (r registrations) admit(
 			// After the binding, so the id on the answer and on the frame is
 			// the id the machine will arrive under. A page that approved a code
 			// opens the device page from either of them.
-			row.DeviceID = r.fleet.identities.boundDevice(approved.Fingerprint)
+			if !isSourcedUnit(approved.Fingerprint) {
+				row.DeviceID = r.fleet.identities.boundDevice(approved.Fingerprint)
+			}
 
 			r.fleet.registrationDecided(ctx, table.ref.String(),
 				event.TypeDeviceRegistrationApproved, encoded(event.RegistrationApproved{

@@ -52,7 +52,6 @@ ENV PATH="$PNPM_HOME:$PATH"
 # there instead of the registry. node_modules still lands in the layer. The
 # store is not in the image, and BuildKit may empty it at any time; an install
 # then downloads again.
-ENV HUSKY=0
 ENV CI=true
 RUN corepack enable
 WORKDIR /app

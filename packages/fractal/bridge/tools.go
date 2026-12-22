@@ -19,12 +19,27 @@ const (
 	// deriveActiveSlot is the slot of the multi-material unit loaded into its
 	// head, counted from 1, 0 with no slot loaded, and unknown with no unit.
 	deriveActiveSlot = "activeSlot"
+	// deriveConnected is whether the device is connected to this server.
+	deriveConnected = "connected"
+	// deriveRemoteControl is whether a command from the node above may run on
+	// the device, as the host last answered.
+	deriveRemoteControl = "remoteControl"
+	// deriveLastSeen is when a device that is away was last connected, in
+	// Unix milliseconds, and null while it is connected.
+	deriveLastSeen = "lastSeen"
 )
+
+// lastSeenKey is the key of the state tree where the bridge keeps the time a
+// printer went away. No printer path has it, because every printer path
+// starts with "/".
+const lastSeenKey = "last_seen"
 
 // derivations is every name a "derive" member may take.
 //
 //nolint:gochecknoglobals // a fixed set, read-only after init.
-var derivations = map[string]struct{}{deriveHeadMaterial: {}, deriveActiveSlot: {}}
+var derivations = map[string]struct{}{
+	deriveHeadMaterial: {}, deriveActiveSlot: {}, deriveConnected: {}, deriveRemoteControl: {}, deriveLastSeen: {},
+}
 
 // firstHead is the head every printer has. A machine with one nozzle reports
 // it as head 0.
@@ -40,6 +55,19 @@ func derive(name string, device deviceapi.Device, tool connectorapi.ToolID) (jso
 		return headMaterial(tree, tool)
 	case deriveActiveSlot:
 		return activeSlot(tree)
+	case deriveConnected:
+		return schema.RawBool(device.Connected), true
+	case deriveRemoteControl:
+		raw, ok := device.State[remoteControlKey]
+
+		return raw, ok
+	case deriveLastSeen:
+		raw, ok := device.State[lastSeenKey]
+		if !ok || device.Connected {
+			return json.RawMessage("null"), true
+		}
+
+		return raw, true
 	}
 
 	return nil, false

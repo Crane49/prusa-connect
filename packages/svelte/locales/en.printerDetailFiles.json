@@ -23,6 +23,7 @@
   "printerDetailFiles.delete.readOnlyFolder": "The printer does not let this folder be changed.",
   "printerDetailFiles.delete.reasonFor": "{names} · {detail}",
   "printerDetailFiles.delete.refused": "{printer} did not delete {names}.",
+  "printerDetailFiles.delete.remote": "Delete it on the server {server}, which holds this printer.",
   "printerDetailFiles.delete.sending": "Waiting for the printer",
   "printerDetailFiles.delete.title": "Delete {name}?",
   "printerDetailFiles.delete.unsent": "{printer} did not delete {names}, because another command was still being sent to it. Try again.",

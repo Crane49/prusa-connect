@@ -26,9 +26,15 @@
     Progress,
     ROW_LINK,
     Separator,
+    SourcePath,
   } from '../../primitives';
   import CameraPicture from '../printer-cameras/camera-picture.svelte';
-  import { cardToneOf, stateBadgeVariant } from './presentation';
+  import {
+    cardToneOf,
+    notReportingTitleOf,
+    stateBadgeVariant,
+  } from './presentation';
+  import StateLabel from './state-label.svelte';
   import type { PrinterFrameProps } from './types';
 
   let { row, camera, cameras, workspace, rowEnd }: PrinterFrameProps = $props();
@@ -126,11 +132,20 @@
             >{@render rowEnd(row.id)}</span
           >
         {/if}
-        <Badge variant={stateBadgeVariant(row.state)} class="shrink-0">
-          {t(PRINTER_STATE_LABEL_KEY[row.state])}
+        <Badge
+          variant={stateBadgeVariant(row.state)}
+          title={notReportingTitleOf(row)}
+          class="shrink-0"
+        >
+          <StateLabel
+            label={t(PRINTER_STATE_LABEL_KEY[row.state])}
+            since={notReportingTitleOf(row)}
+          />
         </Badge>
       </span>
     </div>
+
+    <SourcePath path={row.source} />
 
     <div
       data-slot="printer-frame-job"

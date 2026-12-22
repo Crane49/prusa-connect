@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -78,5 +79,34 @@ func TestStoreRouteRefusals(t *testing.T) {
 				t.Errorf("the route answered %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+// TestTheStoresListNoStorageOfAPrinter: GET /files/stores lists the shared
+// folders, ContentStore1, and never a storage of a printer below. The identity
+// of a file on a printer names no bytes, so a print of it would fail.
+func TestTheStoresListNoStorageOfAPrinter(t *testing.T) {
+	t.Parallel()
+
+	below := newShadow(t)
+	report(t, below, "hq/brno/workshop", fractalfiles.InterfaceName, "nas_1", `{"rootHash":null}`)
+	report(t, below, "hq/brno/MK4_01", string(bridge.StorageInterface), "usb", `{"rootHash":null}`)
+
+	state := &tree{}
+	state.serving(bridge.NewShadowView(below), stubCaller{}, pathOf("hq/brno"))
+	state.browsing(bridge.NewShadowView(newShadow(t)), fixedListing{})
+
+	got := answerOf(t, routes(state), http.MethodGet, "/files/stores")
+
+	var listed struct {
+		Items []bridge.ShadowInterface `json:"items"`
+	}
+	if got.status != http.StatusOK || json.Unmarshal([]byte(got.body), &listed) != nil {
+		t.Fatalf("the route answered %d: %s", got.status, got.body)
+	}
+
+	if len(listed.Items) != 1 || listed.Items[0].Node != "hq/brno/workshop" ||
+		listed.Items[0].Interface != fractalfiles.InterfaceName {
+		t.Errorf("the stores are %+v, want only ContentStore1 nas_1 of hq/brno/workshop", listed.Items)
 	}
 }

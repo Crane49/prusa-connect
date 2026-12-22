@@ -71,6 +71,9 @@ type printerNodes struct {
 	closing sync.WaitGroup
 	// closed is true after Close.
 	closed bool
+	// removed removes the node of one printer from the tree, so the servers
+	// above delete it. The node of this server does it.
+	removed func(ctx context.Context, id fractal.NodeID)
 }
 
 // printerNode is the running node of one printer.
@@ -85,11 +88,12 @@ type printerNode struct {
 // starts later end when ctx ends or Close runs.
 func newPrinterNodes(
 	ctx context.Context, cfg Config, server *natsbind.Binding, log *slog.Logger,
+	removed func(ctx context.Context, id fractal.NodeID),
 ) *printerNodes {
 	life, end := context.WithCancel(ctx)
 
 	return &printerNodes{
-		cfg: cfg, server: server, log: log, life: life, end: end,
+		cfg: cfg, server: server, log: log, life: life, end: end, removed: removed,
 		running: make(map[string]*printerNode), known: hadNodes(ctx, cfg.DataDir, log),
 		leaving: make(map[string]chan struct{}),
 	}
@@ -178,6 +182,38 @@ func (p *printerNodes) Leave(id string) {
 	if held, ok := p.running[id]; ok {
 		p.retire(id, held)
 	}
+}
+
+// Remove stops the node of one printer that left this server for good, and
+// then has the node of this server remove it from the tree. It removes it
+// after the node stopped, so no report of that node arrives after the
+// removal. It does nothing for a printer that never had a node.
+func (p *printerNodes) Remove(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if _, known := p.known[id]; !known || p.closed {
+		return
+	}
+
+	if held, ok := p.running[id]; ok {
+		p.retire(id, held)
+	}
+
+	stopping := p.leaving[id]
+
+	p.closing.Go(func() {
+		if stopping != nil {
+			select {
+			case <-stopping:
+			case <-p.life.Done():
+				return
+			}
+		}
+
+		p.log.InfoContext(p.life, "a printer left this server for good, so its node leaves the tree", "printer", id)
+		p.removed(p.life, fractal.NodeID(id))
+	})
 }
 
 // retire takes one node out of the running ones and stops it on another
@@ -442,13 +478,15 @@ func (c Config) printerBinding(id, listening string) (natsbind.Config, error) {
 // ownJoinAddress returns the address a printer's node sends its join request
 // to. With an accept block it is the advertised host, which the certificate
 // names, and the port of the client listener. With none it is listening, the
-// loopback address the server got.
+// loopback address the server got. Either way it is ErrNoWayToTheServer while
+// the node of this server does not listen: a request sent then finds nobody,
+// and the node of the printer would log each one as an error.
 func (c Config) ownJoinAddress(listening string) (string, error) {
-	if c.Accept == nil {
-		if listening == "" {
-			return "", ErrNoWayToTheServer
-		}
+	if listening == "" {
+		return "", ErrNoWayToTheServer
+	}
 
+	if c.Accept == nil {
 		return listening, nil
 	}
 

@@ -25,6 +25,7 @@
     NozzleIcon,
     PrinterIcon,
     Progress,
+    SourcePath,
     Table,
     TableBody,
     TableCaption,
@@ -34,7 +35,8 @@
     TableRow,
     TemperatureReading,
   } from '../../primitives';
-  import { stateBadgeVariant } from './presentation';
+  import { notReportingTitleOf, stateBadgeVariant } from './presentation';
+  import StateLabel from './state-label.svelte';
   import type { PrinterFieldId, PrinterRow } from './types';
 
   const DIRECTION = { asc: 'ascending', desc: 'descending' } as const;
@@ -136,6 +138,7 @@
                   {row.model}
                 </p>
               {/if}
+              <SourcePath path={row.source} class="max-w-full" />
             </div>
           </div>
         </TableCell>
@@ -146,8 +149,14 @@
                 {t('printers.retired')}
               </Badge>
             {:else}
-              <Badge variant={stateBadgeVariant(row.state)}>
-                {t(PRINTER_STATE_LABEL_KEY[row.state])}
+              <Badge
+                variant={stateBadgeVariant(row.state)}
+                title={notReportingTitleOf(row)}
+              >
+                <StateLabel
+                  label={t(PRINTER_STATE_LABEL_KEY[row.state])}
+                  since={notReportingTitleOf(row)}
+                />
               </Badge>
             {/if}
           </TableCell>

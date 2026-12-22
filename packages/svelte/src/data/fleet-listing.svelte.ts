@@ -58,13 +58,24 @@ const SORT_FIELDS: Record<SortField, true> = {
   last_seen: true,
   id: true,
   camera: true,
+  source: true,
 };
 
 const isSortField = (value: string | undefined): value is SortField =>
   value !== undefined && Object.hasOwn(SORT_FIELDS, value);
 
 const DEFAULT_DEBOUNCE_MS = 300;
-const MULTI_FILTERS = ['state', 'model', 'severity', 'tag'] as const;
+const MULTI_FILTERS = ['state', 'model', 'severity', 'tag', 'source'] as const;
+
+/** The value of the server filter that selects the printers of this server. */
+export const LOCAL_SOURCE = 'local';
+
+/**
+ * The values of the server filter that select a printer of a server below:
+ * that server, and each server above it, as their paths joined by a slash.
+ */
+export const sourceValuesOf = (path: readonly string[]): string[] =>
+  path.map((_, at) => path.slice(0, at + 1).join('/'));
 
 const sameFilters = (
   a: FleetListingQuery['filters'],

@@ -734,6 +734,50 @@ describe('files a module sends to the printer page', () => {
     expect(registry.uploadFor('a')).toBeUndefined();
     expect(fetcher.count('POST /api/v1/devices/a/files')).toBe(0);
   });
+
+  // A server above neither uploads nor deletes on a printer of a server
+  // below (ADR-20261219-3jt rule 14), so a module's upload is refused too.
+  it('sends a printer of a server below nothing, and says why', async () => {
+    const below = {
+      ...printer('a'),
+      source: { module: 'fractal', path: ['brno'] },
+      state: { '/state': 'IDLE', '/remote/connected': true },
+    };
+    const routes: Routes = {
+      'GET /api/v1/devices': json(200, { items: [below], total: 1 }),
+      'GET /api/v1/devices/a/files': listing,
+      'GET /api/v1/devices/a/storages': drives,
+      'GET /api/v1/storages': uploads,
+    };
+    const fetcher = stubFetch(routes);
+    vi.stubGlobal('fetch', fetcher.fetch);
+    const said = vi.spyOn(toast, 'error');
+    const registry = queueing();
+
+    await render(WithSlots, {
+      props: {
+        registry,
+        screen: PrinterDetail,
+        ctx: appContext(routes, { params: { id: 'a', tab: 'status' } }),
+      },
+    });
+    registry.requestUpload({
+      namespace: 'queue',
+      action: 'queue',
+      deviceId: 'a',
+      files: [new File(['G28'], 'one.gcode')],
+      stored: [stored('two.gcode')],
+    });
+
+    await vi.waitFor(() => {
+      expect(said).toHaveBeenCalledWith(
+        'app.printerDetail.remoteUpload.title',
+        expect.anything(),
+      );
+    });
+    expect(registry.uploadFor('a')).toBeUndefined();
+    expect(fetcher.count('POST /api/v1/devices/a/files')).toBe(0);
+  });
 });
 
 describe('a module tab on the printer page', () => {

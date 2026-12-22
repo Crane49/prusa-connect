@@ -160,6 +160,12 @@ func TestAServerThatChecksTokensTakesThePrinterWithOne(t *testing.T) {
 
 	awaitShadow(t, hq, shadow.Key{Node: "hq/" + withToken, Interface: "Printer1", Instance: "1"})
 
+	// The poll marks the link up, and a report can arrive before it.
+	deadline := time.Now().Add(10 * time.Second)
+	for connectedBelow(hq, withToken) == "" && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
 	type outcome struct {
 		WithToken string
 		Without   string

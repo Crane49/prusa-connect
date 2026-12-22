@@ -1,0 +1,7 @@
+{
+  "interface": "RemoteControl1",
+  "exposure": "upward",
+  "properties": [
+    { "name": "allowed", "type": "bool", "access": "ro" }
+  ]
+}

@@ -3,6 +3,7 @@
 
   import {
     jobsRead,
+    jobsReadWithServersBelow,
     nothingPrinted,
     readRefused,
     remembering,
@@ -75,6 +76,19 @@
   <JobsScreen
     jobs={jobsRead()}
     store={remembering({ fields: ['file', 'state', 'started'], pageSize: 5 })}
+  />
+</Story>
+
+<!-- The prints of printers of the servers below: the server path under the
+     printer's name tells two printers of one name apart. -->
+<Story name="Printers Of The Servers Below" asChild>
+  <JobsScreen jobs={jobsReadWithServersBelow()} store={paged} />
+</Story>
+
+<Story name="Printers Of The Servers Below In Rows" asChild>
+  <JobsScreen
+    jobs={jobsReadWithServersBelow()}
+    store={remembering({ view: 'rows' })}
   />
 </Story>
 

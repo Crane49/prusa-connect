@@ -46,6 +46,14 @@
         "HARDENED",
         "STAINLESS"
       ]
+    },
+    {
+      "name": "HistoryOutcome",
+      "values": [
+        "FINISHED",
+        "FAILED",
+        "CANCELLED"
+      ]
     }
   ]
 }

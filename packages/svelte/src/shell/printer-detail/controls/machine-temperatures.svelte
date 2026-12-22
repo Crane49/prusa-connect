@@ -30,6 +30,7 @@
     degreeScale,
     groupReason,
     READING_TILE,
+    refusalText,
     SECTION_TITLE,
     VERBS,
     type SectionProps,
@@ -226,6 +227,7 @@
     step={scale.step}
     presets={bedPresets}
     disabled={blocked(bed, busy)}
+    reason={bed.kind === 'disabled' ? refusalText(bed.reason) : undefined}
     announceTarget={reading(BED_TARGET_PATH) !== undefined}
     onCommit={(next: number) => send(VERBS.bed, 'bed_temperature', next)}
   />
@@ -244,6 +246,9 @@
       { label: t('printerDetailControls.preset.off'), value: scale.shown(0) },
     ]}
     disabled={blocked(chamber, busy)}
+    reason={chamber.kind === 'disabled'
+      ? refusalText(chamber.reason)
+      : undefined}
     announceTarget={reading(CHAMBER_TARGET_PATH) !== undefined}
     onCommit={(next: number) =>
       send(VERBS.chamberTemp, 'chamber.target_temp', next)}

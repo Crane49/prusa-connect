@@ -5,7 +5,7 @@
   import { START_PRINT_VERB } from '../../data/services/print';
   import type { Device, PrintOutcome, PrintRequest } from '../../domain';
   import { STATE_PATH } from '../../domain';
-  import { fakeDevice } from '../../test/fakes';
+  import { fakeDevice, fakeRemoteDevice } from '../../test/fakes';
   import PrintDialog from './print-dialog.svelte';
   import type { PrintableFile } from './types';
 
@@ -40,6 +40,29 @@
     printer('p0', 'MK4S #1042', 'IDLE'),
     printer('p1', 'MK4S #1043', 'PRINTING'),
     printer('p2', 'CoreOne #7', 'OFFLINE', 'COREONE'),
+  ];
+
+  // A printer of this server and two of the servers below, one name for all
+  // three. The server zabovresky does not let the servers above control its
+  // printer.
+  const below = (id: string, path: string[], control: boolean): Device => {
+    const device = fakeRemoteDevice(id, path, 'MK4S #1042');
+
+    return {
+      ...device,
+      capabilities: [START_PRINT_VERB],
+      model: 'MK4IS',
+      state: {
+        ...device.state,
+        [STATE_PATH]: 'IDLE',
+        '/remote/control': control,
+      },
+    };
+  };
+  const withServersBelow: Device[] = [
+    printer('p0', 'MK4S #1042', 'IDLE'),
+    below('b0', ['brno'], true),
+    below('b1', ['brno', 'zabovresky'], false),
   ];
 
   const file: PrintableFile = {
@@ -102,6 +125,31 @@
     onOpenChange={() => undefined}
     {file}
     {devices}
+    onPrint={() => Promise.resolve(started)}
+  />
+</Story>
+
+<!-- A file of a shared folder: the printer of brno takes it, and the server
+     zabovresky refuses control from above. The server path tells the three
+     printers of one name apart. -->
+<Story name="Printers Of The Servers Below" asChild>
+  <PrintDialog
+    open
+    onOpenChange={() => undefined}
+    file={{ ...file, shared: true }}
+    devices={withServersBelow}
+    onPrint={() => Promise.resolve(started)}
+  />
+</Story>
+
+<!-- A file outside every shared folder: no printer of a server below can
+     print it. -->
+<Story name="A File Outside A Shared Folder" asChild>
+  <PrintDialog
+    open
+    onOpenChange={() => undefined}
+    {file}
+    devices={withServersBelow}
     onPrint={() => Promise.resolve(started)}
   />
 </Story>

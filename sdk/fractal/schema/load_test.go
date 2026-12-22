@@ -407,6 +407,24 @@ func TestLoadFromAFileSystem(t *testing.T) {
 	}
 }
 
+// TestLoadReadsTheDescriptionOfAMethod tests that a method may say in
+// "description" what it returns, and that a misspelt key is still refused.
+func TestLoadReadsTheDescriptionOfAMethod(t *testing.T) {
+	t.Parallel()
+	described := fstest.MapFS{"A1.json": {Data: []byte(
+		`{"interface":"A1","exposure":"upward","methods":[{"name":"List","description":"a page","returns":"string"}]}`,
+	)}}
+	if _, err := schema.Load(described); err != nil {
+		t.Fatalf("Load refused a method with a description: %v", err)
+	}
+	misspelt := fstest.MapFS{"A1.json": {Data: []byte(
+		`{"interface":"A1","exposure":"upward","methods":[{"name":"List","descripton":"a page"}]}`,
+	)}}
+	if _, err := schema.Load(misspelt); err == nil {
+		t.Fatal("Load accepted a misspelt description")
+	}
+}
+
 // TestRegistryLookupsMissAKnownName tests that Definition, Enum, Property and
 // Method return ok false for a name that was not loaded.
 func TestRegistryLookupsMissAKnownName(t *testing.T) {

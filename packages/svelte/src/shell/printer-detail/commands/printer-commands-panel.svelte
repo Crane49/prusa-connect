@@ -2,6 +2,7 @@
   import { onMount, type Snippet } from 'svelte';
 
   import {
+    isReporting,
     FLOW_PATH,
     LIFECYCLE_TRANSITIONS,
     SPEED_PATH,
@@ -60,7 +61,7 @@
 
   const motionPreview = getMotionPreview();
   const observedState = $derived(
-    device && !device.connected
+    device && !isReporting(device)
       ? 'OFFLINE'
       : printerStateOf(printerState ?? 'UNKNOWN'),
   );
@@ -87,7 +88,7 @@
       ? resolverFor(
           device,
           motionPort,
-          device.connected ? printerState : undefined,
+          isReporting(device) ? printerState : undefined,
         )
       : undefined,
   );

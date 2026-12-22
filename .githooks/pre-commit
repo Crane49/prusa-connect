@@ -1,0 +1,19 @@
+#!/bin/sh
+# Formats and lints the staged frontend files. It runs only when the commit
+# stages something under frontend/.
+set -e
+
+ROOT=$(git rev-parse --show-toplevel)
+
+git diff --cached --name-only | grep -q '^frontend/' || exit 0
+
+if [ ! -d "$ROOT/frontend/node_modules" ]; then
+	echo "pre-commit: frontend/node_modules is missing, so the staged frontend files are not checked. Run \`pnpm -C frontend install\`." >&2
+	exit 0
+fi
+
+cd "$ROOT/frontend"
+
+# Serial, so eslint --fix reads what prettier wrote instead of racing it over
+# the same file.
+pnpm exec lint-staged --concurrent false

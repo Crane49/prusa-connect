@@ -121,6 +121,9 @@ type Store struct {
 	// on whenever the document changes. It is nil until WatchModuleOrigins
 	// sets it.
 	origins OriginWatcher
+	// sources receives the link instances that declare devices whenever the
+	// document changes. It is nil until WatchDeviceSources sets it.
+	sources DeviceSourceWatcher
 }
 
 var _ httpapi.ResourceStore = (*Store)(nil)
@@ -686,6 +689,7 @@ func (s *Store) reconcile(ctx context.Context, next Document) error {
 	// With the document, so an origin holds from the write that switched its
 	// module on and leaves with the one that switched it off or removed it.
 	s.syncModuleOrigins(ctx)
+	s.syncDeviceSources(ctx)
 
 	if plan.Empty() || s.plane == nil {
 		return directory

@@ -63,7 +63,9 @@ func (e *device) issuesWith(link httpapi.DeviceLink) []httpapi.DeviceIssue {
 		found = append(found, issueOf(deviceissue.ReasonTelemetryDropped, ""))
 	}
 
-	if !e.session.ProfileMatched() {
+	// A printer of a server below is held to the baseline of the module that
+	// announced it, and its own server judged its profile already.
+	if !e.session.ProfileMatched() && !isSourcedUnit(e.identity.UnitUID) {
 		found = append(found, issueOf(deviceissue.ReasonNoCapabilityProfile, ""))
 	}
 

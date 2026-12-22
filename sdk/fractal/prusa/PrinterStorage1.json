@@ -1,0 +1,20 @@
+{
+  "interface": "PrinterStorage1",
+  "exposure": "upward",
+  "properties": [
+    { "name": "rootHash", "type": "string", "access": "ro", "nullable": true },
+    { "name": "mediaPresent", "type": "bool", "access": "ro" },
+    { "name": "removable", "type": "bool", "access": "ro" },
+    { "name": "free", "type": "int", "access": "ro", "nullable": true }
+  ],
+  "methods": [
+    {
+      "name": "List",
+      "description": "The listing with this identity, in the format of a ContentStore1 listing, as unpadded base64url text. identity is rootHash or the identity of a folder in another listing, in text form. The identity of a file names no bytes: it is the SHA-256 of the storage name, the path, the size and the time of change, and no server serves the file by it.",
+      "params": [
+        { "name": "identity", "type": "string" }
+      ],
+      "returns": "string"
+    }
+  ]
+}

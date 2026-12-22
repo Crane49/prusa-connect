@@ -42,7 +42,12 @@ export interface ValueEditorProps extends Omit<
   presets?: ValuePreset[] | undefined;
   /** Whether this value can be set right now. */
   disabled?: boolean | undefined;
-  /** Why the printer will not take this value at all. */
+  /**
+   * Why the printer will not take this value at all. An editor that can be
+   * opened says it in place of the controls. A disabled one keeps its
+   * trigger focusable, marks it `aria-disabled` and names the reason as the
+   * trigger's description and title.
+   */
   reason?: string | undefined;
   trigger?: Snippet<[{ props: Record<string, unknown> }]> | undefined;
   /**

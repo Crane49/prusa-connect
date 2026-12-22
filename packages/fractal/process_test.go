@@ -71,7 +71,7 @@ func TestTheModuleServesUntilTheHostClosesTheChannel(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		done <- together(t.Context(), child, state, &tree{}, slog.New(slog.DiscardHandler), settings)
+		done <- together(t.Context(), child, state, &tree{}, nil, slog.New(slog.DiscardHandler), settings)
 	}()
 
 	// This host sends no plugin.configure, so the module still waits for its

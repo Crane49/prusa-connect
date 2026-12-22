@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/prusa3d/fractal-link/bridge"
 	"github.com/prusa3d/fractal-link/natsbind"
 	"github.com/prusa3d/fractal-link/natsbind/joinwire"
 
@@ -355,12 +356,19 @@ func (f FilesConfig) checkGrant(held map[fractal.Identifier]json.RawMessage) err
 // that runs the file extension must shadow both.
 const contentStores fractal.Pattern = fractalfiles.InterfaceName
 
-// printerStates and deviceFacts select what a server needs to print a shared file on a
-// printer below: which printers are there, and whether each is ready.
-const (
-	printerStates fractal.Pattern = "Printer1"
-	deviceFacts   fractal.Pattern = "Device1"
-)
+// printerInterfaces select the interfaces of every printer below. The module
+// announces each printer node it finds there as a device of this server, so
+// it keeps them whatever shadow.patterns selects (ADR-20261219-3jt rule 5).
+// They also tell a server that prints a shared file which printers are there
+// and whether each is ready.
+func printerInterfaces() []fractal.Pattern {
+	return []fractal.Pattern{
+		"Device1", "Printer1", "FDMPrinter1", "FDMPrinterHead1", "FilamentSlot1",
+		"PrintJob1", "FDMPrintJob1", "UpgradableDevice1", "DeviceName1", "Presence1",
+		"RemoteControl1", "PrintHistory1", "PrintFile1", "PrintOutcome1",
+		fractal.Pattern(bridge.StorageInterface),
+	}
+}
 
 // ancestorShadow is the configuration of the copy of the state above. It
 // selects nothing when the file extension is off.
@@ -659,11 +667,13 @@ func (c Config) Binding() (natsbind.Config, error) {
 	}
 
 	// A node that browses the stores below it selects ContentStore1 on every
-	// node below. It prints a shared file on a printer below, so it also
-	// keeps which printers are there and whether each is ready.
+	// node below. The files on a printer below are PrinterStorage1, one of
+	// the printer interfaces (ADR-20261219-3jt rule 14).
 	if c.Files != nil {
-		selection.Patterns = append(selection.Patterns, contentStores, printerStates, deviceFacts)
+		selection.Patterns = append(selection.Patterns, contentStores)
 	}
+
+	selection.Patterns = append(selection.Patterns, printerInterfaces()...)
 
 	cfg.Shadow = shadow.Config{Selection: selection}
 

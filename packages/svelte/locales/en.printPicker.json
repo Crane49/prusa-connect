@@ -14,6 +14,7 @@
   "printPicker.reason.locked": "This printer is held by another command.",
   "printPicker.reason.noStorage": "This printer has no USB drive in it.",
   "printPicker.reason.noVerb": "This printer does not take a print command.",
+  "printPicker.reason.notShared": "A printer of server {server} prints only a file from a shared folder. Share the folder of the file first.",
   "printPicker.reason.state.ATTENTION": "This printer needs attention.",
   "printPicker.reason.state.BUSY": "This printer is busy.",
   "printPicker.reason.state.ERROR": "This printer has an error.",

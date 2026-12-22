@@ -133,6 +133,7 @@ func (n *Node) deliverREP(ctx context.Context, state *pathState, in Inbound) {
 		n.drop(ctx, in, DropSenderInvalid)
 		return
 	}
+	n.removals.rejoined(ctx, m.Sender)
 	result := n.shadow.ApplyREP(m)
 	if result.Outcome == shadow.OutcomeDiscarded {
 		n.metrics.Drop(fractal.KindREP, DropStaleReport)
@@ -143,7 +144,8 @@ func (n *Node) deliverREP(ctx context.Context, state *pathState, in Inbound) {
 }
 
 // deliverLOS marks the node a LOS names, and every node under it, as stale in
-// the shadow, and forwards the message to the node above.
+// the shadow, or deletes them when the LOS says the node was removed. It
+// forwards the message to the node above.
 func (n *Node) deliverLOS(ctx context.Context, state *pathState, in Inbound) {
 	m, ok := decode[fractal.LOS](ctx, n, in)
 	if !ok {
@@ -158,8 +160,19 @@ func (n *Node) deliverLOS(ctx context.Context, state *pathState, in Inbound) {
 		n.drop(ctx, in, DropMalformed)
 		return
 	}
-	n.log.InfoContext(ctx, "a node below lost its connection",
-		"sender", m.Sender, "child", m.Child, "stale", len(changed))
+	switch {
+	case m.Removed && len(changed) == 0:
+		n.removals.add(ctx, m)
+		n.log.DebugContext(ctx, "a node below was removed from the tree again",
+			"sender", m.Sender, "child", m.Child)
+	case m.Removed:
+		n.removals.add(ctx, m)
+		n.log.InfoContext(ctx, "a node below was removed from the tree",
+			"sender", m.Sender, "child", m.Child, "removed", len(changed))
+	default:
+		n.log.InfoContext(ctx, "a node below lost its connection",
+			"sender", m.Sender, "child", m.Child, "stale", len(changed))
+	}
 	n.forwardUp(ctx, state, in)
 }
 

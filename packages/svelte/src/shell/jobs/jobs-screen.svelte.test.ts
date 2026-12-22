@@ -14,6 +14,7 @@ import { expectNoViolations } from '../../test/axe';
 import { fakeDevice } from '../../test/fakes';
 import {
   jobsRead,
+  jobsReadWithServersBelow,
   nothingPrinted,
   readRefused,
   remembering,
@@ -101,6 +102,38 @@ describe('JobsScreen', () => {
       .toHaveTextContent('Jobs');
     await expect
       .element(page.getByText(/Page 1 of 3 . showing 5 of 12/))
+      .toBeVisible();
+  });
+
+  it('names the server below under a printer of it, in the table, the rows and the filter', async () => {
+    await render(JobsScreen, {
+      props: { jobs: jobsReadWithServersBelow(), store: remembering({}) },
+    });
+
+    const paths = (): string[] =>
+      Array.from(
+        document.querySelectorAll('[data-part="source-path-text"]'),
+        (node) => node.textContent,
+      );
+    await expect.poll(paths).toContain('brno › zabovresky');
+
+    await page.getByRole('radio', { name: 'Rows' }).click();
+    await expect.poll(() => page.getByRole('table').query()).toBe(null);
+    expect(paths()).toContain('brno › zabovresky');
+
+    const button = page
+      .getByRole('button', { name: /^Printer/ })
+      .elements()
+      .find((node) => node.closest('table') === null);
+    if (button === undefined) throw new Error('no Printer facet');
+    await page.elementLocator(button).click();
+    await expect.poll(panel).not.toBeNull();
+    await expect
+      .element(
+        page.getByRole('button', {
+          name: /MK4S, print farm rack 3 \(brno › zabovresky\)/,
+        }),
+      )
       .toBeVisible();
   });
 

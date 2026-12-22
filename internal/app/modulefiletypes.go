@@ -77,3 +77,13 @@ func driverBlockOf(offered *manifest.Driver) *install.DriverBlock {
 
 	return &install.DriverBlock{Dialect: offered.Dialect, Baseline: offered.Baseline}
 }
+
+// devicesBlockOf is the devices block a link module's install records, and
+// nil for any other module.
+func devicesBlockOf(offered *manifest.DeviceSource) *install.DevicesBlock {
+	if offered == nil {
+		return nil
+	}
+
+	return &install.DevicesBlock{Baseline: offered.Baseline}
+}

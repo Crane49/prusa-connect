@@ -443,6 +443,36 @@ func (b *Binding) dropUplinkConnection(ctx context.Context) {
 	}
 }
 
+// uplinkAskEvery is the shortest time between two join requests that a
+// refused leafnode connection to the node above sends.
+const uplinkAskEvery = 30 * time.Second
+
+// uplinkRefused asks the node above to join again when it refused the
+// leafnode connection of this node. The NATS server dials it again every
+// second, and both nodes log each refusal. The answer ends that: a revocation
+// stops the connection with stopUplink, and a grant with new credentials
+// opens it again. Without the request, a revoked node learns of it only at its
+// next renewal. It asks at most once every uplinkAskEvery.
+func (b *Binding) uplinkRefused(ctx context.Context) {
+	if b.joiner == nil {
+		return
+	}
+	b.mu.Lock()
+	now := b.now()
+	if !b.askedAt.IsZero() && now.Sub(b.askedAt) < uplinkAskEvery {
+		b.mu.Unlock()
+		return
+	}
+	b.askedAt = now
+	b.mu.Unlock()
+	b.spawn(func() {
+		askCtx, cancel := context.WithTimeout(ctx, uplinkAskEvery)
+		defer cancel()
+		b.log.InfoContext(askCtx, "the node above refused the connection of this node, so this node asks it to join")
+		_ = b.Join(askCtx) // Join logs and records its own failure.
+	})
+}
+
 // stopUplink closes the leafnode connection to the node above, and the NATS
 // server does not dial it again. A node the node above revoked must not
 // retry, and the server would otherwise dial every second

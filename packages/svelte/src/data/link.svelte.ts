@@ -1,4 +1,5 @@
 // The Fractal links this server declares, for the Fractal page.
+import { parentNodeOf } from '../domain/remote';
 import { type DataFault, faultOf } from './fault';
 import {
   approveNode,
@@ -93,6 +94,20 @@ export class Link {
 
   /** The other servers on the link. */
   readonly nodes: readonly LinkNode[] = $derived(this.current?.nodes ?? []);
+
+  /**
+   * The Node ID of the server directly above, on the first link that names
+   * one. `undefined` while no link joins a server above.
+   */
+  readonly parent: string | undefined = $derived(
+    this.#items
+      .filter(
+        (row) =>
+          row.uplink !== undefined && row.uplink.state !== 'not_configured',
+      )
+      .map((row) => parentNodeOf(row.node_path))
+      .find((id) => id !== undefined),
+  );
 
   /** The nodes that have joined and are talking. */
   readonly alive: readonly LinkNode[] = $derived(

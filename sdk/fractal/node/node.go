@@ -37,6 +37,7 @@ type Node struct {
 	admissions Admissions
 	shadow     *shadow.Store
 	ancestors  *shadow.Store
+	removals   removals
 	// The upkeep goroutine reads the first two channels, the answerer
 	// goroutine the third and the rbrAnswerer goroutine the fourth. Each has
 	// room for one signal, so a send never blocks.
@@ -132,6 +133,8 @@ func New(cfg Config) (*Node, error) {
 		n.state.Store(newPathState(cfg.Path))
 	}
 	n.ancestors.Rebase(cfg.Path)
+	n.removals.store, n.removals.log = cfg.Removals, n.log
+	n.removals.load(cfg.Path)
 	return n, nil
 }
 
@@ -221,6 +224,7 @@ func (n *Node) SetPath(ctx context.Context, path fractal.NodePath) error {
 	signal(n.upkeepDue)
 	if old != "" {
 		n.discardPending(ctx, old, path)
+		n.removals.reset(ctx)
 	}
 	n.mu.Lock()
 	n.startupDone = false
@@ -236,9 +240,13 @@ func (n *Node) SetPath(ctx context.Context, path fractal.NodePath) error {
 // directly below this one, is up. The transport calls it. The node sends that
 // node an RBR, the request for a full state report.
 func (n *Node) ChildConnected(ctx context.Context, id fractal.NodeID) {
-	if _, ok := n.pathIfSet(); !ok {
+	state, ok := n.pathIfSet()
+	if !ok {
 		n.log.WarnContext(ctx, "a node below connected before this node had a node path", "child", id)
 		return
+	}
+	if path, err := state.Child(id); err == nil {
+		n.removals.rejoined(ctx, path)
 	}
 	n.sendRBR(ctx, id)
 }
@@ -260,16 +268,15 @@ func (n *Node) ChildLost(ctx context.Context, id fractal.NodeID) {
 	}
 	changed := n.shadow.MarkStale(affected)
 	n.log.InfoContext(ctx, "the link to a node below is down", "child", id, "stale", len(changed))
-	payload, err := json.Marshal(fractal.LOS{Version: fractal.Version, Sender: state, Child: id})
-	if err != nil {
-		n.log.ErrorContext(ctx, "encode los", "child", id, "error", err)
-		return
-	}
-	n.sendOrLog(ctx, Dispatch{Kind: fractal.KindLOS, Payload: payload})
+	n.sendLOS(ctx, fractal.LOS{Version: fractal.Version, Sender: state, Child: id})
 }
 
-// ChildRevoked deletes the shadow of a node below that this node revoked, and
-// of every node under it. Call it after ChildLost.
+// ChildRevoked deletes the shadow of a node below that this node revoked, or
+// that left the tree for good, and of every node under it. It sends a LOS
+// that says the node was removed to the node above, so every node above
+// deletes it too. Call it after ChildLost. The node keeps the LOS and sends it
+// again when it answers an RBR, because a LOS sent while the link above was
+// down is lost.
 func (n *Node) ChildRevoked(ctx context.Context, id fractal.NodeID) {
 	state, ok := n.pathIfSet()
 	if !ok {
@@ -283,6 +290,23 @@ func (n *Node) ChildRevoked(ctx context.Context, id fractal.NodeID) {
 	removed := n.shadow.RemoveNode(gone)
 	n.log.InfoContext(ctx, "a node below was revoked, so the node forgot its state", "child", id,
 		"removed", len(removed))
+	los := fractal.LOS{Version: fractal.Version, Sender: state, Child: id, Removed: true}
+	n.removals.add(ctx, los)
+	n.sendLOS(ctx, los)
+}
+
+// sendLOS sends a LOS to the node above. A root node has none and sends
+// nothing, as forwardUp does.
+func (n *Node) sendLOS(ctx context.Context, los fractal.LOS) {
+	if s := n.state.Load(); s == nil || !s.hasParent {
+		return
+	}
+	payload, err := json.Marshal(los)
+	if err != nil {
+		n.log.ErrorContext(ctx, "encode los", "child", los.Child, "error", err)
+		return
+	}
+	n.sendOrLog(ctx, Dispatch{Kind: fractal.KindLOS, Payload: payload})
 }
 
 // startup sends an RBR to every node directly below this one, once for each

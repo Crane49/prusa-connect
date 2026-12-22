@@ -1,4 +1,11 @@
-import type { Device } from '../../../domain';
+import {
+  controlRefusedByOf,
+  type Device,
+  holdingServerOf,
+  isMadeUpNameOf,
+  sourcePathOf,
+} from '../../../domain';
+import { t } from '../../../i18n';
 
 /** The action the server asks for before it renames, tags or retires. */
 const ADMINISTER = 'administer';
@@ -13,10 +20,33 @@ export const mayAdminister = (device: Device): boolean =>
 /**
  * Whether this caller may remove the printer. A printer that runs this server
  * is refused, because it would come back at once under a new id
- * (ADR-20261103-szc).
+ * (ADR-20261103-szc). So is a printer of a server below, which belongs to
+ * that server and is removed there (ADR-20261219-5m2 rule 16).
  */
 export const mayRemove = (device: Device): boolean =>
-  mayAdminister(device) && device.resident !== true;
+  mayAdminister(device) &&
+  device.resident !== true &&
+  sourcePathOf(device) === undefined;
+
+/**
+ * Why a rename of a printer of a server below cannot go down to it, or
+ * `undefined` when it can. The server that holds the printer refuses control
+ * from above, or sends no name of its own for the rename to replace
+ * (ADR-20261219-3jt rule 10, ADR-20261219-5m2 rule 19).
+ */
+export const renameRefusalOf = (device: Device): string | undefined => {
+  const refusedBy = controlRefusedByOf(device);
+  if (refusedBy !== undefined) {
+    return t('command.refused.remoteControl', { server: refusedBy });
+  }
+  if (isMadeUpNameOf(device)) {
+    return t('printerDetailInfo.name.notSent', {
+      server: holdingServerOf(device) ?? '',
+    });
+  }
+
+  return undefined;
+};
 
 /** The action the server asks for before it sends the printer a command. */
 const OPERATE = 'operate';

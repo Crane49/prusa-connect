@@ -403,6 +403,22 @@
   />
 </Story>
 
+<!-- A printer of a server below whose storage is not served yet: the root is
+     empty, and nothing asks for a drive or offers an upload. -->
+<Story name="Of A Server Below With No Storage Yet" asChild>
+  <PrinterFilesPanel
+    device={{
+      ...device,
+      source: { module: 'fractal', path: ['brno', 'zabovresky'] },
+    }}
+    {commands}
+    files={source({ directory: '' })}
+    uploadBlock="storagesUnknown"
+    onUpload={() => undefined}
+    onRecheck={() => undefined}
+  />
+</Story>
+
 <!-- A drive to browse, and no storage on this server to upload through. -->
 <Story name="No Server Storage For Uploads" asChild>
   <PrinterFilesPanel

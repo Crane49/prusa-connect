@@ -1,0 +1,9 @@
+{
+  "interface": "PrintFile1",
+  "exposure": "upward",
+  "properties": [
+    { "name": "path", "type": "string", "access": "ro", "nullable": true },
+    { "name": "displayName", "type": "string", "access": "ro", "nullable": true },
+    { "name": "size", "type": "int", "access": "ro", "nullable": true }
+  ]
+}

@@ -9,7 +9,11 @@ import {
   textAt,
 } from '../domain/state-paths';
 import { fakeDevice } from '../test/fakes';
-import { FleetListing, type FleetListingClient } from './fleet-listing.svelte';
+import {
+  FleetListing,
+  type FleetListingClient,
+  sourceValuesOf,
+} from './fleet-listing.svelte';
 import { FLEET_HEATER_WINDOW_MS } from './fleet.svelte';
 
 type Page = Awaited<
@@ -145,6 +149,37 @@ describe('FleetListing', () => {
     await vi.runAllTimersAsync();
 
     expect(listDevices.mock.lastCall?.[0]?.query).not.toHaveProperty('sort');
+  });
+
+  it('sends the server filter and the order by server', async () => {
+    const listDevices = vi.fn<FleetListingClient['listDevices']>(() =>
+      Promise.resolve(
+        pageOf([], { sorts: [{ default_order: 'asc', field: 'source' }] }),
+      ),
+    );
+    const listing = new FleetListing({ listDevices });
+    listing.setQuery({});
+    await vi.runAllTimersAsync();
+
+    listing.setQuery({
+      filters: { source: ['local', 'brno/zabovresky'] },
+      sort: 'source',
+      order: 'desc',
+    });
+    await vi.runAllTimersAsync();
+
+    expect(listDevices.mock.lastCall?.[0]?.query).toMatchObject({
+      source: ['local', 'brno/zabovresky'],
+      sort: 'source',
+      order: 'desc',
+    });
+  });
+
+  it('reads a path as the server and each server above it', () => {
+    expect(sourceValuesOf(['brno', 'zabovresky'])).toEqual([
+      'brno',
+      'brno/zabovresky',
+    ]);
   });
 
   it('sends no sort outside the SDK enum on the first read', async () => {

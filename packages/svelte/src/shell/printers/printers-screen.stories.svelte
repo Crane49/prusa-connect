@@ -6,8 +6,10 @@
     fakeDevice,
     fakeListing,
     fakeListingStore,
+    fakeRemoteDevice,
     searchFilter,
     sortOf,
+    sourceFilter,
     stateFilter,
   } from '../../test/fakes';
   import LayersIcon from '@lucide/svelte/icons/layers';
@@ -127,6 +129,34 @@
     ...devicesOf(1),
   ];
 
+  // Printers of the servers below sit among the printers of this one. One is
+  // away from its server, so it reads as not reporting since its last word.
+  const withServersBelow: readonly Device[] = [
+    ...devicesOf(3),
+    {
+      ...fakeRemoteDevice('brno-1', ['brno'], 'Brno MK4S'),
+      model: 'MK4S',
+      state: {
+        '/state': 'PRINTING',
+        '/remote/connected': true,
+        '/remote/control': true,
+      },
+    },
+    {
+      ...fakeRemoteDevice('zab-1', ['brno', 'zabovresky'], 'Žabovřesky XL'),
+      model: 'XL',
+      state: { '/state': 'IDLE', '/remote/connected': true },
+    },
+    {
+      ...fakeRemoteDevice('zab-2', ['brno', 'zabovresky'], 'Žabovřesky CORE'),
+      state: {
+        '/state': 'PRINTING',
+        '/remote/connected': false,
+        '/remote/last_seen': Date.UTC(2026, 11, 19, 8, 30),
+      },
+    },
+  ];
+
   const store = fakeListingStore();
 
   const onAdd = () => undefined;
@@ -156,6 +186,24 @@
     {store}
     {onAdd}
     {rowEnd}
+  />
+</Story>
+
+<Story name="With Printers Of The Servers Below" asChild>
+  <PrintersScreen
+    listing={fakeListing({
+      ...ADVERTISED,
+      filters: [
+        ...ADVERTISED.filters,
+        sourceFilter(['local', 'brno', 'brno/zabovresky']),
+      ],
+      sorts: [...ADVERTISED.sorts, sortOf('source')],
+      items: withServersBelow,
+      total: withServersBelow.length,
+    })}
+    printerCount={withServersBelow.length}
+    {store}
+    {onAdd}
   />
 </Story>
 

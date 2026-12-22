@@ -23,6 +23,12 @@ export interface PrintableFile {
    * record names it. The core refuses a file of another length.
    */
   readonly size?: number | undefined;
+  /**
+   * True when the file is in a folder this server shares. A printer of a
+   * server below prints a file of this server only from a shared folder
+   * (ADR-20261219-3jt rule 11).
+   */
+  readonly shared?: boolean | undefined;
   /** The picture inside the file, absent for a file that carries none. */
   readonly thumbnailUrl?: string | undefined;
   /** What the slicer wrote into the file, absent for a file that said nothing. */
@@ -34,6 +40,8 @@ export interface PrintTarget {
   readonly id: string;
   readonly name: string;
   readonly model: string;
+  /** The servers down to the one that holds a printer of a server below. */
+  readonly source?: readonly string[] | undefined;
   readonly state: PrinterState;
   /** True when this printer can start the file now. */
   readonly ready: boolean;
@@ -41,6 +49,8 @@ export interface PrintTarget {
   readonly reasonKey: string | undefined;
   /** The states that key names, for the line that lists them. */
   readonly reasonStates?: readonly string[] | undefined;
+  /** The server below that refuses control, which the reason names. */
+  readonly reasonServer?: string | undefined;
 }
 
 export interface PrintDialogProps {

@@ -197,10 +197,18 @@ func (m RES) Validate() error {
 // Child is the Node ID of that node, so its path is Sender, a slash and Child.
 // A LOS travels upward. Every node between the sender and the root processes
 // it and forwards it unchanged.
+//
+// Removed says that the node left the tree for good, for example because the
+// sender revoked it. Every node on the way then deletes the node, and every
+// node under it, from its shadow, instead of marking them stale. The field is
+// not in the specification yet. A node that does not know it reads the LOS as
+// a loss and still forwards the bytes that arrived, so a node above it reads
+// the field again.
 type LOS struct {
 	Version uint     `json:"version"`
 	Sender  NodePath `json:"sender"`
 	Child   NodeID   `json:"child"`
+	Removed bool     `json:"removed,omitempty"`
 }
 
 // Kind returns KindLOS.

@@ -71,6 +71,34 @@
   </Badge>
 </Story>
 
+<!-- A pressable badge the person may not press: muted, still focusable, and
+     its title and description say why. -->
+<Story name="As A Disabled Button" asChild>
+  <div class="flex flex-wrap gap-2">
+    <Badge variant="outline" size="md">
+      {#snippet child({ props })}
+        <button {...props} type="button">Load / unload</button>
+      {/snippet}
+    </Badge>
+    <Badge variant="outline" size="md">
+      {#snippet child({ props })}
+        <button
+          {...props}
+          type="button"
+          aria-disabled="true"
+          aria-describedby="badge-story-reason"
+          title="Server zabovresky does not allow control from the servers above."
+        >
+          Load / unload
+        </button>
+      {/snippet}
+    </Badge>
+    <span id="badge-story-reason" class="sr-only"
+      >Server zabovresky does not allow control from the servers above.</span
+    >
+  </div>
+</Story>
+
 <Story name="Mono" asChild>
   <div class="flex flex-wrap gap-2">
     <Badge variant="outline" mono>Mono outline</Badge>

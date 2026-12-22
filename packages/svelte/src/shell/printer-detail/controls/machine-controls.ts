@@ -1,5 +1,6 @@
 // What the sections of the Controls panel share.
 import {
+  controlRefusedByOf,
   numberAt,
   PRINTER_STATE_LABEL_KEY,
   printerStateOf,
@@ -269,6 +270,7 @@ export const resolverFor =
       locked: commands.locked === true,
       permitted: device.verbs,
       actions: device.actions,
+      refusedBy: controlRefusedByOf(device),
     });
 
     return withHolds(verb, projection, state);
@@ -300,7 +302,10 @@ export const textOf = (
 /** Why a verb is refused, in the language on screen. */
 export const refusalText = (reason: CommandRefusal): string =>
   reason.states === undefined
-    ? t(reason.key)
+    ? t(
+        reason.key,
+        reason.server === undefined ? {} : { server: reason.server },
+      )
     : t(reason.key, {
         states: formatList(
           reason.states.map((wire) =>
@@ -327,6 +332,16 @@ export const groupReason = (
 
   return first.kind === 'disabled' ? refusalText(first.reason) : undefined;
 };
+
+/**
+ * Whether the server below that holds the printer refuses control from the
+ * servers above. Nobody here can lift that, so an editor that would only say
+ * why stays shut and names the reason on its trigger. A refusal of this
+ * server still opens the editor, which says why in place.
+ */
+export const refusedOutright = (projection: CommandProjection): boolean =>
+  projection.kind === 'disabled' &&
+  projection.reason.key === 'command.refused.remoteControl';
 
 /** Whether a control that is drawn can be pressed right now. */
 export const blocked = (

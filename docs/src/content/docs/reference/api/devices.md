@@ -1011,8 +1011,9 @@ Every printer carries an `issues` array saying what this server has found wrong 
 | `model` | query | `array or null` | no | Return only the devices of one of these models, comma separated. The values are the machine's own spelling, as get-device-model-vocabulary lists them, and the match ignores case. |
 | `search` | query | `string` | no | Return only the devices whose name, model, serial or unit id contains this text, ignoring case, and the devices whose model the catalogue shows under a name that contains it. It is a substring match, so the last digits of a serial read off the sticker are enough. The device id is not searched: it is minted here and means nothing to a person typing. |
 | `retired` | query | `one of exclude, include, only` | no | What to do with the devices an operator retired. exclude is the default and leaves them out, because a retired device is a record of a machine that is no longer here. include puts them back, which is how the records of a machine that changed hands are read. only answers with those alone. |
+| `source` | query | `array or null` | no | Return only the printers from one of these places, comma separated. local is the printers connected to this server. A server path such as brno or brno/zabovresky is the printers of that server below this one and of every server below it. The match ignores case. It narrows items and total and never the issues rollup. |
 | `severity` | query | `array or null` | no | Return only the devices carrying an issue of one of these severities, comma separated: error, warning, info. It narrows items and total and never the issues rollup. |
-| `sort` | query | `one of urgency, name, model, state, last_seen, id, camera` | no | Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. The order is applied before the page is cut, so paging through a sorted fleet walks it once. |
+| `sort` | query | `one of urgency, name, model, state, last_seen, id, camera, source` | no | Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. source orders by the path of the server that holds a printer, with the printers connected here first. The order is applied before the page is cut, so paging through a sorted fleet walks it once. |
 | `order` | query | `one of asc, desc` | no | Which way to read the sort field. It is asc unless you say otherwise, and it applies to the sort field, or to urgency when sort is omitted. |
 
 - credential: bearer token. The client method is `listDevices`
@@ -1973,6 +1974,8 @@ Retiring twice is the same answer as retiring once, and the second call takes th
 
 A printer that runs this server has `resident: true` on its record, and its retirement is refused with DEVICE_RESIDENT. Its driver would connect again at once, and the machine would come back under a new id.
 
+A printer another server holds has `source` on its record, and its retirement is refused with DEVICE_SOURCED. It is removed on the server that holds it, and this server retires it with the reason `removed_at_source` when that server says it is gone.
+
 | parameter | in | type | required | description |
 |---|---|---|---|---|
 | `device_id` | path | `string` | yes | The device's identity, as the listing reports it. |
@@ -2301,6 +2304,8 @@ The name survives the machine reconnecting, because it is kept on the device rec
 
 It takes administer on the device, which is what replacing the tags takes: naming a machine is an administrative fact about it rather than something the machine did. A rename is published on the event stream as com.prusa.connect.device.record.changed with name among its changed fields.
 
+A device another server holds is renamed on that server, which decides whether it is allowed. It answers 409 when its session has ended or its server takes no rename, and 503 LINK_NOT_ANSWERING when the link module did not take the rename.
+
 | parameter | in | type | required | description |
 |---|---|---|---|---|
 | `device_id` | path | `string` | yes | The device's identity, as the listing reports it. |
@@ -2308,7 +2313,7 @@ It takes administer on the device, which is what replacing the tags takes: namin
 - credential: bearer token. The client method is `setDeviceName`
 - request body: `application/json` (`SetNameInputBody`), required
 - response `200`: OK, `application/json` (`SetNameOutputBody`)
-- errors: `400`, `401`, `403`, `404`, `422`, `500`, each a [problem document](../../error-codes.md)
+- errors: `400`, `401`, `403`, `404`, `409`, `422`, `500`, `503`, each a [problem document](../../error-codes.md)
 
 #### Sample {#sample-set-device-name}
 

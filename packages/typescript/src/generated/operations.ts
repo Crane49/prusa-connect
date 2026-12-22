@@ -182,6 +182,7 @@ export const operationTable = {
   "set-device-tags": { id: "set-device-tags", method: "PUT", path: "/api/v1/devices/{device_id}/tags", body: "application/json", response: "json", anonymous: false },
   "set-discovery-visibility": { id: "set-discovery-visibility", method: "PUT", path: "/api/v1/discovery/visibility", body: "application/json", response: "json", anonymous: false },
   "set-module-marketplace": { id: "set-module-marketplace", method: "PUT", path: "/api/v1/modules/marketplace", body: "application/json", response: "json", anonymous: false },
+  "set-node-control": { id: "set-node-control", method: "PUT", path: "/api/v1/devices/{device_id}/node-control", body: "application/json", response: "none", anonymous: false },
   "set-printer-address": { id: "set-printer-address", method: "PUT", path: "/api/v1/printer-address", body: "application/json", response: "json", anonymous: false },
   "set-time-server": { id: "set-time-server", method: "PUT", path: "/api/v1/time-server", body: "application/json", response: "json", anonymous: false },
   "stage-server-upgrade": { id: "stage-server-upgrade", method: "POST", path: "/api/v1/server/upgrade/staged", body: "application/json", response: "json", anonymous: false, longRunning: true },
@@ -2319,6 +2320,19 @@ export interface Operations {
   ): Promise<operations["set-module-marketplace"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * PUT /api/v1/devices/{device_id}/node-control
+   *
+   * Let a server above control one printer
+   */
+  setNodeControl(
+    request: {
+      path: operations["set-node-control"]["parameters"]["path"];
+      body: NonNullable<operations["set-node-control"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
+
+  /**
    * PUT /api/v1/printer-address
    *
    * Store the address printers dial
@@ -2716,6 +2730,7 @@ export function bindOperations(transport: Transport): Operations {
     setDeviceTags: (request, signal) => transport.call(operationTable["set-device-tags"], request, signal),
     setDiscoveryVisibility: (request, signal) => transport.call(operationTable["set-discovery-visibility"], request, signal),
     setModuleMarketplace: (request, signal) => transport.call(operationTable["set-module-marketplace"], request, signal),
+    setNodeControl: (request, signal) => transport.call(operationTable["set-node-control"], request, signal),
     setPrinterAddress: (request, signal) => transport.call(operationTable["set-printer-address"], request, signal),
     setTimeServer: (request, signal) => transport.call(operationTable["set-time-server"], request, signal),
     stageServerUpgrade: (request, signal) => transport.call(operationTable["stage-server-upgrade"], request, signal),

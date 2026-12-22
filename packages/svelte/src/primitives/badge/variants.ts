@@ -5,8 +5,10 @@ import type { BadgeSize, BadgeVariant } from './types';
 
 // The focus ring is Button's recipe. A bare span never takes focus, and the
 // ring is here because the `child` snippet can draw an anchor or a button.
+// A button that may not be pressed keeps its pointer events, so its title
+// still says why. It is `aria-disabled` where it must keep its focus too.
 export const base =
-  'inline-flex w-fit shrink-0 items-center justify-center gap-2 overflow-hidden rounded-sm whitespace-nowrap transition-colors outline-none [button&]:cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background [&>svg]:pointer-events-none';
+  'inline-flex w-fit shrink-0 items-center justify-center gap-2 overflow-hidden rounded-sm whitespace-nowrap transition-colors outline-none [button&]:cursor-pointer [button&]:disabled:cursor-not-allowed [button&]:disabled:text-muted-foreground [button&]:aria-disabled:cursor-not-allowed [button&]:aria-disabled:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background [&>svg]:pointer-events-none';
 
 // `[a&]` narrows a rule to the badge drawn as an anchor. A badge that is only
 // a label has nothing to hover, so the hover fills apply to the link form
@@ -31,7 +33,7 @@ export const variants: Record<BadgeVariant, string> = {
   secondary:
     'border-secondary bg-secondary text-secondary-foreground [a&]:hover:bg-secondary-hovered',
   outline:
-    'border-border bg-transparent text-foreground [a&]:hover:bg-accent [a&]:hover:text-foreground [button&]:hover:bg-accent [button&]:hover:text-foreground',
+    'border-border bg-transparent text-foreground [a&]:hover:bg-accent [a&]:hover:text-foreground [button&]:enabled:not-aria-disabled:hover:bg-accent [button&]:enabled:not-aria-disabled:hover:text-foreground',
   success: 'border-success bg-success text-success-foreground',
   warning: 'border-warning bg-warning text-warning-foreground',
   info: 'border-info bg-info text-info-foreground',

@@ -191,6 +191,14 @@ const KindDriver = "driver"
 
 KindDriver is the kind of a module that serves a printer driver (ADR-20261123-sat).
 
+### `KindLink` {#manifest-kindlink}
+
+```go
+const KindLink = "link"
+```
+
+KindLink is the kind of a module that joins this server to other servers.
+
 ### `MaxAllowedOrigins` {#manifest-maxallowedorigins}
 
 ```go
@@ -824,6 +832,18 @@ func (s DeviceSelector) IsZero() bool
 
 IsZero reports a selector that names no condition. A selector cannot be compared with ==, so test it with IsZero.
 
+### `DeviceSource` {#manifest-devicesource}
+
+```go
+type DeviceSource struct {
+    // Baseline is a connectorapi.Set in JSON: the verbs any device of the
+    // module may accept. The host holds every session to it.
+    Baseline json.RawMessage `json:"baseline"`
+}
+```
+
+DeviceSource is the devices block of a link module that announces devices to the host (ADR-20261219-5m2 rule 1). The host reads it at install and never from the process.
+
 ### `Driver` {#manifest-driver}
 
 ```go
@@ -1101,6 +1121,9 @@ type Manifest struct {
     // Driver is the printer driver a driver module serves, and nil for any
     // other module (ADR-20261123-sat).
     Driver *Driver
+    // Devices is what a link module that announces devices says of them, and
+    // nil for any other module (ADR-20261219-5m2).
+    Devices *DeviceSource
 }
 ```
 

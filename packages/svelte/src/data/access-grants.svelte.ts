@@ -14,6 +14,7 @@ import {
 import { type DataFault, faultOf } from './fault';
 import {
   applyAccessSteps,
+  applyNodeControl,
   type Grant,
   type GrantsClient,
 } from './services/grants';
@@ -134,6 +135,21 @@ export class AccessGrants {
     ]);
   }
 
+  /**
+   * Lets a server above control this printer, or stops it. Resolves true when
+   * the writes landed and false when one was refused, with the fault in
+   * `error`.
+   */
+  setNodeControl(
+    deviceId: string,
+    subject: string,
+    on: boolean,
+  ): Promise<boolean> {
+    return this.#run(deviceId, subject, () =>
+      applyNodeControl(this.#client, deviceId, subject, on),
+    );
+  }
+
   /** Stops a read in flight. The page calls it when it leaves. */
   close(): void {
     this.#abort?.abort();
@@ -145,17 +161,29 @@ export class AccessGrants {
     subject: string,
     plan: (direct: DirectRelation[]) => readonly AccessStep[],
   ): Promise<boolean> {
-    const key = accessKey(deviceId, subject);
-    if (this.#busy.has(key)) return false;
+    if (this.busy(deviceId, subject)) return false;
 
     const steps = plan(this.direct(deviceId, subject));
     if (steps.length === 0) return false;
+
+    return this.#run(deviceId, subject, () =>
+      applyAccessSteps(this.#client, deviceId, subject, steps),
+    );
+  }
+
+  async #run(
+    deviceId: string,
+    subject: string,
+    apply: () => Promise<void>,
+  ): Promise<boolean> {
+    const key = accessKey(deviceId, subject);
+    if (this.#busy.has(key)) return false;
 
     this.#busy.add(key);
     this.#error = undefined;
     let refused: DataFault | undefined;
     try {
-      await applyAccessSteps(this.#client, deviceId, subject, steps);
+      await apply();
     } catch (thrown) {
       refused = faultOf(thrown);
     }

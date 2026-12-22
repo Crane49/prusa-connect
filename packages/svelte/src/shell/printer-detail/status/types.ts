@@ -56,6 +56,11 @@ export interface PrinterStatusPanelProps {
   /** Where the whole history is, which is the Info tab. */
   historyHref?: string | undefined;
   /**
+   * Where the shared folders are, which a printer of a server below prints
+   * from in place of an upload.
+   */
+  storageHref?: string | undefined;
+  /**
    * The picture of the plate behind one file on the printer, keyed by the path
    * the printer addresses it by. Absent for a file this server never sent.
    */

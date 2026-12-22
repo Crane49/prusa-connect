@@ -960,7 +960,7 @@ func Handlers(fleet Fleet) wirerpc.Methods {
 		return wirerpc.Methods{}
 	}
 
-	return withTransferStop(fleet, withCommandEnd(fleet, wirerpc.Methods{
+	return withRename(fleet, withTransferStop(fleet, withCommandEnd(fleet, wirerpc.Methods{
 		MethodList:    listHandler(fleet),
 		MethodGet:     getHandler(fleet),
 		MethodCommand: commandHandler(fleet),
@@ -973,7 +973,7 @@ func Handlers(fleet Fleet) wirerpc.Methods {
 		MethodPrintWithStartArgs: printHandler(fleet, MethodPrintWithStartArgs),
 
 		MethodJobHistory: jobHistoryHandler(fleet),
-	}))
+	})))
 }
 
 func listHandler(fleet Fleet) wirerpc.Handler {

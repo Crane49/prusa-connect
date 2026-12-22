@@ -270,6 +270,7 @@ func (e *device) render(
 		Firmware:        firmwareText(e.identity.Firmware),
 		Serial:          serialOf(e.identity),
 		UnitUID:         e.identity.UnitUID,
+		Source:          deviceSourceOf(e.identity.UnitUID),
 		Driver:          e.driver,
 		Connected:       e.connected(),
 		Departed:        departed,
@@ -361,6 +362,10 @@ func serialOf(identity connectorapi.Identity) string {
 // displayName is what a person reads in the listing until somebody renames the
 // printer, which is the model and the serial it reported.
 func displayName(id string, identity connectorapi.Identity) string {
+	if _, relative, sourced := sourcedOf(identity.UnitUID); sourced {
+		return sourcedFallbackName(identity, relative)
+	}
+
 	name := strings.TrimSpace(identity.Model + " " + serialOf(identity))
 	if name == "" {
 		name = id

@@ -184,6 +184,10 @@ type WriteMap struct {
 	// number counted from 0, and only to a device that declares the argument.
 	// It is empty for a command that takes no head.
 	ToolArg string
+	// Rename sends the new value as the name of the device, with the
+	// device.rename call of the host and no command. Verb and Arg are then
+	// empty.
+	Rename bool
 }
 
 // MethodMap says which command one method becomes and how the parameters of
@@ -210,6 +214,10 @@ type MethodMap struct {
 	// ActiveHeadOnly refuses the method on any head but the active one,
 	// because its command takes no head and acts on the active one.
 	ActiveHeadOnly bool
+	// History answers the method with a page of the device's job history,
+	// with the device.job_history call of the host and no command. Verb is
+	// then empty.
+	History bool
 
 	method *schema.Method
 }
@@ -296,6 +304,9 @@ type valueTable struct {
 	raw          map[string]json.RawMessage
 	fallRaw      json.RawMessage
 	duringJob    *jobValues
+	// reverse gives a value the word a device reports for it, where no word
+	// that converts to the value is spelt as the value.
+	reverse map[string]string
 }
 
 // jobValues are the values a table gives some words while a print runs. A
@@ -323,6 +334,9 @@ type enumDoc struct {
 	// PrinterNames are the names a printer knows for the values it names
 	// otherwise, such as FLEX for TPU.
 	PrinterNames map[string]string `json:"printerNames"`
+	// Reverse gives a value the word a server above writes for it, for a
+	// printer of a server below.
+	Reverse map[string]string `json:"reverse"`
 }
 
 type duringJobDoc struct {
@@ -358,6 +372,7 @@ type writeDoc struct {
 	NullAs  string `json:"nullAs"`
 	Round   bool   `json:"round"`
 	ToolArg string `json:"toolArg"`
+	Rename  bool   `json:"rename"`
 }
 
 type methodDoc struct {
@@ -369,6 +384,7 @@ type methodDoc struct {
 	RefuseIn       []string            `json:"refuseIn"`
 	NeedsOneOf     map[string][]string `json:"needsOneOf"`
 	ActiveHeadOnly bool                `json:"activeHeadOnly"`
+	History        bool                `json:"history"`
 }
 
 type argDoc struct {
@@ -472,6 +488,7 @@ func newValueTable(name string, declared enumDoc) *valueTable {
 		values:       declared.Values,
 		printerNames: declared.PrinterNames,
 		raw:          make(map[string]json.RawMessage, len(declared.Values)),
+		reverse:      declared.Reverse,
 	}
 
 	for from, to := range declared.Values {
@@ -499,6 +516,32 @@ func newValueTable(name string, declared enumDoc) *valueTable {
 	}
 
 	return table
+}
+
+// printerStateTable is the "enums" entry that converts the word a printer
+// reports at /state into a value of PrinterState.
+const printerStateTable = "printerState"
+
+// PrinterState converts the word a printer reports at /state into a value of
+// PrinterState, as Printer1.state carries it with no print running. It is
+// empty for an empty word.
+func (m *Mapping) PrinterState(word string) string {
+	table, ok := m.enums[printerStateTable]
+	if !ok || word == "" {
+		return ""
+	}
+
+	raw, ok := table.convert(jsonString(word), false, nil)
+	if !ok {
+		return ""
+	}
+
+	value, err := schema.ReadString(raw)
+	if err != nil {
+		return ""
+	}
+
+	return value
 }
 
 // readInterface builds an InterfaceMap from one interface of the file. It
@@ -620,7 +663,7 @@ func (m *Mapping) readProperty(
 
 		mapped.Write = &WriteMap{
 			Verb: doc.Write.Verb, Arg: doc.Write.Arg, NullAs: doc.Write.NullAs, Round: doc.Write.Round,
-			ToolArg: doc.Write.ToolArg,
+			ToolArg: doc.Write.ToolArg, Rename: doc.Write.Rename,
 		}
 	}
 
@@ -696,7 +739,7 @@ func (m *Mapping) readMethod(
 
 	mapped := &MethodMap{
 		Name: name, Verb: doc.Verb, Note: doc.Note, OnlyIn: doc.OnlyIn, RefuseIn: doc.RefuseIn,
-		ActiveHeadOnly: doc.ActiveHeadOnly, method: method,
+		ActiveHeadOnly: doc.ActiveHeadOnly, History: doc.History, method: method,
 	}
 
 	where := string(definition.Name()) + "." + string(name)

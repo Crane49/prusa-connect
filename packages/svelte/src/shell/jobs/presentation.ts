@@ -54,6 +54,7 @@ const rowOf = (printer: JobsPrinter, record: JobRecord): JobRow => ({
   }),
   printerId: printer.id,
   printerName: printer.name,
+  printerSource: printer.source,
   progress: record.progress,
   started: record.started,
   durationSeconds: spanOf(record),

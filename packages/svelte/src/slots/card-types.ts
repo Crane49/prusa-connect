@@ -46,6 +46,16 @@ export type CardSetting =
       readonly default: string;
     })
   | (SettingBase & {
+      /**
+       * One server: `local` for this one, or a server below by its path
+       * joined by slashes, which takes every server under it too. Only the
+       * core's own cards declare it; the manifest of a module cannot, so the
+       * published schema never carries it.
+       */
+      readonly kind: 'server';
+      readonly default: string;
+    })
+  | (SettingBase & {
       /** A list of printers, by their ids. */
       readonly kind: 'printers';
       readonly default: readonly string[];

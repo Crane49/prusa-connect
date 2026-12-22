@@ -184,6 +184,30 @@ const source = (printers: JobsPrinter[], read = true): JobsSource => ({
 /** Every printer answered. */
 export const jobsRead = (): JobsSource => source(printersWith(recordsFor));
 
+/**
+ * Every printer answered, and two of them are printers of the servers below,
+ * named like one of this server.
+ */
+export const jobsReadWithServersBelow = (): JobsSource => {
+  const read = jobsRead();
+
+  return {
+    ...read,
+    printers: read.printers.map((printer) => {
+      if (printer.id === 'prn-xl') return { ...printer, source: ['brno'] };
+      if (printer.id === 'prn-mini') {
+        return {
+          ...printer,
+          name: 'MK4S, print farm rack 3',
+          source: ['brno', 'zabovresky'],
+        };
+      }
+
+      return printer;
+    }),
+  };
+};
+
 /** A fresh instance: printers registered, nothing printed yet. */
 export const nothingPrinted = (): JobsSource => source(printersWith(() => []));
 
