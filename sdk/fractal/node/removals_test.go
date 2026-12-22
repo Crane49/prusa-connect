@@ -17,6 +17,7 @@ import (
 type savedRemovals struct {
 	mu    sync.Mutex
 	saved []fractal.LOS
+	saves int
 }
 
 // LoadRemovals returns the removals saved last.
@@ -31,6 +32,7 @@ func (s *savedRemovals) SaveRemovals(removals []fractal.LOS) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.saved = slices.Clone(removals)
+	s.saves++
 	return nil
 }
 
@@ -145,6 +147,52 @@ func TestARemovalPastTheBoundIsForgottenWithAWarning(t *testing.T) {
 			"so a node above that missed it keeps the removed node")
 		if !slices.Equal(warned, []slog.Level{slog.LevelWarn}) {
 			t.Errorf("the node logged the forgotten removal at %v, want one warning", warned)
+		}
+	})
+}
+
+// Saves returns how many times the removals were saved.
+func (s *savedRemovals) Saves() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saves
+}
+
+// TestARemovalHeldAlreadyIsNotSavedAgain: a node below sends again a removal
+// this node holds, as it does on every RBR. The node forwards it and writes
+// nothing to its store.
+func TestARemovalHeldAlreadyIsNotSavedAgain(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		store := &savedRemovals{}
+		binding := &recordBinding{}
+		n, err := node.New(node.Config{
+			Binding:    binding,
+			Admissions: children{printerID},
+			Removals:   store,
+			Path:       brnoPath,
+		})
+		if err != nil {
+			t.Fatalf("build the node: %v", err)
+		}
+		if err = n.Start(t.Context()); err != nil {
+			t.Fatalf("start the node: %v", err)
+		}
+		t.Cleanup(func() { _ = n.Close() })
+
+		removal := encode(t, fractal.LOS{
+			Version: fractal.Version, Sender: printerPath, Child: "extruder-1", Removed: true,
+		})
+		for range 2 {
+			n.Deliver(t.Context(), node.Inbound{Kind: fractal.KindLOS, Payload: removal, From: printerID})
+		}
+		synctest.Wait()
+
+		if forwarded := len(binding.OfKind(fractal.KindLOS)); forwarded != 2 {
+			t.Errorf("the node forwarded %d LOS, want both", forwarded)
+		}
+		if saves := store.Saves(); saves != 1 {
+			t.Errorf("the node saved the removals %d times, want once", saves)
 		}
 	})
 }

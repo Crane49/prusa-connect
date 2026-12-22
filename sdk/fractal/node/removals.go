@@ -65,13 +65,16 @@ func (r *removals) load(path fractal.NodePath) {
 	r.publishLocked()
 }
 
-// add keeps one removal. A removal of the same node replaces the older one.
+// add keeps one removal. A removal of a node it already holds changes nothing
+// and saves nothing, as a node below sends each one again on every RBR.
 func (r *removals) add(ctx context.Context, los fractal.LOS) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.order = slices.DeleteFunc(r.order, func(m fractal.LOS) bool {
+	if slices.ContainsFunc(r.order, func(m fractal.LOS) bool {
 		return m.Sender == los.Sender && m.Child == los.Child
-	})
+	}) {
+		return
+	}
 	r.order = append(r.order, los)
 	r.trimLocked(ctx)
 	r.changedLocked(ctx)
@@ -127,9 +130,9 @@ func (r *removals) trimLocked(ctx context.Context) {
 		return
 	}
 	for _, m := range r.order[:over] {
-		gone, _ := m.Affected()
 		r.log.WarnContext(ctx, "the node keeps too many removals of nodes below and forgot the oldest, "+
-			"so a node above that missed it keeps the removed node", "node", gone, "limit", maxRemovals)
+			"so a node above that missed it keeps the removed node",
+			"sender", m.Sender, "child", m.Child, "limit", maxRemovals)
 	}
 	r.order = slices.Delete(r.order, 0, over)
 }
