@@ -1184,6 +1184,7 @@
   "printers.progressLabel": "Průběh: {name}",
   "printers.remove.confirm": "Odebrat",
   "printers.remove.note": "Tiskárna {name} zmizí ze seznamu a všechny její otevřené relace se zavřou. Tisky, protokol příkazů a oprávnění zůstanou čitelné pod identifikátorem, pod kterým byly založeny. Nelze to vrátit.",
+  "printers.remove.sourcedNote": "Tiskárna {name} zmizí ze seznamu tohoto serveru. Server {path} si ji ponechá, a pokud ji {path} znovu ohlásí, připojí se jako nová tiskárna. Tisky a protokol příkazů zůstanou čitelné pod identifikátorem, pod kterým byly uloženy, a tento krok nelze vrátit.",
   "printers.remove.title": "Odebrat {name}?",
   "printers.retired": "Vyřazené",
   "printers.retired.empty.heading": "Žádné vyřazené tiskárny",

@@ -35,6 +35,7 @@
   "printers.progressLabel": "{name} progress",
   "printers.remove.confirm": "Remove",
   "printers.remove.note": "This takes {name} off the listing and closes any session it has open. The prints, the command log and the grants stay readable under the id they were filed on, and this cannot be undone.",
+  "printers.remove.sourcedNote": "This takes {name} off this server's listing. The server {path} keeps it, and if {path} reports it again, it joins as a new printer. The prints and the command log stay readable under the id they were filed on, and this cannot be undone.",
   "printers.remove.title": "Remove {name}?",
   "printers.retired": "Retired",
   "printers.retired.empty.heading": "No retired printers",

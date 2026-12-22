@@ -7,4 +7,4 @@
 - While this server joins a server above, a printer of this server offers a switch on its Access card that lets the servers above control it. It is off by default
 
 ### Changed
-- The page of a printer of a server below that no longer reports offers Remove, which takes it off this server only.
+- A printer of a server below that no longer reports offers Remove on its page and its card, which takes it off this server only.

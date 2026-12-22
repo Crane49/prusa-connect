@@ -230,6 +230,26 @@ describe('PrinterCard', () => {
     expect(await openActions()).toEqual(['Pause', 'Stop print']);
   });
 
+  it('says a server below keeps a printer of it that is removed here', async () => {
+    await render(PrinterCard, {
+      props: {
+        row: row({ state: 'READY', source: ['brno', 'zabovresky'] }),
+        shows: everything,
+      },
+    });
+
+    await openActions();
+    await page.getByRole('menuitem', { name: 'Remove printer' }).click();
+
+    await expect
+      .element(
+        page.getByText('The server brno › zabovresky keeps it', {
+          exact: false,
+        }),
+      )
+      .toBeVisible();
+  });
+
   it('offers neither Pause nor Stop for a printer that is ready', async () => {
     await render(PrinterCard, {
       props: { row: row({ state: 'READY' }), shows: everything },

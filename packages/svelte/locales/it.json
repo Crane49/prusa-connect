@@ -399,6 +399,7 @@
   "printerDetailInfo.danger.sourced": "Questa stampante appartiene al server {path}. Rimuovila lì. Qui si può rimuovere solo dopo che questo server ha perso il contatto con essa.",
   "printerDetailInfo.danger.sourcedExplain": "{name} appartiene al server {path} e questo server ha perso il contatto con essa. Rimuovila qui se lì non c'è più. Resta su {path} e, se {path} la annuncia di nuovo, si unisce come nuova stampante.",
   "printerDetailInfo.danger.sourcedDetail": "{name} scompare dall'elenco di questo server. Il server {path} la conserva. Le stampe e il registro dei comandi restano leggibili con l'id con cui sono state archiviate, e l'operazione non si può annullare.",
+  "printers.remove.sourcedNote": "{name} scompare dall'elenco di questo server. Il server {path} la conserva e, se {path} la annuncia di nuovo, si unisce come nuova stampante. Le stampe e il registro dei comandi restano leggibili con l'id con cui sono state archiviate, e l'operazione non si può annullare.",
   "printerDetailInfo.name.notSent": "Il server {server} non invia il nome di questa stampante. Aggiorna il server per rinominarla da qui.",
   "printerAccess.parentControl": "Consenti il controllo dai server superiori ({parent} e tutti i server sopra di esso)",
   "printerDetailStatus.shared.heading": "Stampa un file",
