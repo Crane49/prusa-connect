@@ -122,9 +122,16 @@ ADR-20261219-3jt.
     server below it, and the match ignores case. The filter runs inside the listing
     query, as every filter of that endpoint does. The `sort` parameter takes
     `source`, which orders by the path.
-16. Retire on a device from a source is refused with the fault
-    `DEVICE_SOURCED`. The printer belongs to the server that holds it, and it
-    is removed there.
+16. Retire on a device from a source whose session is open is refused with
+    the fault `DEVICE_SOURCED`. The printer belongs to the server that holds
+    it, and it is removed there. A device from a source whose session has
+    ended may be retired by a person, with the reason `removed_by_operator`.
+    A module that restarted does not know which keys it announced before, so
+    a printer removed below in the meantime gets no `gone`. This server cannot
+    tell that printer from one that is only switched off. The retirement
+    reaches this server only: the server below keeps the printer, and an
+    announce of its key arrives as a new device. Its grants stay, as for a
+    printer of this server retired by a person.
 
 ### rename
 
@@ -198,6 +205,7 @@ ADR-20261219-3jt.
 | 13 | `TestAnUninstalledLinkRetiresItsPrinters`, `TestAnUninstallRetiresAPrinterWhoseEntryWasDropped` | exists |
 | 15 | `TestTheListingFiltersAndOrdersBySource`, `TestTheSourceFilterTellsAPrinterFromASourceFromALocalOne` | exists |
 | 16 | `TestAPrinterFromASourceIsNotRetiredByAPerson`, and `make error-codes-check` | exists |
+| 16 | `TestAPrinterFromASourceThatDoesNotReportIsRetiredByAPerson` | exists |
 | 17, 19 | `TestARenameOfAPrinterFromASourceGoesToItsServer`, `TestARefusedRenameOfAPrinterFromASourceIsAFault` | exists |
 | 17 | `TestTheNameOfAPrinterFromASourceIsBounded` | exists |
 | 21 | `TestAPrinterFromASourceBringsTheHistoryItDoesNotHold` | exists |
@@ -215,6 +223,7 @@ ADR-20261219-3jt.
 | a new wire contract for remote devices | the driver contract already carries state, commands and files |
 | a remote printer waits for approval on each server | the server below already admitted it, and a fleet of hundreds would need a click per printer |
 | a remote printer stays on the list when its server is revoked | it can never report again, so it is the case retirement exists for |
+| a person retires a printer from a source only after some time away | no wait tells a removed printer from one switched off, and a mistake costs only a new device id |
 | the id is the node id of the printer | an id is minted here for every device, and a unit id already binds a machine to it |
 
 ## open items

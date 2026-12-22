@@ -1097,8 +1097,8 @@
     {
       "code": "core.printer/DEVICE_SOURCED",
       "status": 409,
-      "summary": "The printer belongs to another server, so it cannot be removed from this one",
-      "action": "Remove the printer on the server that holds it. Its record names that server under source.path, and this server retires it when that server says it is gone.",
+      "summary": "The printer belongs to another server and is reporting, so it cannot be removed from this one",
+      "action": "Remove the printer on the server that holds it. Its record names that server under source.path, and this server retires it when that server says it is gone. Once the printer stops reporting, it can be removed here too.",
       "retryable": false,
       "redacted": false,
       "params": []

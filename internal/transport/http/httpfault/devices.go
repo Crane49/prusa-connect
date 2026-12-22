@@ -24,20 +24,22 @@ func DeviceResident() *fault.Fault {
 // CodeDeviceResident names the code for a retirement of a resident printer.
 func CodeDeviceResident() fault.Code { return deviceResident.Code() }
 
-// A printer another server holds is refused a retirement here, because it
-// belongs to that server and is removed there (ADR-20261219-5m2 rule 16).
+// A printer another server holds is refused a retirement here while it
+// reports, because it belongs to that server and is removed there
+// (ADR-20261219-5m2 rule 16).
 var deviceSourced = fault.Register(
 	fault.DomainPrinter(), "DEVICE_SOURCED", http.StatusConflict, fault.Document(
-		"The printer belongs to another server, so it cannot be removed from this one",
+		"The printer belongs to another server and is reporting, so it cannot be removed from this one",
 		"Remove the printer on the server that holds it. Its record names that server under source.path, "+
-			"and this server retires it when that server says it is gone.",
+			"and this server retires it when that server says it is gone. "+
+			"Once the printer stops reporting, it can be removed here too.",
 		fault.RetryNever,
 		fault.ShowDetail,
 	))
 
 // DeviceSourced reports a retirement of a printer another server holds.
 func DeviceSourced() *fault.Fault {
-	return deviceSourced.New("the printer belongs to another server and is removed there")
+	return deviceSourced.New("the printer belongs to another server and is removed there while it reports")
 }
 
 // CodeDeviceSourced names the code for a retirement of a printer another

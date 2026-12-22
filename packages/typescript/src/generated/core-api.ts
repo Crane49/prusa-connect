@@ -848,7 +848,7 @@ export interface paths {
          *
          *     A printer that runs this server has `resident: true` on its record, and its retirement is refused with DEVICE_RESIDENT. Its driver would connect again at once, and the machine would come back under a new id.
          *
-         *     A printer another server holds has `source` on its record, and its retirement is refused with DEVICE_SOURCED. It is removed on the server that holds it, and this server retires it with the reason `removed_at_source` when that server says it is gone.
+         *     A printer another server holds has `source` on its record, and its retirement is refused with DEVICE_SOURCED while it reports. It is removed on the server that holds it, and this server retires it with the reason `removed_at_source` when that server says it is gone. One that does not report, because `departure` is set on its record, is retired here with the reason `removed_by_operator`, for a printer that server removed without this server hearing of it. That server keeps it, and a printer it announces again arrives here as a new device.
          */
         delete: operations["retire-device"];
         options?: never;

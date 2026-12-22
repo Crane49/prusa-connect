@@ -968,13 +968,13 @@ The printer runs this server, so it cannot be removed from it.
 
 ### `core.printer/DEVICE_SOURCED` {#core-printer-device-sourced}
 
-The printer belongs to another server, so it cannot be removed from this one.
+The printer belongs to another server and is reporting, so it cannot be removed from this one.
 
 - **status** `409`
 - **retryable** no
 - **occurrence detail** shown
 - **parameters** none
-- **what to do** Remove the printer on the server that holds it. Its record names that server under source.path, and this server retires it when that server says it is gone.
+- **what to do** Remove the printer on the server that holds it. Its record names that server under source.path, and this server retires it when that server says it is gone. Once the printer stops reporting, it can be removed here too.
 
 ### `core.printer/FILE_CHANGE_REFUSED` {#core-printer-file-change-refused}
 
