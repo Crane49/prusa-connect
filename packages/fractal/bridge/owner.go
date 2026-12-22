@@ -50,6 +50,14 @@ func (o *owner) Desire(ctx context.Context, props fractal.Props) (fractal.Props,
 			return nil, fmt.Errorf("%w: %s.%s", schema.ErrUnknownProperty, o.iface.Name, name)
 		}
 
+		if mapped.Write.Rename {
+			if err := o.rename(ctx, value); err != nil {
+				return nil, err
+			}
+
+			continue
+		}
+
 		text, rendered := argumentFor(mapped, value)
 		if !rendered {
 			return nil, fmt.Errorf("%w: %s.%s", schema.ErrWrongType, o.iface.Name, name)
@@ -76,6 +84,39 @@ func (o *owner) Desire(ctx context.Context, props fractal.Props) (fractal.Props,
 
 	//nolint:nilnil // no property changed here: the device reports its own value.
 	return nil, nil
+}
+
+// rename gives the device of this instance the requested name. Null takes the
+// name off. A host without device.rename refuses it with CodeCommandUnknown.
+func (o *owner) rename(ctx context.Context, value json.RawMessage) error {
+	name := ""
+	if !schema.IsNull(value) {
+		if err := json.Unmarshal(value, &name); err != nil {
+			return fmt.Errorf("%w: %s: %w", schema.ErrWrongType, o.iface.Name, err)
+		}
+	}
+
+	if _, held := o.bridge.device(o.device); !held {
+		return answerWith(CodeDeviceGone)
+	}
+
+	renamer, ok := o.bridge.fleet.(deviceapi.Renamer)
+	if !ok {
+		return answerWith(CodeCommandUnknown)
+	}
+
+	err := renamer.Rename(ctx, deviceapi.RenameParams{Principal: o.bridge.principal(""), ID: o.device, Name: name})
+	if errors.Is(err, deviceapi.ErrNotServed) {
+		return answerWith(CodeCommandUnknown)
+	}
+
+	if err != nil {
+		o.bridge.log.WarnContext(ctx, "a rename was refused", "device", o.device, "error", err.Error())
+
+		return failure(err)
+	}
+
+	return nil
 }
 
 // declares reports whether the device lists one argument of a verb among its
@@ -152,6 +193,16 @@ func (o *owner) Invoke(ctx context.Context, call fractalnode.Call) (json.RawMess
 	// a state rule would refuse a printer that is gone as BLOCKED.
 	if !o.bridge.listed(o.device) {
 		return nil, answerWith(CodeDeviceGone)
+	}
+
+	if mapped.History {
+		return o.history(ctx, call.Params)
+	}
+
+	// The node of a printer that is away keeps running, so the servers above
+	// read that it is away. Its last state allows nothing now.
+	if device, _ := o.bridge.device(o.device); !device.Connected {
+		return nil, answerWith(CodePrinterUnreachable)
 	}
 
 	if o.bridge.files != nil {

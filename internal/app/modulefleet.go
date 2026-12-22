@@ -66,6 +66,7 @@ type moduleDevices interface {
 	StartSend(
 		ctx context.Context, principal, id string, request httpapi.DevicePrint, acceptWithin time.Duration,
 	) (httpapi.DevicePrintResult, error)
+	RenameFromAbove(ctx context.Context, principal, id, name string) (string, error)
 }
 
 // moduleFleets binds an instance to the fleet it may read.

@@ -132,7 +132,7 @@ One file describes one interface and may declare enumerations. An enumeration de
 	  ]
 	}
 
-"exposure" is "upward", "downward" or "both". "access" is "ro" or "rw". A type is "string", "int", "float", "bool" or a declared enumeration. "nullable" and "optional" default to false. A method with no "returns" returns nothing. An RPC sends parameters in the order the file lists them.
+"exposure" is "upward", "downward" or "both". "access" is "ro" or "rw". A type is "string", "int", "float", "bool" or a declared enumeration. "nullable" and "optional" default to false. A method with no "returns" returns nothing. An RPC sends parameters in the order the file lists them. A method may have a "description", text for a person that says what the method returns. Load checks nothing in it and keeps none of it.
 
 The values each type accepts:
 

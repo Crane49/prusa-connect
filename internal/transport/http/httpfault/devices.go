@@ -24,6 +24,26 @@ func DeviceResident() *fault.Fault {
 // CodeDeviceResident names the code for a retirement of a resident printer.
 func CodeDeviceResident() fault.Code { return deviceResident.Code() }
 
+// A printer another server holds is refused a retirement here, because it
+// belongs to that server and is removed there (ADR-20261219-5m2 rule 16).
+var deviceSourced = fault.Register(
+	fault.DomainPrinter(), "DEVICE_SOURCED", http.StatusConflict, fault.Document(
+		"The printer belongs to another server, so it cannot be removed from this one",
+		"Remove the printer on the server that holds it. Its record names that server under source.path, "+
+			"and this server retires it when that server says it is gone.",
+		fault.RetryNever,
+		fault.ShowDetail,
+	))
+
+// DeviceSourced reports a retirement of a printer another server holds.
+func DeviceSourced() *fault.Fault {
+	return deviceSourced.New("the printer belongs to another server and is removed there")
+}
+
+// CodeDeviceSourced names the code for a retirement of a printer another
+// server holds.
+func CodeDeviceSourced() fault.Code { return deviceSourced.Code() }
+
 // A read of a printer folder that ran out of time: the driver's command
 // deadline ran out or the read outlived its bound. Nothing about the folder is
 // known, and asking again is safe because a listing changes nothing. The app

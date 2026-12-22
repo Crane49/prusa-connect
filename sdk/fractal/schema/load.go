@@ -90,11 +90,12 @@ type propJSON struct {
 	Nullable bool   `json:"nullable,omitempty"`
 }
 
-// methodJSON is one declared method.
+// methodJSON is one declared method. Description is read and not kept.
 type methodJSON struct {
-	Name    string      `json:"name"`
-	Params  []paramJSON `json:"params,omitempty"`
-	Returns string      `json:"returns,omitempty"`
+	Name        string      `json:"name"`
+	Description string      `json:"description,omitempty"`
+	Params      []paramJSON `json:"params,omitempty"`
+	Returns     string      `json:"returns,omitempty"`
 }
 
 // paramJSON is one declared parameter.

@@ -70,6 +70,7 @@ func Capabilities() []string {
 		deviceapi.MethodApprove, deviceapi.MethodJobs, deviceapi.MethodFiles,
 		deviceapi.MethodPrint, deviceapi.MethodSend, deviceapi.MethodJobHistory,
 		deviceapi.MethodCommandUntilEnd, deviceapi.MethodStopTransfer, deviceapi.MethodPrintWithStartArgs,
+		deviceapi.MethodRename,
 		storageapi.MethodStat, storageapi.MethodRead, storageapi.MethodList,
 		storageapi.MethodFetch, storageapi.MethodWrite, storageapi.MethodMove,
 		cameraapi.MethodAccept,
@@ -79,6 +80,7 @@ func Capabilities() []string {
 		routesapi.MethodCall,
 	}
 	methods = append(methods, driverwire.HostMethods()...)
+	methods = append(methods, driverwire.SourceMethods()...)
 
 	out := make([]string, 0, len(methods))
 	for _, method := range methods {

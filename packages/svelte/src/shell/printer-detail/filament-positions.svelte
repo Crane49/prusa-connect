@@ -16,11 +16,14 @@
     device,
     telemetry,
     only,
+    disabledReason,
   }: {
     device: Device;
     telemetry: TelemetrySource;
     /** The one tool to draw, in a row that already names it. */
     only?: string | undefined;
+    /** Why the person here may not set a material, which shuts every chip. */
+    disabledReason?: string | undefined;
   } = $props();
 
   // A printer that reports no tool is drawn with head 0 only when it takes
@@ -84,6 +87,7 @@
       toolId={row.id}
       {position}
       bare={only !== undefined}
+      {disabledReason}
       {...reading}
     />
   {:else}

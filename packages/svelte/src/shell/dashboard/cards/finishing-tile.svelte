@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import { formatDate, formatDuration } from '../../../i18n';
-  import { EmptyState, TilePanel } from '../../../primitives';
+  import { EmptyState, SourcePath, TilePanel } from '../../../primitives';
   import HourglassIcon from '@lucide/svelte/icons/hourglass';
 
   import { jobFallbackOf, printActivityOf } from '../../printers/presentation';
@@ -73,9 +73,12 @@
               class="flex flex-col gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span class="flex items-baseline justify-between gap-3">
-                <span class="min-w-0 truncate text-sm font-medium"
-                  >{view.name}</span
-                >
+                <span class="flex min-w-0 items-baseline gap-2">
+                  <span class="min-w-0 truncate text-sm font-medium"
+                    >{view.name}</span
+                  >
+                  <SourcePath path={view.source} class="flex-1" />
+                </span>
                 <span
                   class="shrink-0 font-mono text-sm font-semibold tabular-nums"
                 >

@@ -9,7 +9,11 @@
 // product's shape for the screen and not one the library declares.
 import type { PrusaConnect, StreamEvent } from '@prusa/connect';
 import { DEVICE_JOB_EVENTS, faultOf } from '@prusa/connect-ui/data';
-import type { Device, ReadonlyFleet } from '@prusa/connect-ui/domain';
+import {
+  type Device,
+  type ReadonlyFleet,
+  sourcePathOf,
+} from '@prusa/connect-ui/domain';
 import type { JobRecord, JobsPrinter } from '@prusa/connect-ui/shell';
 
 /** How many prints one page of the read asks for. It is the core's cap. */
@@ -167,11 +171,16 @@ export class Jobs {
       grouped[job.device_id] = list;
     }
 
-    return Object.entries(grouped).map(([id, jobs]) => ({
-      id,
-      name: byId[id]?.name ?? id,
-      jobs: read ? jobs : undefined,
-    }));
+    return Object.entries(grouped).map(([id, jobs]) => {
+      const device = byId[id];
+
+      return {
+        id,
+        name: device?.name ?? id,
+        source: device === undefined ? undefined : sourcePathOf(device),
+        jobs: read ? jobs : undefined,
+      };
+    });
   }
 
   get loading(): boolean {

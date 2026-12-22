@@ -13,6 +13,7 @@
     FileThumbnail,
     PrinterGlyphIcon,
     RowList,
+    SourcePath,
   } from '../../primitives';
   import { stateBadgeVariant } from '../printers/presentation';
   import JobsRowActions from './jobs-row-actions.svelte';
@@ -66,6 +67,9 @@
         <span class="min-w-0 truncate">{row.printerName}</span>
       </a>
     {/snippet}
+    {#snippet source()}
+      <SourcePath path={row.printerSource} />
+    {/snippet}
     {#snippet moduleValues()}
       <!-- A module's values, each named by its column's heading. -->
       {#each columns as column (column.id)}
@@ -95,6 +99,9 @@
       secondaryValues={[
         shows('state') ? state : undefined,
         shows('printer') ? printer : undefined,
+        shows('printer') && row.printerSource !== undefined
+          ? source
+          : undefined,
         shows('started') ? formatDateTime(row.started) : undefined,
         shows('duration') ? span(row) : undefined,
         shows('progress') ? formatUnit(row.progress, '%') : undefined,

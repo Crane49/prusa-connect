@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { START_PRINT_VERB } from '../../data/services/print';
 import { STATE_PATH } from '../../domain';
-import { fakeDevice } from '../../test/fakes';
+import { fakeDevice, fakeRemoteDevice } from '../../test/fakes';
 import type { Device, StateTransition } from '../../domain';
 import {
   FREE_STATES,
@@ -165,6 +165,54 @@ describe('printTargetOf', () => {
     expect(
       printTargetOf(printerOf('one', 'FINISHED'), { transitions: other }).ready,
     ).toBe(false);
+  });
+});
+
+describe('printTargetOf a printer of a server below', () => {
+  const below = (over: Partial<Device> = {}): Device => {
+    const device = fakeRemoteDevice('below', ['brno', 'zabovresky']);
+
+    return {
+      ...device,
+      capabilities: [START_PRINT_VERB],
+      state: { ...device.state, [STATE_PATH]: 'IDLE' },
+      ...over,
+    };
+  };
+
+  it('carries the path of the servers down to it', () => {
+    expect(printTargetOf(below()).source).toEqual(['brno', 'zabovresky']);
+    expect(printTargetOf(printerOf('here', 'IDLE')).source).toBeUndefined();
+  });
+
+  it('offers a file of a shared folder', () => {
+    expect(printTargetOf(below(), { unshared: false }).ready).toBe(true);
+  });
+
+  it('refuses a file outside a shared folder, and names the server', () => {
+    const target = printTargetOf(below(), { unshared: true });
+
+    expect(target.ready).toBe(false);
+    expect(target.reasonKey).toBe(REASON_KEY.notShared);
+    expect(target.reasonServer).toBe('zabovresky');
+  });
+
+  it('still offers a printer of this server a file outside a shared folder', () => {
+    expect(
+      printTargetOf(printerOf('here', 'IDLE'), { unshared: true }).ready,
+    ).toBe(true);
+  });
+
+  it('names the server that refuses control from above', () => {
+    const device = below();
+    const target = printTargetOf({
+      ...device,
+      state: { ...device.state, '/remote/control': false },
+    });
+
+    expect(target.ready).toBe(false);
+    expect(target.reasonKey).toBe('command.refused.remoteControl');
+    expect(target.reasonServer).toBe('zabovresky');
   });
 });
 

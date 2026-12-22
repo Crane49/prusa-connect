@@ -112,6 +112,7 @@ const fits = (setting: CardSetting, value: unknown): boolean => {
     case 'printer':
     case 'tag':
     case 'camera':
+    case 'server':
       return typeof value === 'string' && bytesOf(value) <= 256;
     case 'printers':
       return distinctTexts(value, MAX_PRINTERS);

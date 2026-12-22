@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/prusa3d/fractal-link/bridge"
 	"github.com/prusa3d/fractal-link/files"
@@ -237,16 +236,22 @@ func (t *tree) listBelow(ctx context.Context, at storeAddress) ([]byte, error) {
 		return nil, errors.New("this server is not serving yet")
 	}
 
-	res, err := node.Call(ctx, fractalnode.CallRequest{
+	return listStore(ctx, node, fractalfiles.InterfaceName, at)
+}
+
+// listStore calls List on iface, ContentStore1 or PrinterStorage1, of a node
+// below through node and returns the listing it answered, checked against its
+// identity.
+func listStore(ctx context.Context, node caller, iface fractal.InterfaceName, at storeAddress) ([]byte, error) {
+	res, err := callFractalMethod(ctx, node, fractalnode.CallRequest{
 		Target:    at.node,
-		Interface: fractalfiles.InterfaceName,
+		Interface: iface,
 		Instance:  at.instance,
 		Method:    "List",
 		Params:    []json.RawMessage{json.RawMessage(strconv.Quote(at.id.Text()))},
-		Expires:   fractal.TimestampOf(time.Now().Add(callBudget)),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("call List: %w", err)
+		return nil, err
 	}
 
 	if res.Error != nil {

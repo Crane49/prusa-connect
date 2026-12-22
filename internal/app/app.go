@@ -466,6 +466,11 @@ func serveOver(
 	fleet.dropCameras = cameraBook.withdraw
 	fleet.cameras = cameraPlane.Cameras
 
+	// The printers a link module announces arrive through the fleet, so the
+	// door is bound before the first reconcile starts a link. It retires
+	// them through the cameras too, which is why it is bound after them.
+	supervision.sources.bind(store, supervision.host, fleet, logger)
+
 	// The graph a module asks about somebody it has served. It is the same
 	// store every other permission check reaches.
 	supervision.accessors.bind(graph)
@@ -497,6 +502,11 @@ func serveOver(
 	if err = reconcileDeclared(ctx, logger, core, store, cameraBook, opts.ConfigPath); err != nil {
 		return err
 	}
+
+	// After the first reconcile, so the list it is handed is the one this
+	// start converged on. A link uninstalled while the server was stopped
+	// has its printers retired here.
+	store.WatchDeviceSources(ctx, supervision.sources)
 
 	who, err := identityFor(ctx, core, host, supervision, mode, logger)
 	if err != nil {

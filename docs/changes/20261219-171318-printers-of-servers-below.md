@@ -1,0 +1,56 @@
+### Added
+- [sdk] A link module can announce and withdraw printers with the `device.announce` and `device.withdraw` wire calls. A driver session can take a rename of its printer through the optional `Renamer` part.
+- [sdk] A link module declares the verbs its printers may accept in a `devices` block of its manifest, and the install records it.
+- [sdk] A link module announces and withdraws its devices with `driverwire.Module.Announce` and `Withdraw`, and a host answers both with `driverwire.SourceHandlers`. A module session that implements `Renamer` now takes a rename over the wire with `driver.rename`.
+- A device record in `GET /api/v1/devices` may carry `source`, the path of the server below that holds the printer.
+- The printers a link module announces are listed in `GET /api/v1/devices` with no owner and with `source` set. The listing filters and orders them by `source`, and a person cannot retire one: the server refuses with `DEVICE_SOURCED`.
+- [sdk] `sdk/fractal/prusa` has seven new interfaces of a printer on a server below: `DeviceName1`, `Presence1`, `RemoteControl1`, `PrintHistory1`, `PrintFile1`, `PrintOutcome1` and `PrinterStorage1`, with the enumeration `HistoryOutcome`.
+- [sdk] The schema of a Fractal interface may describe a method with `description`.
+- The Fractal module keeps a copy of the printer interfaces of every server below, whatever `shadow.patterns` selects.
+- A server with the Fractal module shows the printers of every server below it among its own printers, and sends them commands. The server that holds a printer decides whether a command runs.
+- [sdk] A module can rename a device with the `device.rename` wire call of `sdk/deviceapi`.
+- The Fractal module publishes the name of each printer and whether it is connected to the server above. The server above can rename a printer.
+- The Fractal module tells the server above whether your server lets it operate each printer.
+- The Files tab of a printer of a server below lists the files on the printer, read-only, when that server publishes its storage as `PrinterStorage1` on the printer node.
+- [sdk] A driver session can carry the history of its device through the optional `HistorySource` part, and `driver.history` carries a page of it over the wire.
+- [sdk] `sdk/fractal/prusa` reads and writes the page `PrintHistory1.List` returns with `HistoryPage`.
+- A printer of a server below brings the prints that ended there before it arrived into the job history of this server, once.
+- The Fractal module publishes the job history of each printer as `PrintHistory1`, the file of its print as `PrintFile1` and how the print ended as `PrintOutcome1`. It reads them from the printers of the servers below.
+- The Fractal module publishes each storage of a printer as `PrinterStorage1` on the node of the printer, so the server above lists its files and prints them. The module now requires `core-device.files`.
+- [sdk] A driver module reports changes of the files of a session with the `driver.files_changed` wire call. The host takes them as it takes the file changes of a local driver.
+- The Files tab of a printer of a server below shows a change of the files on the printer without a refresh. The Fractal module now requires `core-driver.files_changed`.
+- [sdk] `driverwire.WithdrawParams` carries `Here`, and the host refuses an announce whose key names no server between here and the device, and file changes a session cannot list. It also refuses a file change whose path leaves its storage, and a module logs the refusal of an older host once.
+- [sdk] A Fractal node that revokes a child removes it from every shadow above with `LOS.removed`.
+- The printer switcher, the Jobs page, the print dialog and dashboard cards show the server path of a printer of a server below. The print dialog refuses such a printer a file outside a shared folder, and it takes no upload or delete. The dialog gives the reason.
+- A print on a printer of a server below shows its file, and how it ended, on the servers above.
+
+### Changed
+- A printer of a server below offers no upload. Its Now tab says it prints from a shared folder and links to Storage. Its Files tab shows an empty root, not a request to put in a USB drive.
+- The Cameras tab of a printer of a server below says its cameras are not shown here yet. It offers no camera to add.
+- A link module is limited in how many printers it adds and keeps. Renaming a printer of a server below answers 409 or 503 instead of 500. Letting a server above control a printer is one call, `PUT /api/v1/devices/{device_id}/node-control`. That call keeps the storage grant while any printer still needs it. A link module is also limited in how much history it brings, and a server below named `local` is refused.
+- A printer of a server below brings the history this server lacks on every arrival, not only the first time.
+- The Fractal module removes a printer from the servers above when its server retires it or the server below is revoked. It keeps a printer that is away with the time it was last seen, and reports a change the server below refuses.
+- Turning off control from above reaches the servers above while the printer is offline too.
+- The Fractal module stops publishing the files of a printer when the server above may no longer operate it.
+- The Server filter of the Printers page counts every server below over the whole fleet. It shows only when the fleet holds a printer of a server below.
+- A printer of a server below takes no file from an extension. Its Files tab offers no Delete and no New folder.
+- The heater chips and the filament menu are shut only for a printer whose server below does not allow control from above. A keyboard or a screen reader reaches the reason. A printer of this server opens them again to say why.
+- Screen readers read since when a printer stopped reporting.
+- [sdk] A fault a driver module returns keeps `ErrListingRefused`, `ErrNothingAtPath` and `ErrFileChangeRefused` on the host. The host takes a rescan of the root, which names no path, from `driver.files_changed`.
+- A thumbnail of a file on a printer of a server below answers that the file has no picture, instead of 500.
+- A print stopped on a printer of a server below is STOPPED in the job history of the servers above, not IDLE.
+- [sdk] A root Fractal node sends no LOS when a node below goes away or is revoked, so it logs no refused message.
+- The Fractal module logs a state report sent before the node of a printer joined only for debugging. The node above reads the whole state when the node joins.
+- [sdk] A driver module logs a report the host refused for a session it already closed only for debugging.
+- A Fractal node whose connection the node above refuses asks the node above to join at once. A revoked node then stops dialing, instead of every second until its next renewal.
+- The Fractal module starts the node of a printer once the node of its server listens, so it logs no failed join requests at start.
+- Home without an axis homes every axis of a printer of a server below, instead of doing nothing.
+- A printer retired on a server below while the link to a server above was down leaves that server once the link returns, instead of staying as not reporting.
+- The Storage page of a server above lists no storage of a printer of a server below among its shared folders.
+- Allowing control from above takes the right to grant viewer on the storage kind. Stopping it keeps the storage grant when the caller may not withdraw it.
+- A printer of a server below that was removed there, or whose link module was uninstalled, stays retired on this server after a restart.
+- Uninstalling a link module while it still adds printers no longer hangs the configuration of this server.
+- A printer retired on a server below no longer stays as not reporting above when that server restarts before the link to the server above returns.
+- A printer of a server below that was removed there while this server's database did not answer is still retired here once it answers again.
+- A printer of a server below whose connection failed when it first appeared is connected again, instead of staying away until the link module restarts.
+- An unreadable list of removed printers below is moved aside to removals.json.unreadable, instead of being written over.

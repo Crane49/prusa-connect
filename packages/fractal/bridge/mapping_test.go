@@ -77,13 +77,14 @@ func TestEveryRowOfTheSpecificationIsAccountedFor(t *testing.T) {
 }
 
 // TestEveryRowNamesAVerbThisServerSpells: every verb in mapping.json starts
-// with "core.command.", and every write row names the argument for the value.
+// with "core.command.", but a rename and a history, and every write row but a
+// rename names the argument for the value.
 func TestEveryRowNamesAVerbThisServerSpells(t *testing.T) {
 	t.Parallel()
 
 	for _, exposed := range mapping(t).Interfaces() {
 		for _, property := range exposed.Properties {
-			if property.Write == nil {
+			if property.Write == nil || property.Write.Rename {
 				continue
 			}
 
@@ -98,6 +99,10 @@ func TestEveryRowNamesAVerbThisServerSpells(t *testing.T) {
 		}
 
 		for _, method := range exposed.Methods {
+			if method.History {
+				continue
+			}
+
 			if !strings.HasPrefix(method.Verb, verbPrefix) {
 				t.Errorf("the verb of %s.%s is %q, want the prefix %s",
 					exposed.Name, method.Name, method.Verb, verbPrefix)
@@ -119,11 +124,17 @@ func TestAnInstanceIsNumberedOnItsNode(t *testing.T) {
 
 	want := map[fractal.InterfaceName]fractal.InstanceID{
 		"Device1":           instanceOne,
+		"DeviceName1":       instanceOne,
+		"Presence1":         instanceOne,
+		"RemoteControl1":    instanceOne,
 		"UpgradableDevice1": instanceOne,
 		"Printer1":          instanceOne,
 		"FDMPrinter1":       instanceOne,
 		"FDMPrinterHead1":   instanceTwo,
 		"PrintJob1":         instanceOne,
+		"PrintHistory1":     instanceOne,
+		"PrintFile1":        instanceOne,
+		"PrintOutcome1":     instanceOne,
 		"FDMPrintJob1":      instanceOne,
 		"FilamentSlot1":     instanceTwo,
 	}
@@ -274,7 +285,14 @@ func TestAPropertyThatIsNeverNullHasToBeProvided(t *testing.T) {
 			{"interface":"PrintJob1","reason":"none"},
 			{"interface":"FDMPrintJob1","reason":"none"},
 			{"interface":"FilamentSlot1","reason":"none"},
-			{"interface":"Chamber1","reason":"none"}
+			{"interface":"Chamber1","reason":"none"},
+			{"interface":"DeviceName1","reason":"none"},
+			{"interface":"Presence1","reason":"none"},
+			{"interface":"RemoteControl1","reason":"none"},
+			{"interface":"PrintHistory1","reason":"none"},
+			{"interface":"PrintFile1","reason":"none"},
+			{"interface":"PrintOutcome1","reason":"none"},
+			{"interface":"PrinterStorage1","reason":"none"}
 		]}`
 
 	_, err := bridge.ParseMapping(registry(t), []byte(table))

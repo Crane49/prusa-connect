@@ -203,6 +203,14 @@ func TestGoldenLOS(t *testing.T) {
 	roundTrip(t, goldenLOS, fractal.LOS{Version: 1, Sender: "hq/brno", Child: "printer-1"})
 }
 
+// TestARemovalLOSCarriesTheFlag: a LOS that says the node was removed carries
+// "removed", and a LOS of a loss leaves it out, so it reads as before.
+func TestARemovalLOSCarriesTheFlag(t *testing.T) {
+	t.Parallel()
+	roundTrip(t, `{"version":1,"sender":"hq/brno","child":"printer-1","removed":true}`,
+		fractal.LOS{Version: 1, Sender: "hq/brno", Child: "printer-1", Removed: true})
+}
+
 // TestGoldenRBR round-trips the RBR of the Examples section. Its only field is
 // the protocol version.
 func TestGoldenRBR(t *testing.T) {

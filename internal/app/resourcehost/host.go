@@ -101,6 +101,12 @@ type Config struct {
 	// against one reads CodeMethodNotFound.
 	Cameras func(Module) cameraapi.Frames
 
+	// Sources binds a link module instance that declares a devices block to
+	// the host's side of the devices it announces (ADR-20261219-5m2). Nil is
+	// a host that takes no device from a module, and such a module reads
+	// CodeMethodNotFound from device.announce.
+	Sources func(instance ref.Ref) driverwire.Source
+
 	// Access binds one module instance to the one question it may ask the
 	// authorization graph about somebody else: may this subject perform this
 	// action on this object.

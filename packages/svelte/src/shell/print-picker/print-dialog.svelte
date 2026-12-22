@@ -37,8 +37,11 @@
     Selection,
     toast,
     type KeyValueRow,
+    nameWithSourcePath,
     PrinterGlyphIcon,
     Progress,
+    SourcePath,
+    sourcePathText,
   } from '../../primitives';
   import { fileRefOf, setPrintDialogContext, SlotOutlet } from '../../slots';
   import { stateBadgeVariant } from '../printers/presentation';
@@ -133,7 +136,12 @@
   let openedFile: string | undefined;
 
   const targets = $derived(
-    printTargetsOf(devices, { locked, noStorage, transitions }),
+    printTargetsOf(devices, {
+      locked,
+      noStorage,
+      transitions,
+      unshared: file?.storage !== undefined && file.shared !== true,
+    }),
   );
 
   const free = $derived(targets.filter((row) => row.ready));
@@ -150,7 +158,9 @@
         !searchable ||
         ((!selectedOnly || (row.ready && chosen.has(row.id))) &&
           (needle === '' ||
-            `${row.name} ${row.model}`.toLocaleLowerCase().includes(needle))),
+            `${row.name} ${row.model} ${sourcePathText(row.source ?? [])}`
+              .toLocaleLowerCase()
+              .includes(needle))),
     ),
   );
 
@@ -281,6 +291,7 @@
       ? ''
       : t(row.reasonKey, {
           states: formatList(row.reasonStates ?? []),
+          server: row.reasonServer ?? '',
         });
 
   /**
@@ -490,7 +501,7 @@
             <Checkbox
               {id}
               class="relative z-10"
-              aria-label={row.name}
+              aria-label={nameWithSourcePath(row.name, row.source)}
               checked={row.ready && chosen.has(row.id)}
               disabled={!row.ready || busy}
               onCheckedChange={(checked: boolean) => {
@@ -506,6 +517,7 @@
                 >
                   <span class="min-w-0 truncate">{row.name}</span>
                 </Label>
+                <SourcePath path={row.source} class="shrink" />
                 <Badge
                   variant={stateBadgeVariant(row.state)}
                   class="ml-auto shrink-0"

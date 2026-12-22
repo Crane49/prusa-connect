@@ -17,9 +17,9 @@ import (
 // It dies in one of five ways, and each has a case below.
 //
 //   - the hook stops calling the script, and every commit passes because
-//     nothing reads it. `make install-hooks` is the only thing that points
-//     core.hooksPath at .githooks, so a clone that never ran it has no hook,
-//     which is why the same script has to run at push and in CI as well
+//     nothing reads it. Only `make install-hooks` and the frontend install
+//     point core.hooksPath at .githooks, so a clone that ran neither has no
+//     hook, which is why the same script has to run at push and in CI as well
 //   - a threshold is edited without the rule text moving with it, so the rule
 //     a person reads and the number a machine enforces drift apart
 //   - the prefix a rule permits and the prefix the gate accepts drift apart

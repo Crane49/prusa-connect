@@ -23,6 +23,8 @@
   import MessageCircleQuestionIcon from '@lucide/svelte/icons/message-circle-question-mark';
 
   import {
+    controlRefusedByOf,
+    isReporting,
     dialogAnswer,
     dialogButtonLabel,
     dialogOf,
@@ -59,7 +61,7 @@
   const buddy = $derived(device.driver === BUDDY_DRIVER);
 
   // A printer that is away is waiting on nothing anybody here can answer.
-  const dialog = $derived(device.connected ? dialogOf(device) : undefined);
+  const dialog = $derived(isReporting(device) ? dialogOf(device) : undefined);
 
   const projection = $derived(
     projectCommand(VERB, {
@@ -69,6 +71,7 @@
       locked: commands.locked ?? false,
       permitted: device.verbs,
       actions: device.actions,
+      refusedBy: controlRefusedByOf(device),
     }),
   );
 

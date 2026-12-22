@@ -1098,6 +1098,105 @@ describe('PrinterFilesPanel', () => {
       .toBeVisible();
   });
 
+  // A printer of a server below prints only from a shared folder: nothing is
+  // uploaded to it, and its storage is not served before it answers.
+  describe('of a server below', () => {
+    const remote = (): Device => ({
+      ...printer(),
+      source: { module: 'fractal', path: ['brno', 'zabovresky'] },
+    });
+
+    it('offers no upload inside a drive', async () => {
+      await render(PrinterFilesPanel, {
+        props: props({
+          device: remote(),
+          onUpload: () => undefined,
+          uploadBlock: 'noServerStorage',
+        }),
+      });
+
+      await expect
+        .element(page.getByText('bracket.bgcode').first())
+        .toBeVisible();
+      expect(page.getByText('Choose files').elements()).toHaveLength(0);
+      expect(
+        page.getByText('This server has nowhere to keep an upload').elements(),
+      ).toHaveLength(0);
+    });
+
+    // A server above neither uploads nor deletes there (ADR-20261219-3jt
+    // rule 14), even when the printer offers the verbs.
+    it('refuses Delete with the server that holds it, and offers no New folder', async () => {
+      await render(PrinterFilesPanel, {
+        props: props({
+          device: {
+            ...remote(),
+            capabilities: [
+              'core.command.start_print',
+              'core.command.delete_file',
+              'core.command.delete_folder',
+              'core.command.create_folder',
+            ],
+          },
+          files: source({ entries: [PLATE] }),
+        }),
+      });
+
+      await expect
+        .element(page.getByText('bracket.bgcode').first())
+        .toBeVisible();
+      expect(
+        page.getByRole('button', { name: 'New folder' }).elements(),
+      ).toHaveLength(0);
+      await expectDeleteRefused(
+        'bracket.bgcode',
+        'Delete it on the server zabovresky, which holds this printer.',
+      );
+    });
+
+    it('says an empty root is empty and waits for nothing', async () => {
+      await render(PrinterFilesPanel, {
+        props: props({
+          device: remote(),
+          files: source({ directory: '', entries: [] }),
+          uploadBlock: 'storagesUnknown',
+          checkingStorages: true,
+          onRecheck: vi.fn(),
+        }),
+      });
+
+      await expect
+        .element(page.getByText('This folder is empty'))
+        .toBeVisible();
+      expect(
+        page.getByText("Waiting for the printer's storage").elements(),
+      ).toHaveLength(0);
+      expect(
+        page.getByRole('button', { name: 'Check again' }).elements(),
+      ).toHaveLength(0);
+    });
+
+    // The core may refuse the root while the printer's storage is not
+    // served yet. That is the refusal and nothing that spins.
+    it('shows a refused root as the refusal, not as a wait', async () => {
+      const fault = Object.assign(new Error('not supported'), {
+        code: 'core.printer/CAPABILITY_NOT_SUPPORTED',
+      });
+      const { container } = await render(PrinterFilesPanel, {
+        props: props({
+          device: remote(),
+          files: source({ directory: '', entries: [], filesError: fault }),
+        }),
+      });
+
+      await expect
+        .element(page.getByText('core.printer/CAPABILITY_NOT_SUPPORTED'))
+        .toBeVisible();
+      expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
+      expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    });
+  });
+
   // Inside a drive the reason sits where the drop zone would be.
   it('says why nothing can be uploaded where the drop zone would be', async () => {
     await render(PrinterFilesPanel, {

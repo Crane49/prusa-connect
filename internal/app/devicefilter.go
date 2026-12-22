@@ -38,7 +38,14 @@ const (
 	sortByID      = "id"
 	// sortByCamera puts the printers with a camera the caller may see first.
 	sortByCamera = "camera"
+	// sortBySource orders by the path of the server that holds a printer,
+	// with the printers connected here first.
+	sortBySource = "source"
 )
+
+// sourceLocal is the value of the source filter that selects the printers
+// connected to this server (ADR-20261219-5m2 rule 15).
+const sourceLocal = "local"
 
 // The issue severities a listing may be narrowed to, the device-issue
 // vocabulary's closed set.
@@ -83,6 +90,10 @@ type deviceFilter struct {
 	searchModels namedModels
 	// severities keeps the devices carrying an issue of any of these.
 	severities []string
+	// sources keeps the printers connected here, for local, and the printers
+	// of a server below and of every server below it, for a path such as
+	// brno or brno/zabovresky. The comparison ignores case.
+	sources []string
 	// retired is what to do with the devices an operator retired: leave them
 	// out, put them in, or answer with those alone.
 	retired string
@@ -114,6 +125,7 @@ func newDeviceFilter(query httpapi.DeviceQuery, catalogue profile.Catalogue) (de
 		states:     lowered(query.States),
 		models:     lowered(query.Models),
 		severities: lowered(query.Severities),
+		sources:    lowered(query.Sources),
 		search:     strings.ToLower(strings.TrimSpace(query.Search)),
 		retired:    query.Retired,
 		sort:       query.Sort,
@@ -151,7 +163,8 @@ func newDeviceFilter(query httpapi.DeviceQuery, catalogue profile.Catalogue) (de
 	}
 
 	if err = oneOf("query.sort", filter.sort,
-		sortByUrgency, sortByName, sortByModel, sortByState, sortBySeen, sortByID, sortByCamera); err != nil {
+		sortByUrgency, sortByName, sortByModel, sortByState, sortBySeen, sortByID, sortByCamera,
+		sortBySource); err != nil {
 		return deviceFilter{}, err
 	}
 
@@ -235,6 +248,12 @@ type deviceFacts struct {
 	state    string
 	lastSeen time.Time
 	retired  bool
+	// source is the path of the server that holds a printer, lowered and
+	// joined with a slash, and sourcePath is that path as the server spells
+	// it. sourced is false for a printer connected here.
+	source     string
+	sourcePath string
+	sourced    bool
 	// connected is what the row's connected field says. A listing ranks on it
 	// because the last state a departed machine reported is not its state now.
 	connected bool
@@ -271,15 +290,29 @@ func (e *device) filterFacts(directory string) deviceFacts {
 		name = displayName(e.id, e.identity)
 	}
 
+	if sourcedName, sourced := e.sourcedNameLocked(); sourced {
+		name = sourcedName
+	}
+
+	from := deviceSourceOf(e.identity.UnitUID)
+
+	var path string
+	if from != nil {
+		path = strings.Join(from.Path, "/")
+	}
+
 	return deviceFacts{
-		name:      name,
-		model:     e.identity.Model,
-		serial:    serialOf(e.identity),
-		unitUID:   e.identity.UnitUID,
-		state:     jobText(e.state[printerStatePath]),
-		lastSeen:  e.lastSeen,
-		retired:   e.retired != "",
-		connected: connected,
+		name:       name,
+		model:      e.identity.Model,
+		serial:     serialOf(e.identity),
+		unitUID:    e.identity.UnitUID,
+		state:      jobText(e.state[printerStatePath]),
+		lastSeen:   e.lastSeen,
+		retired:    e.retired != "",
+		source:     strings.ToLower(path),
+		sourcePath: path,
+		sourced:    from != nil,
+		connected:  connected,
 	}
 }
 
@@ -300,11 +333,27 @@ func (f deviceFilter) admitsRetired(facts deviceFacts) bool {
 // need each answer on its own: a dimension's counts apply every clause but
 // that dimension's own.
 type clauseMatch struct {
-	state, model, search, tags, severity bool
+	state, model, search, tags, severity, source bool
 }
 
 func (m clauseMatch) all() bool {
-	return m.state && m.model && m.search && m.tags && m.severity
+	return m.state && m.model && m.search && m.tags && m.severity && m.source
+}
+
+// admitsSource is the source clause: a printer connected here for local, and
+// for a path the printers of that server and of every server below it.
+func (f deviceFilter) admitsSource(facts deviceFacts) bool {
+	if len(f.sources) == 0 {
+		return true
+	}
+
+	return slices.ContainsFunc(f.sources, func(wanted string) bool {
+		if wanted == sourceLocal {
+			return !facts.sourced
+		}
+
+		return facts.sourced && (facts.source == wanted || strings.HasPrefix(facts.source, wanted+"/"))
+	})
 }
 
 // matchesAny reports whether the value is one of the wanted spellings, compared
@@ -453,6 +502,12 @@ func (f deviceFilter) less(a, b candidate) bool {
 		return a.facts.lastSeen.Before(b.facts.lastSeen)
 	case sortByCamera:
 		return a.camera && !b.camera
+	case sortBySource:
+		if a.facts.sourced != b.facts.sourced {
+			return !a.facts.sourced
+		}
+
+		return a.facts.source < b.facts.source
 	default:
 		return a.row.ID < b.row.ID
 	}

@@ -125,7 +125,7 @@ func instanceOf(storage string) fractal.InstanceID {
 	return fractal.InstanceID(strings.ReplaceAll(storage, "-", "_"))
 }
 
-// rootHash is the property of ContentStore1 that changes.
+// rootHash is the property of ContentStore1 and PrinterStorage1 that changes.
 const rootHash fractal.PropertyName = "rootHash"
 
 // contentStore is the owner of the ContentStore1 instance of one storage.
@@ -167,6 +167,16 @@ func (c contentStore) Desire(context.Context, fractal.Props) (fractal.Props, err
 // Invoke answers List: the listing with the given identity, as unpadded
 // base64url text, when this instance's storage publishes it.
 func (c contentStore) Invoke(ctx context.Context, call fractalnode.Call) (json.RawMessage, error) {
+	return answerList(call, func(id fractalfiles.Identity) ([]byte, bool) {
+		return c.publisher.ListingOf(ctx, c.storage, id)
+	})
+}
+
+// answerList answers a call of ContentStore1 or PrinterStorage1 with the
+// listing lookup finds for the identity it names. List is the only method.
+func answerList(
+	call fractalnode.Call, lookup func(id fractalfiles.Identity) ([]byte, bool),
+) (json.RawMessage, error) {
 	if call.Method != "List" {
 		return nil, &fractal.Error{Code: fractal.CodeObjectNotFound, Message: "the interface has no such method"}
 	}
@@ -185,7 +195,7 @@ func (c contentStore) Invoke(ctx context.Context, call fractalnode.Call) (json.R
 		return nil, &fractal.Error{Code: fractal.CodeInvalidParams, Message: "the identity is malformed"}
 	}
 
-	listing, ok := c.publisher.ListingOf(ctx, c.storage, id)
+	listing, ok := lookup(id)
 	if !ok {
 		return nil, &fractal.Error{Code: fractal.CodeObjectNotFound}
 	}

@@ -709,11 +709,13 @@ func (d *devices) requeue(changed []changedRecord) {
 // person watching a cable come out.
 //
 // The record is taken here and not left as a mark on the entry, because the
-// entry may not be reachable by the time the flush runs. See takeChanged.
+// entry may not be reachable by the time the flush runs. See takeChanged. It is
+// taken under d.mu, so a record taken before a retirement is queued before
+// retireIdentity takes the queue and not after it.
 func (d *devices) writeSoon(entry *device) {
-	taken := entry.forceRecord()
-
 	d.mu.Lock()
+
+	taken := entry.forceRecord()
 
 	if earlier, held := d.pending[taken.record.DeviceID]; held {
 		taken.moved |= earlier.moved

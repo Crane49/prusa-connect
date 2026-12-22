@@ -185,6 +185,36 @@ func TestARescanReadsTheHeldFolderInTheBackground(t *testing.T) {
 	require.Equal(t, []bool{true}, session.lanes())
 }
 
+// A rescan of a folder whose parent holds no row for it forgets the listing of
+// that folder and of the folders under it, so the next read asks the printer
+// and does not answer an old failure.
+func TestARescanOfAFolderNotResolvedForgetsItsListings(t *testing.T) {
+	t.Parallel()
+
+	session := newListingSession("SIM-WATCH-RESCAN-COLD")
+	plane, id, _ := arriveListing(t, session, session.patches)
+	entry, ok := plane.entry(id)
+	require.True(t, ok)
+
+	holdListing(plane, id, "usb")
+	holdListing(plane, id, "usb/examples")
+	holdListing(plane, id, "usb/examples/old")
+	holdListing(plane, id, "usb/other")
+
+	plane.printerChangedFile(entry, connectorapi.FileChange{
+		File: connectorapi.File{Path: "usb/examples", Folder: true}, Rescan: true,
+	})
+
+	for _, gone := range []string{"usb/examples", "usb/examples/old"} {
+		_, held := plane.listings.get(id, gone)
+		require.False(t, held, "the listing of %s was kept", gone)
+	}
+
+	_, held := plane.listings.get(id, "usb/other")
+	require.True(t, held, "a rescan forgot a folder it does not name")
+	require.Zero(t, session.lists.Load())
+}
+
 // A refused delete_file leaves one row of one folder in doubt. Only that folder
 // is forgotten, not every folder on the stick.
 func TestAFailedFileVerbForgetsOnlyItsFolder(t *testing.T) {

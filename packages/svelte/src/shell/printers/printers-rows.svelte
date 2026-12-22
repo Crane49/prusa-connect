@@ -11,9 +11,15 @@
     Badge,
     DataRow,
     PrinterIcon,
+    SourcePath,
     type DataRowValue,
   } from '../../primitives';
-  import { jobFallbackOf, stateBadgeVariant } from './presentation';
+  import {
+    jobFallbackOf,
+    notReportingTitleOf,
+    stateBadgeVariant,
+  } from './presentation';
+  import StateLabel from './state-label.svelte';
   import type { PrinterFieldId, PrinterRow } from './types';
 
   let {
@@ -33,8 +39,13 @@
     return shows('state') ? t(PRINTER_STATE_LABEL_KEY[row.state]) : undefined;
   };
 
-  const secondaries = (row: PrinterRow, status: Snippet): DataRowValue[] => [
+  const secondaries = (
+    row: PrinterRow,
+    status: Snippet,
+    source: Snippet,
+  ): DataRowValue[] => [
     stateOf(row) === undefined ? undefined : status,
+    row.source === undefined ? undefined : source,
     shows('job') ? (row.jobName ?? jobFallbackOf(row)) : undefined,
     shows('progress') && row.progress !== null
       ? formatUnit(row.progress, '%')
@@ -49,16 +60,23 @@
       <span class="inline-flex min-w-28">
         <Badge
           variant={row.retired ? 'secondary' : stateBadgeVariant(row.state)}
+          title={row.retired ? undefined : notReportingTitleOf(row)}
           class="font-mono uppercase"
         >
-          {stateOf(row)}
+          <StateLabel
+            label={stateOf(row) ?? ''}
+            since={row.retired ? undefined : notReportingTitleOf(row)}
+          />
         </Badge>
       </span>
+    {/snippet}
+    {#snippet source()}
+      <SourcePath path={row.source} />
     {/snippet}
     <DataRow
       href={row.detailHref}
       primary={row.name}
-      secondaryValues={secondaries(row, status)}
+      secondaryValues={secondaries(row, status, source)}
       class="min-h-18"
     >
       {#snippet leading()}

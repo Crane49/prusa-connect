@@ -770,6 +770,11 @@ func TestPrintFileAsksTheHostFirst(t *testing.T) {
 				t.Fatalf("read the devices: %v", err)
 			}
 
+			// The listing asks for RemoteControl1.allowed. Only the call counts.
+			tc.access.mu.Lock()
+			tc.access.asked = nil
+			tc.access.mu.Unlock()
+
 			_, err = node.owner(t, "Printer1", instanceOne).Invoke(t.Context(),
 				fractalnode.Call{Method: "PrintFile", Params: raws(strconv.Quote(cubeURL())), Caller: "hq"})
 
@@ -795,8 +800,8 @@ func TestPrintFileAsksTheHostFirst(t *testing.T) {
 }
 
 // TestAnOfflinePrinterPrintsNoFractalURL: the node of an offline printer
-// stops. A print of a fractal URL that is on its way at that moment is
-// refused before anything is fetched, because the printer is not READY.
+// keeps running with its last state. A print of a fractal URL is refused
+// before anything is fetched, because the printer cannot be reached.
 func TestAnOfflinePrinterPrintsNoFractalURL(t *testing.T) {
 	t.Parallel()
 
@@ -816,7 +821,7 @@ func TestAnOfflinePrinterPrintsNoFractalURL(t *testing.T) {
 
 	raised, _ := errors.AsType[*fractal.Error](err)
 	want := fetchOutcome{raised: &fractal.Error{
-		Code: bridge.CodeStateRefused, Message: textOf(bridge.CodeStateRefused),
+		Code: bridge.CodePrinterUnreachable, Message: textOf(bridge.CodePrinterUnreachable),
 	}}
 	if got := (fetchOutcome{raised: raised, obtains: files.obtains()}); !reflect.DeepEqual(got, want) {
 		t.Errorf("the call gave %+v", got)
@@ -835,4 +840,109 @@ func textOf(code fractal.Code) string {
 	text, _ := bridge.TextOf(code)
 
 	return text
+}
+
+// TestRemoteControlIsWhatTheHostAnswersForTheNodeAbove: RemoteControl1.allowed
+// is whether the principal of the node above may operate the printer, asked
+// again at every listing. With no answer it keeps the last answer.
+// TestRemoteControlOfAPrinterThatIsAwayIsReadAgain: the switch can change
+// while the printer is offline, and the servers above see the change.
+func TestRemoteControlOfAPrinterThatIsAwayIsReadAgain(t *testing.T) {
+	t.Parallel()
+
+	access := &fakeAccess{allow: map[string]bool{"operate": true}}
+	fleet := newFleet(printer(printerOne, telemetry()))
+	node := newNode()
+
+	made, err := bridge.New(bridge.Config{
+		Fleet: fleet, Nodes: node, Mapping: mapping(t),
+		Principal: func(fractal.NodePath) string { return "node:hq" }, Access: access,
+		Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatalf("build the bridge: %v", err)
+	}
+
+	if err = made.Sync(t.Context()); err != nil {
+		t.Fatalf("read the devices: %v", err)
+	}
+
+	away := fleet.devices[printerOne]
+	away.Connected = false
+	fleet.devices[printerOne] = away
+
+	access.mu.Lock()
+	access.allow = nil
+	access.mu.Unlock()
+
+	made.Touch(t.Context(), printerOne)
+
+	props, _, err := node.owner(t, "RemoteControl1", instanceOne).Snapshot(t.Context())
+	if err != nil {
+		t.Fatalf("Snapshot returned an error: %v", err)
+	}
+
+	if got := string(props["allowed"]); got != "false" {
+		t.Fatalf("after the switch was turned off while away, allowed is %s, want false", got)
+	}
+}
+
+func TestRemoteControlIsWhatTheHostAnswersForTheNodeAbove(t *testing.T) {
+	t.Parallel()
+
+	access := &fakeAccess{allow: map[string]bool{"operate": true}}
+	node := newNode()
+
+	made, err := bridge.New(bridge.Config{
+		Fleet: newFleet(printer(printerOne, telemetry())), Nodes: node, Mapping: mapping(t),
+		Principal: func(fractal.NodePath) string { return "node:hq" }, Access: access,
+		Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatalf("build the bridge: %v", err)
+	}
+
+	allowed := func() string {
+		if syncErr := made.Sync(t.Context()); syncErr != nil {
+			t.Fatalf("read the devices: %v", syncErr)
+		}
+
+		props, _, snapErr := node.owner(t, "RemoteControl1", instanceOne).Snapshot(t.Context())
+		if snapErr != nil {
+			t.Fatalf("Snapshot returned an error: %v", snapErr)
+		}
+
+		value, sent := props["allowed"]
+		if !sent {
+			return "left out"
+		}
+
+		return string(value)
+	}
+
+	if got := allowed(); got != "true" {
+		t.Errorf("with operate granted, allowed is %s, want true", got)
+	}
+
+	access.mu.Lock()
+	access.allow = nil
+	access.mu.Unlock()
+
+	if got := allowed(); got != "false" {
+		t.Errorf("after operate was revoked, allowed is %s, want false", got)
+	}
+
+	access.mu.Lock()
+	access.err = accessapi.ErrUnknownSubject
+	asked := access.asked[0]
+	access.mu.Unlock()
+
+	if got := allowed(); got != "false" {
+		t.Errorf("with no answer, allowed is %s, want the last answer false", got)
+	}
+
+	want := accessapi.CheckParams{Subject: "node:hq", Action: "operate", ObjectType: "device", ObjectID: printerOne}
+	if asked != want {
+		t.Errorf("the host was asked %+v, want %+v", asked, want)
+	}
 }

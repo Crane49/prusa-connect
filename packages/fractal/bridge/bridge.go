@@ -11,7 +11,8 @@
 // back when the printer is away.
 //
 // The bridge checks no permission. It sends each command to the host with a
-// principal, and the host decides.
+// principal, and the host decides. It asks the host only to publish
+// RemoteControl1.allowed, and to refuse a print before a fetch.
 package bridge
 
 import (
@@ -89,6 +90,10 @@ type Nodes interface {
 	// Leave stops the node of one printer. The servers above then mark that
 	// printer stale. It does nothing for a printer whose node does not run.
 	Leave(device string)
+	// Remove stops the node of one printer that left this server for good,
+	// and removes it from the tree, so the servers above delete it and
+	// retire the device they show for it.
+	Remove(device string)
 	// Admitted reports whether the node of this server admits the node of
 	// this printer now. It is false once an operator revoked that node.
 	Admitted(device string) bool
@@ -151,6 +156,15 @@ type Config struct {
 	// Access is asked whether the principal may print before a fractal URL is
 	// fetched. Nil asks nothing, and device.print decides after the fetch.
 	Access Access
+	// Driver is the driver of the devices this module announced to the host,
+	// its own instance ref. The bridge gives such a device no node, because
+	// the printer already has a node below (ADR-20261219-3jt rule 2). Empty
+	// skips nothing.
+	Driver string
+	// Above reports whether the node of this server has a node above it. A
+	// server with none reads no storages, as nobody would read the listings.
+	// Nil means a node above.
+	Above func() bool
 }
 
 // Access asks the host whether one principal may do one action on one
@@ -167,6 +181,8 @@ type Bridge struct {
 	nodes     Nodes
 	mapping   *Mapping
 	principal func(caller fractal.NodePath) string
+	above     func() bool
+	driver    string
 	flush     time.Duration
 	resync    time.Duration
 	now       func() time.Time
@@ -185,6 +201,11 @@ type Bridge struct {
 	mu      sync.Mutex
 	devices map[string]*deviceEntry
 	dirty   map[string]struct{}
+	// scans has the printers whose storages the next scan reads.
+	scans map[string]struct{}
+	// storeDefinition is the definition of PrinterStorage1, which each
+	// storage of a printer is published as.
+	storeDefinition *schema.Definition
 
 	files         Files
 	access        Access
@@ -216,8 +237,9 @@ type deviceEntry struct {
 	present bool
 	// changed is the time of the newest reading.
 	changed fractal.Timestamp
-	// node is the Fractal node of the printer. It is nil while the printer
-	// is away, and when its node could not start.
+	// node is the Fractal node of the printer. It is nil for a printer that
+	// has been away since this module started, after the host stopped
+	// listing it, and when its node could not start.
 	node Registrar
 	// refused is why the node could not start at the last try, and empty
 	// when it started.
@@ -226,6 +248,10 @@ type deviceEntry struct {
 	// they were registered, and held has each of them by instanceKey.
 	instances []*instance
 	held      map[string]*instance
+	// stores are the storages of the printer published on node, by name.
+	stores map[string]*heldStore
+	// removed is true once the printer was removed from the tree.
+	removed bool
 }
 
 // instance is one interface instance of one device.
@@ -267,12 +293,15 @@ func New(cfg Config) (*Bridge, error) {
 		nodes:     cfg.Nodes,
 		mapping:   cfg.Mapping,
 		principal: cfg.Principal,
+		above:     cfg.Above,
+		driver:    cfg.Driver,
 		flush:     cfg.Flush,
 		resync:    cfg.Resync,
 		now:       cfg.Now,
 		log:       cfg.Logger,
 		devices:   make(map[string]*deviceEntry),
 		dirty:     make(map[string]struct{}),
+		scans:     make(map[string]struct{}),
 
 		files:         cfg.Files,
 		access:        cfg.Access,
@@ -283,6 +312,13 @@ func New(cfg Config) (*Bridge, error) {
 		settledEarly:  make(map[string]event.TransferSettled),
 		fetched:       make(map[string]uint64),
 	}
+
+	definition, err := storageDefinition()
+	if err != nil {
+		return nil, err
+	}
+
+	built.storeDefinition = definition
 
 	built.life, built.end = context.WithCancel(context.Background())
 
@@ -310,6 +346,10 @@ func New(cfg Config) (*Bridge, error) {
 		built.log = slog.New(slog.DiscardHandler)
 	}
 
+	if built.above == nil {
+		built.above = func() bool { return true }
+	}
+
 	if built.principal == nil {
 		built.principal = func(fractal.NodePath) string { return "" }
 	}
@@ -332,6 +372,19 @@ func (b *Bridge) Run(ctx context.Context) error {
 	if err := b.Sync(ctx); err != nil {
 		return err
 	}
+
+	scanning, stopScans := context.WithCancel(ctx)
+	scansDone := make(chan struct{})
+
+	go func() {
+		defer close(scansDone)
+		b.scanLoop(scanning)
+	}()
+
+	defer func() {
+		stopScans()
+		<-scansDone
+	}()
 
 	flushing := time.NewTicker(b.flush)
 	defer flushing.Stop()
@@ -383,7 +436,7 @@ func (b *Bridge) Sync(ctx context.Context) error {
 		}
 	}
 
-	b.forgetOthers(seen)
+	b.forgetOthers(ctx, seen)
 
 	return nil
 }
@@ -408,9 +461,20 @@ func (b *Bridge) observe(ctx context.Context, device deviceapi.Device) {
 		return
 	}
 
+	// A printer this module announced has its node below already.
+	if b.driver != "" && device.Driver == b.driver {
+		return
+	}
+
 	if !usable(device.ID) {
 		b.log.WarnContext(ctx, "a device is not shown to the network because its identifier "+
 			"is not a node id", "device", device.ID)
+
+		return
+	}
+
+	if device.Retired {
+		b.remove(device.ID)
 
 		return
 	}
@@ -419,20 +483,41 @@ func (b *Bridge) observe(ctx context.Context, device deviceapi.Device) {
 	defer b.coming.Unlock()
 
 	if !device.Connected {
-		b.away(device)
+		b.away(ctx, device)
 
 		return
 	}
 
 	node, err := b.nodes.Node(ctx, device.ID)
+	device.State = b.remoteControl(ctx, device.ID, device.State)
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	entry, held := b.devices[device.ID]
 	if !held {
-		entry = &deviceEntry{held: make(map[string]*instance)}
+		entry = &deviceEntry{held: make(map[string]*instance), stores: make(map[string]*heldStore)}
 		b.devices[device.ID] = entry
+	}
+
+	// A host that did not answer keeps the last answer, so allowed does not
+	// flap to unknown.
+	if _, answered := device.State[remoteControlKey]; !answered {
+		if last, known := entry.device.State[remoteControlKey]; known {
+			device.State = maps.Clone(device.State)
+			if device.State == nil {
+				device.State = make(map[string]json.RawMessage, 1)
+			}
+
+			device.State[remoteControlKey] = last
+		}
+	}
+
+	// The host lists a folder to the node above only when that node may
+	// operate the printer, so a change of that answer changes what a scan
+	// reads.
+	if string(entry.device.State[remoteControlKey]) != string(device.State[remoteControlKey]) {
+		b.scans[device.ID] = struct{}{}
 	}
 
 	entry.device = device
@@ -458,46 +543,15 @@ func (b *Bridge) observe(ctx context.Context, device deviceapi.Device) {
 		entry.leave()
 	}
 
+	if entry.node != node {
+		b.scans[device.ID] = struct{}{}
+	}
+
 	entry.refused = ""
 	entry.node = node
 	b.dirty[device.ID] = struct{}{}
 
 	b.register(ctx, device.ID, entry)
-}
-
-// away records a printer the host reports as offline and stops its node. The
-// record keeps the device, so a call that still arrives is refused with the
-// right code. The caller holds b.coming.
-func (b *Bridge) away(device deviceapi.Device) {
-	// A printer that is away keeps its last state in the host's record. The
-	// bridge drops it, so nothing reads that state as current.
-	device.State = nil
-
-	b.mu.Lock()
-
-	entry, held := b.devices[device.ID]
-	if !held {
-		entry = &deviceEntry{held: make(map[string]*instance)}
-		b.devices[device.ID] = entry
-	}
-
-	entry.device = device
-	entry.present = true
-	entry.changed = fractal.TimestampOf(b.now())
-	entry.leave()
-	delete(b.dirty, device.ID)
-
-	b.mu.Unlock()
-
-	b.nodes.Leave(device.ID)
-}
-
-// leave forgets the node of the printer and what was registered on it. A node
-// that starts again is a new node, and the instances are registered again.
-func (e *deviceEntry) leave() {
-	e.node = nil
-	e.instances = nil
-	e.held = make(map[string]*instance)
 }
 
 // register registers, on the node of one printer, the interface instances
@@ -542,53 +596,6 @@ func (b *Bridge) register(ctx context.Context, id string, entry *deviceEntry) {
 	}
 }
 
-// forgetOthers marks as gone every device that is not in seen, the set of
-// identifiers in the last listing.
-func (b *Bridge) forgetOthers(seen map[string]struct{}) {
-	b.mu.Lock()
-
-	var gone []string
-
-	for id := range b.devices {
-		if _, still := seen[id]; !still {
-			gone = append(gone, id)
-		}
-	}
-
-	b.mu.Unlock()
-
-	for _, id := range gone {
-		b.forget(id)
-	}
-}
-
-// forget marks one device as gone and stops its node, so the servers above
-// mark the printer stale and do not read the last values it reported.
-func (b *Bridge) forget(id string) {
-	b.coming.Lock()
-	defer b.coming.Unlock()
-
-	b.mu.Lock()
-
-	entry, held := b.devices[id]
-	if !held || !entry.present {
-		b.mu.Unlock()
-
-		return
-	}
-
-	entry.present = false
-	entry.device.Connected = false
-	entry.device.State = nil
-	entry.changed = fractal.TimestampOf(b.now())
-	entry.leave()
-	delete(b.dirty, id)
-
-	b.mu.Unlock()
-
-	b.nodes.Leave(id)
-}
-
 // Sample stores one telemetry reading. The next Flush sends it.
 //
 // It drops a reading for a path no property reads, and one for a device that
@@ -630,7 +637,7 @@ func (b *Bridge) Touch(ctx context.Context, id string) {
 	device, err := b.fleet.Get(ctx, deviceapi.GetParams{ID: id})
 	if err != nil {
 		if errors.Is(err, deviceapi.ErrNoDevice) {
-			b.forget(id)
+			b.remove(id)
 
 			return
 		}
@@ -671,6 +678,18 @@ func (b *Bridge) takeDirty() []string {
 	return out
 }
 
+// notSent logs a report the node did not send. A printer node that has not
+// joined yet holds no node path. The node above asks it for its whole state
+// when it joins, so that report is not lost and is logged only for debugging.
+func (b *Bridge) notSent(ctx context.Context, id string, iface fractal.InterfaceName, err error) {
+	level := slog.LevelWarn
+	if errors.Is(err, fractalnode.ErrNoNodePath) {
+		level = slog.LevelDebug
+	}
+
+	b.log.Log(ctx, level, "a state report was not sent", "device", id, "interface", string(iface), "error", err.Error())
+}
+
 // report sends the changed properties of one device, one message per
 // interface. It logs a report the node did not send and continues.
 func (b *Bridge) report(ctx context.Context, id string) {
@@ -679,8 +698,7 @@ func (b *Bridge) report(ctx context.Context, id string) {
 
 	for _, change := range b.changesOf(id) {
 		if err := change.handle.Report(ctx, change.props, change.at); err != nil {
-			b.log.WarnContext(ctx, "a state report was not sent",
-				"device", id, "interface", string(change.iface), "error", err.Error())
+			b.notSent(ctx, id, change.iface, err)
 		}
 	}
 }

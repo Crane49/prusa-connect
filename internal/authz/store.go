@@ -98,6 +98,12 @@ const (
 	// the machine it replaced.
 	deleteDeviceTuplesSQL = `DELETE FROM authz_tuple WHERE object_type = 'device' AND object_id = ?`
 
+	// Withdrawing the grants on a device keeps the edges that place it: its
+	// org, and the printer a camera is attached to.
+	withdrawDeviceTuplesSQL = `DELETE FROM authz_tuple WHERE object_type = 'device' AND object_id = ?
+		AND relation NOT IN ('org', 'parent')`
+	withdrawDeviceVerbGrantsSQL = `DELETE FROM authz_declared_grant WHERE object_type = 'device' AND object_id = ?`
+
 	// The directory, with the kind each row carries. The kind is read because
 	// the verb table is keyed by device kind.
 	selectDevicesSQL = `SELECT device_id, kind FROM authz_device`
@@ -398,6 +404,39 @@ func (s *Store) RemoveDevice(ctx context.Context, id string) error {
 			affected, err := result.RowsAffected()
 			if err != nil {
 				return 0, storeFailure("count removed rows", err)
+			}
+
+			removed += affected
+		}
+
+		return removed, nil
+	})
+}
+
+// WithdrawDeviceGrants deletes every grant written on one device, its role
+// grants, its owners, its blocks and its verb grants, and keeps the device
+// registered and placed. It takes no caller: the host calls it when a device
+// that another server holds has left for good (ADR-20261219-5m2 rule 11),
+// and the record stays readable to whoever the org lets read it.
+func (s *Store) WithdrawDeviceGrants(ctx context.Context, id string) error {
+	if _, err := NewObject(TypeDevice, id); err != nil {
+		return err
+	}
+
+	return s.mutate(ctx, func(ctx context.Context, tx *sql.Tx, moved *scope) (int64, error) {
+		moved.movedDevice(id)
+
+		var removed int64
+
+		for _, query := range []string{withdrawDeviceTuplesSQL, withdrawDeviceVerbGrantsSQL} {
+			result, err := tx.ExecContext(ctx, s.q(query), id)
+			if err != nil {
+				return 0, storeFailure("withdraw device grants", err)
+			}
+
+			affected, err := result.RowsAffected()
+			if err != nil {
+				return 0, storeFailure("count withdrawn grants", err)
 			}
 
 			removed += affected

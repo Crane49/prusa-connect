@@ -12,6 +12,7 @@
     type MoveResult,
     type StorageMove,
   } from '../../data';
+  import { isReporting } from '../../domain';
   import { compareFiles } from '../../primitives/table/ordering';
   import { describeFault, formatList, t } from '../../i18n';
   import {
@@ -591,6 +592,7 @@
       name: entry.name,
       source: entry.path,
       storage: storage.storage,
+      shared: sharing?.sharedRoot(storage.storage, entry.path) !== undefined,
       thumbnailUrl: described?.thumbnailUrl,
     };
   });
@@ -741,7 +743,7 @@
               // Only a printer that is here can be asked.
               void printerStorages?.check(
                 devices
-                  .filter((device) => device.connected)
+                  .filter((device) => isReporting(device))
                   .map((device) => device.id),
               );
             }}

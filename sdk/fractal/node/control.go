@@ -19,8 +19,9 @@ func (n *Node) deliverRBR(ctx context.Context, in Inbound) {
 	signal(n.rbrAsked)
 }
 
-// rbrAnswerer is the goroutine that answers an RBR. The node must report its
-// own interfaces first, then forward the request down.
+// rbrAnswerer is the goroutine that answers an RBR. The node sends again the
+// removals it keeps, reports its own interfaces, then forwards the request
+// down.
 func (n *Node) rbrAnswerer(ctx context.Context) {
 	defer n.wg.Done()
 	for {
@@ -29,12 +30,25 @@ func (n *Node) rbrAnswerer(ctx context.Context) {
 			return
 		case <-n.rbrAsked:
 			payload := *n.rbrPayload.Load()
+			n.resendRemovals(ctx)
 			reportCtx, cancel := context.WithTimeout(ctx, fullReportTimeout)
 			n.reportAll(reportCtx, schema.ExposureUpward)
 			cancel()
 			n.fanOutDown(ctx, fractal.KindRBR, payload)
 			n.metrics.Message(fractal.KindRBR, OutcomeProcessed)
 		}
+	}
+}
+
+// resendRemovals sends again each LOS that said a node below was removed. A
+// node above that missed one forgets the removed node then.
+func (n *Node) resendRemovals(ctx context.Context) {
+	sent := n.removals.all()
+	for _, los := range sent {
+		n.sendLOS(ctx, los)
+	}
+	if len(sent) > 0 {
+		n.log.InfoContext(ctx, "the node sent again the removals of nodes below", "removals", len(sent))
 	}
 }
 

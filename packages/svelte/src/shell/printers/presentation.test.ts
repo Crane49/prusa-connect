@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { fakeDevice } from '../../test/fakes';
+import { fakeDevice, fakeRemoteDevice } from '../../test/fakes';
 import {
   printerArtworkOf,
+  notReportingTitleOf,
   printerHref,
   printerModelLabelOf,
   printerProductNameOf,
@@ -185,5 +186,30 @@ describe('resinRowOf', () => {
 
   it('is undefined for a filament printer', () => {
     expect(resinRowOf(fakeDevice('mk4'))).toBeUndefined();
+  });
+});
+
+describe('printerRowOf of a printer of a server below', () => {
+  it('reads a printer away from its server as not reporting, since when it was last heard', () => {
+    const device = fakeRemoteDevice('p1', ['brno']);
+    device.state['/state'] = 'PRINTING';
+    device.state['/remote/connected'] = false;
+    device.state['/remote/last_seen'] = Date.UTC(2026, 11, 19, 8, 30);
+    const row = printerRowOf(device);
+
+    expect(row.state).toBe('OFFLINE');
+    expect(row.tier).toBe('not-reporting');
+    expect(row.notReportingSince).toBe('2026-12-19T08:30:00.000Z');
+    expect(notReportingTitleOf(row)).toMatch(/^Not reporting since /);
+  });
+
+  it('reads one that reports by the state it sent, with no since', () => {
+    const device = fakeRemoteDevice('p1', ['brno']);
+    device.state['/state'] = 'PRINTING';
+    const row = printerRowOf(device);
+
+    expect(row.state).toBe('PRINTING');
+    expect(row.notReportingSince).toBeUndefined();
+    expect(notReportingTitleOf(row)).toBeUndefined();
   });
 });

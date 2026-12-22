@@ -95,6 +95,20 @@
   ]);
 
   const fleet = contextOf(FLEET);
+
+  /** The workshop, and printers of the two servers below it. */
+  const below = (device: Device, path: readonly string[]): Device => ({
+    ...device,
+    source: { module: 'fractal', path: [...path] },
+  });
+  const withServersBelow = contextOf([
+    ...FLEET,
+    below(printing('brno-xl', 'Brno XL', 47, 25), ['brno']),
+    below(waiting('zab-mk4', 'Žabovřesky MK4S', 'ATTENTION'), [
+      'brno',
+      'zabovresky',
+    ]),
+  ]);
   const noPrinters = contextOf([]);
   const allIdle = contextOf(FLEET.filter((device) => device.id === 'mk4'));
 </script>
@@ -129,6 +143,41 @@
       fields: ['state', 'job', 'progress', 'nozzle', 'bed', 'chamber'],
     }}
   />
+</Story>
+
+<Story name="Printers Of The Servers Below" asChild>
+  <TileStory
+    context={withServersBelow}
+    tile={PrintersTile}
+    type="printers"
+    config={{ size: 'row' }}
+  />
+</Story>
+
+<Story name="Printers Of One Server Below" asChild>
+  <TileStory
+    context={withServersBelow}
+    tile={PrintersTile}
+    type="printers"
+    config={{ server: 'brno' }}
+  />
+</Story>
+
+<Story name="Printer Of A Server Below" asChild>
+  <TileStory
+    context={withServersBelow}
+    tile={PrinterTile}
+    type="printer"
+    config={{ device: 'brno-xl' }}
+  />
+</Story>
+
+<Story name="Finishing On The Servers Below" asChild>
+  <TileStory context={withServersBelow} tile={FinishingTile} type="finishing" />
+</Story>
+
+<Story name="Issues On The Servers Below" asChild>
+  <TileStory context={withServersBelow} tile={IssuesTile} type="issues" />
 </Story>
 
 <Story name="Printers None" asChild>

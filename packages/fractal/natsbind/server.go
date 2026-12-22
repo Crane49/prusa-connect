@@ -64,6 +64,9 @@ type serverParams struct {
 	// anchors are the CA certificates this node trusts when it connects to the
 	// node above.
 	anchors *x509.CertPool
+	// leafError runs when the server logs an error a leafnode connection
+	// received, such as the refusal of this node's credentials above.
+	leafError func()
 }
 
 // startServer builds and starts the embedded NATS server of one node.
@@ -131,7 +134,7 @@ func startServer(ctx context.Context, p serverParams) (*server.Server, *server.O
 	if err != nil {
 		return nil, nil, fmt.Errorf("build the embedded server: %w", err)
 	}
-	srv.SetLoggerV2(newServerLogger(p.cfg.Logger), false, false, false)
+	srv.SetLoggerV2(newServerLogger(p.cfg.Logger, p.leafError), false, false, false)
 	go srv.Start()
 	if !srv.ReadyForConnections(readyTimeout) {
 		srv.Shutdown()
@@ -286,11 +289,22 @@ func listenerOf(srv *server.Server, protocol string) string {
 }
 
 // serverLogger writes the log lines of the embedded NATS server to the node's
-// logger.
-type serverLogger struct{ log *slog.Logger }
+// logger. The server tells of an error a leafnode connection received only in
+// its log, so leafError runs for such a line.
+type serverLogger struct {
+	log       *slog.Logger
+	leafError func()
+}
 
-// newServerLogger returns a serverLogger that writes to log.
-func newServerLogger(log *slog.Logger) server.Logger { return &serverLogger{log: log} }
+// leafErrorLine is how the NATS server begins the error a leafnode
+// connection received from the server at its other end.
+const leafErrorLine = "Leafnode Error"
+
+// newServerLogger returns a serverLogger that writes to log. leafError may be
+// nil.
+func newServerLogger(log *slog.Logger, leafError func()) server.Logger {
+	return &serverLogger{log: log, leafError: leafError}
+}
 
 // Noticef logs a notice.
 func (l *serverLogger) Noticef(format string, v ...any) {
@@ -304,7 +318,11 @@ func (l *serverLogger) Warnf(format string, v ...any) {
 
 // Errorf logs an error.
 func (l *serverLogger) Errorf(format string, v ...any) {
-	l.log.Error(fmt.Sprintf(format, v...))
+	line := fmt.Sprintf(format, v...)
+	l.log.Error(line)
+	if l.leafError != nil && strings.Contains(line, leafErrorLine) {
+		l.leafError()
+	}
 }
 
 // Fatalf logs a fatal message of the NATS server as an error. It does not end

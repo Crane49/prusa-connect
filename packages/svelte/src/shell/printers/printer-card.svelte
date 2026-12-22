@@ -37,6 +37,7 @@
     Progress,
     RowActions,
     Separator,
+    SourcePath,
     SpoolIcon,
     TemperatureReading,
   } from '../../primitives';
@@ -48,8 +49,10 @@
     cardToneOf,
     formatRemainingCompact,
     jobFallbackOf,
+    notReportingTitleOf,
     printActivityOf,
   } from './presentation';
+  import StateLabel from './state-label.svelte';
   import type { PrinterCardProps } from './types';
 
   let {
@@ -66,8 +69,10 @@
   const STOP_PRINT = capabilityFor('stop_print');
 
   // The row carries no capability list, so each verb is offered as if the
-  // printer had it and the state alone decides.
+  // printer had it and the state alone decides, unless the server below that
+  // holds the printer refuses control from here.
   const available = (verb: 'pause_print' | 'stop_print') =>
+    row.controlRefusedBy === undefined &&
     projectLifecycleVerb(verb, {
       capabilities: [capabilityFor(verb)],
       state: row.state,
@@ -158,8 +163,13 @@
 
       <div class="flex min-w-0 flex-1 flex-col gap-1.5">
         <div class="flex items-baseline justify-between gap-2">
-          <p class="min-w-0 truncate text-xs text-muted-foreground">
-            {row.model === row.name ? '' : row.model}
+          <p
+            class="flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground"
+          >
+            <span class="min-w-0 truncate"
+              >{row.model === row.name ? '' : row.model}</span
+            >
+            <SourcePath path={row.source} class="flex-1" />
           </p>
           <span class="flex shrink-0 items-center gap-1 self-center">
             {#if row.retired}
@@ -175,9 +185,13 @@
               <Badge
                 size="md"
                 variant={stateBadgeVariant(row.state)}
+                title={notReportingTitleOf(row)}
                 class="min-w-28 shrink-0"
               >
-                {stateLabel}
+                <StateLabel
+                  label={stateLabel}
+                  since={notReportingTitleOf(row)}
+                />
               </Badge>
             {/if}
             <!-- A module's control for this printer (ADR-20261112-62y). A

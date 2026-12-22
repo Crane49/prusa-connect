@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"reflect"
 	"strconv"
@@ -295,7 +296,8 @@ func TestTheManifestParsesWithTheSdk(t *testing.T) {
 
 // TestTheManifestAsksForFiles: module.yaml asks for the port files and the
 // data directory, requires the storage and print calls, and names the first
-// core that serves them (ADR-20261023-7r3 rule 25).
+// core that serves them (ADR-20261023-7r3 rule 25). It requires the calls that
+// announce the printers below too (ADR-20261219-5m2 rule 2).
 func TestTheManifestAsksForFiles(t *testing.T) {
 	t.Parallel()
 
@@ -319,8 +321,12 @@ func TestTheManifestAsksForFiles(t *testing.T) {
 	want := asks{
 		Permissions: []string{"observe", "operate", "read_storage"},
 		Requires: []manifest.Requirement{
-			{Capability: "access.check"}, {Capability: "bus.subscribe"}, {Capability: "device.command"},
-			{Capability: "device.get"}, {Capability: "device.list"}, {Capability: "device.print"},
+			{Capability: "access.check"}, {Capability: "bus.subscribe"}, {Capability: "device.announce"},
+			{Capability: "device.command"}, {Capability: "device.files"}, {Capability: "device.get"},
+			{Capability: "device.job_history"}, {Capability: "device.list"},
+			{Capability: "device.print"}, {Capability: "device.rename"}, {Capability: "device.withdraw"},
+			{Capability: "driver.capabilities"}, {Capability: "driver.ended"},
+			{Capability: "driver.files_changed"}, {Capability: "driver.state"},
 			{Capability: "storage.list"}, {Capability: "storage.read"}, {Capability: "storage.stat"},
 		},
 		Needs: manifest.Needs{
@@ -335,5 +341,52 @@ func TestTheManifestAsksForFiles(t *testing.T) {
 	got := asks{declared.Core, declared.Requires, declared.Permissions, declared.Needs}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("module.yaml asks for %+v, want %+v", got, want)
+	}
+}
+
+// TestTheManifestDeclaresTheBaselineOfThePrintersBelow: the devices block of
+// module.yaml holds the verbs the mapping table gives a printer below, and the
+// verbs of its files. The host reads the baseline from module.yaml only, and
+// serves device.announce only to a module that has the block
+// (ADR-20261219-5m2 rule 1).
+func TestTheManifestDeclaresTheBaselineOfThePrintersBelow(t *testing.T) {
+	t.Parallel()
+
+	document, err := os.ReadFile("module.yaml")
+	if err != nil {
+		t.Fatalf("read module.yaml: %v", err)
+	}
+
+	declared, err := manifest.Parse("module.yaml", document, yaml.Unmarshal)
+	if err != nil {
+		t.Fatalf("parse module.yaml: %v", err)
+	}
+
+	if declared.Devices == nil {
+		t.Fatal("module.yaml has no devices block, so the host does not serve device.announce")
+	}
+
+	reverse, err := mappingReverse()
+	if err != nil {
+		t.Fatalf("read the mapping table: %v", err)
+	}
+
+	want, err := json.Marshal(sourceBaseline(reverse))
+	if err != nil {
+		t.Fatalf("marshal the baseline: %v", err)
+	}
+
+	var got, wanted any
+	if err = json.Unmarshal(declared.Devices.Baseline, &got); err != nil {
+		t.Fatalf("read devices.baseline: %v", err)
+	}
+
+	if err = json.Unmarshal(want, &wanted); err != nil {
+		t.Fatalf("read the baseline of the mapping: %v", err)
+	}
+
+	if !reflect.DeepEqual(got, wanted) {
+		t.Errorf("devices.baseline of module.yaml is\n%s\nand the mapping table gives\n%s",
+			declared.Devices.Baseline, want)
 	}
 }

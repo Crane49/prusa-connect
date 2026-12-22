@@ -510,5 +510,7 @@
   "app.host.stale.note": "Tento server už nepřijímá přihlášení, které aplikace drží. V aplikaci se z tohoto serveru odhlaste a znovu se přihlaste.",
   "app.pairInBrowser.heading": "Schvalte spárování v prohlížeči",
   "app.pairInBrowser.note": "Přihlášení k tomuto serveru se v aplikaci nedá dokončit. Otevřete odkaz, přihlaste se a schvalte spárování v prohlížeči, pak se vraťte do aplikace.",
-  "app.pairInBrowser.open": "Otevřít v prohlížeči"
+  "app.pairInBrowser.open": "Otevřít v prohlížeči",
+  "app.printerDetail.remoteUpload.note": "Patří serveru níže a tiskne soubory ze sdílené složky v Úložišti.",
+  "app.printerDetail.remoteUpload.title": "Na tuhle tiskárnu se nic nenahrává"
 }

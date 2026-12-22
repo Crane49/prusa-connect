@@ -17,12 +17,18 @@
     Card,
     CardContent,
     EmptyState,
+    SourcePath,
     TilePanel,
   } from '../../../primitives';
   import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
 
   import { ordered, selected } from '../printers';
-  import { cardToneOf, stateBadgeVariant } from '../../printers/presentation';
+  import {
+    cardToneOf,
+    notReportingTitleOf,
+    stateBadgeVariant,
+  } from '../../printers/presentation';
+  import StateLabel from '../../printers/state-label.svelte';
   import { t } from '../../../i18n';
   import { dashboardContext } from '../context';
   import { printersSettings } from './config';
@@ -128,7 +134,10 @@
               href={view.detailHref}
               class="grid grid-cols-3 items-center gap-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring @max-md/printer-list:grid-cols-1 @max-md/printer-list:gap-1 @max-md/printer-list:py-3"
             >
-              <span class="min-w-0 truncate font-medium">{view.name}</span>
+              <span class="flex min-w-0 flex-col">
+                <span class="truncate font-medium">{view.name}</span>
+                <SourcePath path={view.source} />
+              </span>
               <span class="flex min-w-0 items-center gap-2">
                 <JobBar {view} />
                 <span
@@ -147,9 +156,13 @@
                 {/if}
                 <Badge
                   variant={stateBadgeVariant(view.state)}
+                  title={notReportingTitleOf(view)}
                   class="shrink-0 font-mono leading-none tracking-wide uppercase"
                 >
-                  {t(PRINTER_STATE_LABEL_KEY[view.state])}
+                  <StateLabel
+                    label={t(PRINTER_STATE_LABEL_KEY[view.state])}
+                    since={notReportingTitleOf(view)}
+                  />
                 </Badge>
               </span>
             </a>

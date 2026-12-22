@@ -18,6 +18,9 @@
   import {
     mayControl,
     mayListFiles,
+    isReporting,
+    controlRefusedByOf,
+    notReportingSinceOf,
     PRINTER_STATE_LABEL_KEY,
     printerStateOf,
     STATE_PATH,
@@ -36,15 +39,18 @@
     NoLongerHere,
     PageTrail,
     PrinterIcon,
+    SourcePath,
     Spinner,
     type DetailTab,
   } from '../../primitives';
   import {
+    notReportingTitleOf,
     printerArtworkOf,
     retiredReasonOf,
     stateBadgeVariant,
   } from '../printers/presentation';
-  import { mayAdminister } from './info/permission';
+  import StateLabel from '../printers/state-label.svelte';
+  import { mayAdminister, renameRefusalOf } from './info/permission';
   import PrinterRename from './info/printer-rename.svelte';
   import PrinterSwitcher from './printer-switcher.svelte';
   import FilamentPositions from './filament-positions.svelte';
@@ -90,7 +96,7 @@
 
   // A disconnected machine reports nothing.
   const state = $derived(
-    device?.connected === true
+    device !== undefined && isReporting(device)
       ? printerStateOf(textAt(device, STATE_PATH) ?? 'UNKNOWN')
       : 'OFFLINE',
   );
@@ -175,6 +181,26 @@
       ? administration
       : undefined,
   );
+
+  // When a printer stopped reporting, for the badge that says it does not.
+  const since = $derived(
+    device === undefined || retired
+      ? undefined
+      : notReportingTitleOf({
+          state,
+          notReportingSince: notReportingSinceOf(device),
+        }),
+  );
+
+  // The server below that holds the printer refuses control from above.
+  const controlRefusal = $derived.by(() => {
+    const server =
+      device === undefined ? undefined : controlRefusedByOf(device);
+
+    return server === undefined
+      ? undefined
+      : t('command.refused.remoteControl', { server });
+  });
 
   // The pair is the only shape with a switcher.
   const pair = $derived.by(() => {
@@ -282,9 +308,16 @@
       mono
       size="md"
       variant={retired ? 'secondary' : stateBadgeVariant(state)}
+      title={since}
     >
-      {retired ? t('printers.retired') : t(PRINTER_STATE_LABEL_KEY[state])}
+      <StateLabel
+        label={retired
+          ? t('printers.retired')
+          : t(PRINTER_STATE_LABEL_KEY[state])}
+        {since}
+      />
     </Badge>
+    <SourcePath path={device.source?.path} />
     {#if commands.readingDrive && !retired}
       <Badge variant="secondary" size="md">
         <Spinner />
@@ -292,7 +325,12 @@
       </Badge>
     {/if}
     {#if admin}
-      <PrinterRename name={device.name} administration={admin} trigger="icon" />
+      <PrinterRename
+        name={device.name}
+        administration={admin}
+        refusal={renameRefusalOf(device)}
+        trigger="icon"
+      />
     {/if}
   {/if}
 {/snippet}
@@ -303,9 +341,15 @@
     {#key device.id}
       {@const shown = device}
       {#snippet defaultPositions()}
-        <FilamentPositions device={shown} {telemetry} />
+        <FilamentPositions
+          device={shown}
+          {telemetry}
+          disabledReason={controlRefusal}
+        />
       {/snippet}
-      {#if filamentPositions}
+      <!-- A module's chips cannot be shut from here, so a printer whose
+           server refuses control from above gets the shut ones of the core. -->
+      {#if filamentPositions && controlRefusal === undefined}
         {@render filamentPositions(defaultPositions)}
       {:else}
         {@render defaultPositions()}

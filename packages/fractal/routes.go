@@ -553,18 +553,12 @@ func (t *tree) callMethod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The call ends when the caller goes away and after callBudget in any
-	// case, so a node below that never answers does not hold this process.
-	ctx, cancel := context.WithTimeout(r.Context(), callBudget)
-	defer cancel()
-
-	res, err := node.Call(ctx, fractalnode.CallRequest{
+	res, err := callFractalMethod(r.Context(), node, fractalnode.CallRequest{
 		Target:    target.node,
 		Interface: target.name,
 		Instance:  target.instance,
 		Method:    target.method,
 		Params:    params,
-		Expires:   fractal.TimestampOf(time.Now().Add(callBudget)),
 	})
 	if err != nil {
 		problem(w, statusUnavailable, CallFailed.Code().String(),
@@ -589,6 +583,23 @@ func (t *tree) callMethod(w http.ResponseWriter, r *http.Request) {
 	}
 
 	answer(w, out)
+}
+
+// callFractalMethod sends one method call to a node below. The call ends when
+// ctx ends and after callBudget in any case, so a node below that never
+// answers does not hold this process.
+func callFractalMethod(ctx context.Context, node caller, req fractalnode.CallRequest) (fractal.RES, error) {
+	ctx, cancel := context.WithTimeout(ctx, callBudget)
+	defer cancel()
+
+	req.Expires = fractal.TimestampOf(time.Now().Add(callBudget))
+
+	res, err := node.Call(ctx, req)
+	if err != nil {
+		return fractal.RES{}, fmt.Errorf("call %s.%s on %s: %w", req.Interface, req.Method, req.Target, err)
+	}
+
+	return res, nil
 }
 
 // target is the node, the interface, the instance and the method one POST

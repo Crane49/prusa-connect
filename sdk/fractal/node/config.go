@@ -79,6 +79,10 @@ type Config struct {
 	// made, so it handles a repeated answer only once. The default is the
 	// same MemoryDedup as Executed.
 	Processed ProcessedStore
+	// Removals keeps the removals of nodes below that the node sends again
+	// when it answers an RBR, so a restart does not lose them. The default
+	// keeps them in memory only.
+	Removals RemovalStore
 	// Clock gives the node the current time and its timers. The default is
 	// SystemClock.
 	Clock Clock

@@ -112,6 +112,22 @@ const MethodClose wirerpc.Method = "driver.close"
 
 MethodClose ends a session.
 
+### `MethodRename` {#driverwire-methodrename}
+
+```go
+const MethodRename wirerpc.Method = "driver.rename"
+```
+
+MethodRename gives a session's device a new name. It is sent only to a session whose Parts has Rename (ADR-20261219-5m2 rule 18).
+
+### `MethodHistory` {#driverwire-methodhistory}
+
+```go
+const MethodHistory wirerpc.Method = "driver.history"
+```
+
+MethodHistory reads one page of the prints a session's device ran. It is sent only to a session whose Parts has History (ADR-20261219-5m2 rule 22).
+
 ### `MethodState` {#driverwire-methodstate}
 
 ```go
@@ -152,6 +168,30 @@ const MethodProgress wirerpc.Method = "driver.progress"
 
 MethodProgress reports how far an upload has gone.
 
+### `MethodFilesChanged` {#driverwire-methodfileschanged}
+
+```go
+const MethodFilesChanged wirerpc.Method = "driver.files_changed"
+```
+
+MethodFilesChanged carries changes of a session's files, as a local driver reports them with FilesChanged. A module sends it for a session that has a FilesChanged method. Only a rescan of the root, a folder, names no path.
+
+### `MethodAnnounce` {#driverwire-methodannounce}
+
+```go
+const MethodAnnounce wirerpc.Method = "device.announce"
+```
+
+MethodAnnounce says the module has a device.
+
+### `MethodWithdraw` {#driverwire-methodwithdraw}
+
+```go
+const MethodWithdraw wirerpc.Method = "device.withdraw"
+```
+
+MethodWithdraw says the module no longer has a device.
+
 ### `CodeFaulted` {#driverwire-codefaulted}
 
 ```go
@@ -190,7 +230,23 @@ MaxPatches is how many patches one MethodState call carries.
 const MaxPathBytes = 1024
 ```
 
-MaxPathBytes is the longest storage or state path a call carries.
+MaxPathBytes is the longest storage or state path a call carries. It also bounds the key and the here of MethodAnnounce.
+
+### `MaxAnnounced` {#driverwire-maxannounced}
+
+```go
+const MaxAnnounced = 2000
+```
+
+MaxAnnounced is how many devices one module may have announced at once.
+
+### `MaxFileChanges` {#driverwire-maxfilechanges}
+
+```go
+const MaxFileChanges = 256
+```
+
+MaxFileChanges is how many changes one MethodFilesChanged call carries.
 
 ### `ErrNoSession` {#driverwire-errnosession}
 
@@ -247,6 +303,40 @@ func Run(ctx context.Context, opts Options) error
 ```
 
 Run is the whole main of a driver module. It writes the handshake on standard output, answers the host on standard input and output until the host goes, and closes every session on the way out.
+
+### `SourceHandlers` {#driverwire-sourcehandlers}
+
+```go
+func SourceHandlers(source Source) wirerpc.Methods
+```
+
+SourceHandlers answer a link module's announce and withdraw calls with source. A host builds one set for each process of the module, because the count MaxAnnounced bounds is the count of one process.
+
+### `SourceMethods` {#driverwire-sourcemethods}
+
+```go
+func SourceMethods() []wirerpc.Method
+```
+
+SourceMethods are the names SourceHandlers answers, for a manifest's require block.
+
+### `AnnounceParams` {#driverwire-announceparams}
+
+```go
+type AnnounceParams struct {
+    // Key names the device inside the module, such as the node path
+    // hq/brno/zabovresky/<uuid>. It stays the same for as long as the device
+    // is the same device, and a device that gets a new key is a new device.
+    Key string `json:"key"`
+    // Here is this server's own path in the module's tree, such as hq. The
+    // host shows the part of Key between Here and the last segment as the
+    // path of the server that holds the device, so Key has at least two
+    // segments below Here.
+    Here string `json:"here"`
+}
+```
+
+AnnounceParams are the params of MethodAnnounce.
 
 ### `Build` {#driverwire-build}
 
@@ -362,6 +452,28 @@ type EndedParams struct {
 
 EndedParams are the params of MethodEnded.
 
+### `FilesChangedParams` {#driverwire-fileschangedparams}
+
+```go
+type FilesChangedParams struct {
+    Session SessionID                 `json:"session"`
+    Changes []connectorapi.FileChange `json:"changes"`
+}
+```
+
+FilesChangedParams are the params of MethodFilesChanged.
+
+### `HistoryParams` {#driverwire-historyparams}
+
+```go
+type HistoryParams struct {
+    Session SessionID `json:"session"`
+    After   string    `json:"after,omitempty"`
+}
+```
+
+HistoryParams are the params of MethodHistory. After is empty for the first page and the Next of the page before for every later one.
+
 ### `Module` {#driverwire-module}
 
 ```go
@@ -379,6 +491,14 @@ func NewModule(host Peer, log *slog.Logger) *Module
 ```
 
 NewModule returns a module that calls the host through host. It serves nothing until Use gives it a driver.
+
+#### `Module.Announce` {#driverwire-module-announce}
+
+```go
+func (m *Module) Announce(ctx context.Context, announced AnnounceParams) error
+```
+
+Announce tells the host the module has a device. The host answers, and then opens the device's session with driver.connect, naming the key as the endpoint address. The module's driver must connect that address from then on.
 
 #### `Module.Close` {#driverwire-module-close}
 
@@ -404,6 +524,14 @@ func (m *Module) Use(driver connectorapi.Driver) error
 
 Use gives the module its driver. The driver must dial, because a printer never reaches a module (ADR-20261123-sat rule 4).
 
+#### `Module.Withdraw` {#driverwire-module-withdraw}
+
+```go
+func (m *Module) Withdraw(ctx context.Context, withdrawn WithdrawParams) error
+```
+
+Withdraw tells the host the module no longer has a device. The host closes the device's session itself, so the module does not end it first.
+
 ### `Options` {#driverwire-options}
 
 ```go
@@ -426,6 +554,10 @@ type Parts struct {
     Files     bool `json:"files,omitempty"`
     Manager   bool `json:"manager,omitempty"`
     Transfers bool `json:"transfers,omitempty"`
+    // Rename is the session's connectorapi.Renamer.
+    Rename bool `json:"rename,omitempty"`
+    // History is the session's connectorapi.HistorySource.
+    History bool `json:"history,omitempty"`
 }
 ```
 
@@ -464,6 +596,17 @@ type ProgressParams struct {
 
 ProgressParams are the params of MethodProgress.
 
+### `RenameParams` {#driverwire-renameparams}
+
+```go
+type RenameParams struct {
+    Session SessionID `json:"session"`
+    Name    string    `json:"name"`
+}
+```
+
+RenameParams are the params of MethodRename.
+
 ### `SendParams` {#driverwire-sendparams}
 
 ```go
@@ -495,6 +638,22 @@ type SessionParams struct {
 
 SessionParams name a session, for a call that takes nothing else.
 
+### `Source` {#driverwire-source}
+
+```go
+type Source interface {
+    // Announce takes one device the module has. It answers before the host
+    // opens the device's session, because the module answers that
+    // driver.connect and is waiting for this answer. A key announced again is
+    // the same device.
+    Announce(ctx context.Context, announced AnnounceParams) error
+    // Withdraw takes one device the module no longer has.
+    Withdraw(ctx context.Context, withdrawn WithdrawParams) error
+}
+```
+
+Source is the host's side of a link module that announces devices (ADR-20261219-5m2). SourceHandlers checks every call against the limits of this contract before Source sees it.
+
 ### `StateParams` {#driverwire-stateparams}
 
 ```go
@@ -515,5 +674,45 @@ type Storages struct {
 ```
 
 Storages is the answer to MethodStorages.
+
+### `WithdrawParams` {#driverwire-withdrawparams}
+
+```go
+type WithdrawParams struct {
+    Key    string         `json:"key"`
+    Reason WithdrawReason `json:"reason"`
+    // Here is this server's own path in the module's tree, as the announce of
+    // the key carried it. The host then matches the key exactly. A module
+    // that leaves it empty is matched on the end of the key, which can name
+    // another server's printer with the same last segments.
+    Here string `json:"here,omitempty"`
+}
+```
+
+WithdrawParams are the params of MethodWithdraw.
+
+### `WithdrawReason` {#driverwire-withdrawreason}
+
+```go
+type WithdrawReason string
+```
+
+WithdrawReason is why a module withdraws a device.
+
+#### `WithdrawLost` {#driverwire-withdrawlost}
+
+```go
+const WithdrawLost WithdrawReason = "lost"
+```
+
+WithdrawLost is a device the module cannot reach now. The host ends its session, and the device is shown as not reporting until it is announced again.
+
+#### `WithdrawGone` {#driverwire-withdrawgone}
+
+```go
+const WithdrawGone WithdrawReason = "gone"
+```
+
+WithdrawGone is a device that has left for good. The host retires it.
 
 <!-- end generated -->

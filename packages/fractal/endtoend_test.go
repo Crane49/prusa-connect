@@ -12,8 +12,10 @@ import (
 	"github.com/prusa3d/fractal-link/bridge"
 	"github.com/prusa3d/fractal-link/internal/testport"
 
+	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
+	fractalfiles "github.com/prusa3d/prusa-connect/sdk/fractal/files"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
 )
@@ -145,7 +147,25 @@ func started(
 		_ = built.binding.Close()
 	})
 
+	// The nodes of the printers of a server join it once it listens.
+	listening(t, built.binding)
+
 	return built
+}
+
+// listening waits until the node of a server listens for the nodes of its
+// printers. A node that joins nobody listens soon after it starts.
+func listening(t *testing.T, binding interface{ JoinAddress() string }) {
+	t.Helper()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for binding.JoinAddress() == "" {
+		if time.Now().After(deadline) {
+			t.Fatal("the node of the server does not listen")
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // settingsAbove returns the settings of the node at the top, "hq". It joins no
@@ -291,4 +311,126 @@ func awaitShadow(t *testing.T, above *parts, key shadow.Key) bridge.ShadowInterf
 	t.Fatalf("the shadow of the node above never had %s with the status OK", key)
 
 	return bridge.ShadowInterface{}
+}
+
+// machineWithFiles is a host with one printer that is ready and holds one USB
+// drive, and answers device.files from what it holds.
+type machineWithFiles struct {
+	*oneMachine
+}
+
+func (m machineWithFiles) Files(_ context.Context, params deviceapi.FilesParams) (deviceapi.Listing, error) {
+	free := int64(1000)
+	held := map[string][]deviceapi.File{
+		"usb": {{Path: "usb/models", Name: "MODELS", Folder: true}},
+		"usb/models": {
+			{Path: "usb/models/box.bgcode", Name: "BOX~1.BGC", Size: 2048, Modified: 1766200000},
+		},
+	}
+
+	if params.Path == "" {
+		return deviceapi.Listing{
+			Storages: []deviceapi.Storage{{Mountpoint: "/usb", Name: "usb", Type: "USB", FreeSpace: &free}},
+			Total:    1,
+		}, nil
+	}
+
+	items, ok := held[params.Path]
+	if !ok {
+		return deviceapi.Listing{}, deviceapi.ErrInvalidQuery
+	}
+
+	entry := deviceapi.File{Path: params.Path, Folder: true}
+
+	return deviceapi.Listing{Entry: &entry, Items: items, Total: len(items)}, nil
+}
+
+// TestTheFilesOfAPrinterReachTheServerAbove: workshop publishes the USB drive
+// of its printer as PrinterStorage1 on the node of the printer, and no
+// ContentStore1, which hq would list as a shared folder. The session of
+// that printer on hq lists the drive and its folders from it, and a print of
+// a file there reaches the printer as start_print with the path on the
+// printer.
+func TestTheFilesOfAPrinterReachTheServerAbove(t *testing.T) {
+	if testing.Short() {
+		t.Skip("this test starts two NATS servers and joins one to the other")
+	}
+
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	aboveClient, aboveLeaf := testport.Free(t), testport.Free(t)
+	belowClient, belowLeaf := testport.Free(t), testport.Free(t)
+
+	above := started(ctx, t, settingsAbove(t, t.TempDir(), aboveClient, aboveLeaf), noMachines{})
+
+	machines := newMachine()
+	machines.device.State["/state"] = json.RawMessage(`"READY"`)
+	below := started(ctx, t,
+		settingsBelow(t, t.TempDir(), belowClient, belowLeaf, aboveClient), machineWithFiles{machines})
+
+	joined(t, below)
+
+	printerPath := "hq/workshop/" + machine
+	key := shadow.Key{Node: fractal.NodePath(printerPath), Interface: bridge.StorageInterface, Instance: "usb"}
+	awaitShadow(t, above, key)
+
+	for _, held := range above.shadow.Subtree(fractal.NodePath(printerPath)) {
+		if held.Interface == fractalfiles.InterfaceName {
+			t.Errorf("hq holds %s %s of the printer, which it lists as a shared folder", held.Interface, held.Instance)
+		}
+	}
+
+	reverse, err := mappingReverse()
+	if err != nil {
+		t.Fatalf("read the mapping table the other way: %v", err)
+	}
+
+	made := newSource(&hostCalls{}, reverse, slog.New(slog.DiscardHandler))
+	made.live = &sourceLive{
+		store: above.node.Shadow(), down: above.node, here: above.binding.Path,
+	}
+
+	session, err := made.Connect(ctx, connectorapi.Endpoint{Address: printerPath}, made.Baseline())
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	made.session(printerPath).changed(key)
+
+	caps, _ := session.Capabilities()
+	if !caps.Has(connectorapi.VerbSendInfo) || !caps.Has(connectorapi.VerbSendFileInfo) {
+		t.Fatalf("the printer does not offer the file verbs: %v", caps)
+	}
+
+	files, ok := session.(connectorapi.Filesystem)
+	if !ok {
+		t.Fatal("the session has no file half")
+	}
+
+	storages, err := files.Storages(ctx)
+	if err != nil || len(storages) != 1 || storages[0].Name != "usb" || storages[0].FreeSpace != 1000 {
+		t.Fatalf("the storages are %+v, %v", storages, err)
+	}
+
+	listed, err := files.List(ctx, "usb/models")
+	if err != nil || len(listed.Entries) != 1 || listed.Entries[0].Path != "usb/models/box.bgcode" ||
+		listed.Entries[0].Size != 2048 {
+		t.Fatalf("the listing of usb/models is %+v, %v", listed, err)
+	}
+
+	start := connectorapi.Command{
+		Verb: "core.command.start_print", Args: map[string]string{"path": listed.Entries[0].Path},
+	}
+	result, err := session.Do(ctx, start)
+	if err != nil || !result.OK {
+		t.Fatalf("print: %+v, %v", result, err)
+	}
+
+	sent := machines.sent()
+	if len(sent) != 1 || sent[0].Verb != "core.command.start_print" || sent[0].Args["path"] != "usb/models/box.bgcode" {
+		t.Errorf("the printer received %+v, want start_print of usb/models/box.bgcode", sent)
+	}
 }

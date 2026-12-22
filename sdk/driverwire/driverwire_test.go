@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"sync"
@@ -49,6 +50,28 @@ func TestARefusalKeepsItsFault(t *testing.T) {
 	_, err := session.Do(t.Context(), connectorapi.Command{Verb: "core.command.pause_print"})
 	if !fault.HasCode(err, connectorapi.CapabilityNotSupported.Code()) {
 		t.Fatalf("the refusal arrived as %v", err)
+	}
+}
+
+// A listing refused for a path that holds nothing reaches the host as that
+// refusal, so the host answers it as it does for a builtin driver.
+func TestAListingOfNothingKeepsWhyItWasRefused(t *testing.T) {
+	t.Parallel()
+
+	session := connect(t, overTheWire(t, &memDriver{listing: true}))
+
+	files, ok := session.(connectorapi.Filesystem)
+	if !ok {
+		t.Fatal("the session has no files part")
+	}
+
+	_, err := files.List(t.Context(), emptyPath)
+	if !fault.HasCode(err, connectorapi.ListingRefused.Code()) {
+		t.Fatalf("the refusal arrived as %v", err)
+	}
+
+	if !errors.Is(err, connectorapi.ErrNothingAtPath) || !errors.Is(err, connectorapi.ErrListingRefused) {
+		t.Fatalf("the refusal lost why: %v", err)
 	}
 }
 
@@ -196,6 +219,170 @@ func TestAContentThatCannotOpenIsAnErrorOnTheWire(t *testing.T) {
 }
 
 // A session whose module goes away ends.
+// A file change the module's session reports reaches the host's session, as
+// a local driver's FilesChanged does. A rescan of the root names no path: a
+// storage came or went.
+func TestAFileChangeCrossesTheWire(t *testing.T) {
+	t.Parallel()
+
+	for name, folder := range map[string]string{"a folder": "usb/models", "the root": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			driver := &memDriver{listing: true}
+			session := connect(t, overTheWire(t, driver))
+
+			watch, ok := session.(interface {
+				FilesChanged() <-chan connectorapi.FileChange
+			})
+			if !ok {
+				t.Fatal("the host's session has no FilesChanged")
+			}
+
+			sent := connectorapi.FileChange{File: connectorapi.File{Path: folder, Folder: true}, Rescan: true}
+			driver.last().files <- sent
+
+			select {
+			case got := <-watch.FilesChanged():
+				if got.File.Path != sent.File.Path || !got.File.Folder || !got.Rescan {
+					t.Fatalf("the host got %+v, want %+v", got, sent)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the file change never reached the host")
+			}
+		})
+	}
+}
+
+// The host refuses a file change for a session whose module said it has no
+// Files part, and a change whose path leaves its storage, before the host's
+// session sees either.
+func TestTheHostRefusesAFileChangeItCannotList(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		listing bool
+		path    string
+	}{
+		"a session with no files part": {listing: false, path: "usb/box.bgcode"},
+		"a path that leaves storage":   {listing: true, path: "usb/../secret"},
+		"a change of no path":          {listing: true, path: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			wire := overTheWire(t, &memDriver{listing: tc.listing})
+			connect(t, wire)
+
+			params, err := json.Marshal(driverwire.FilesChangedParams{
+				Session: 1, Changes: []connectorapi.FileChange{{File: connectorapi.File{Path: tc.path}}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			handler := wire.(*remote).client.Handlers()[driverwire.MethodFilesChanged]
+			call := wirerpc.Call{Method: driverwire.MethodFilesChanged, Params: params}
+			if _, err = handler(t.Context(), call); err == nil {
+				t.Fatal("the host took the change")
+			}
+		})
+	}
+}
+
+// A module on a host older than MethodFilesChanged is refused with method
+// not found. It logs that once for the session and not once per batch.
+func TestAnOlderHostRefusingFileChangesIsLoggedOnce(t *testing.T) {
+	t.Parallel()
+
+	hostEnd, childEnd := duplex(t)
+	hostMethods, childMethods := wirerpc.Methods{}, wirerpc.Methods{}
+
+	host, err := wirerpc.NewConn(hostEnd, wirerpc.Options{Role: wirerpc.RoleHost, Methods: hostMethods})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	child, err := wirerpc.NewConn(childEnd, wirerpc.Options{Role: wirerpc.RoleChild, Methods: childMethods})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	driver := &memDriver{listing: true}
+	warned := &warnings{}
+	client := driverwire.NewClient()
+	module := driverwire.NewModule(child, slog.New(warned))
+
+	if err = module.Use(driver); err != nil {
+		t.Fatal(err)
+	}
+
+	maps.Copy(hostMethods, client.Handlers())
+	delete(hostMethods, driverwire.MethodFilesChanged)
+	maps.Copy(childMethods, module.Handlers())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		module.Close()
+		cancel()
+	})
+
+	go func() { _ = host.Serve(ctx) }()
+	go func() { _ = child.Serve(ctx) }()
+
+	connect(t, &remote{baseline: driver.Baseline(), client: client, peer: host, gone: host.Done()})
+
+	change := connectorapi.FileChange{File: connectorapi.File{Path: "usb/box.bgcode"}}
+	driver.last().files <- change
+
+	deadline := time.After(5 * time.Second)
+	for warned.count() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("the refusal was never logged")
+		case <-time.After(time.Millisecond):
+		}
+	}
+
+	// A change sent after the refusal is read, as the second send returns once
+	// the first was, and is not reported. A report would log within the wait.
+	driver.last().files <- change
+	driver.last().files <- change
+	time.Sleep(50 * time.Millisecond)
+
+	if got := warned.count(); got != 1 {
+		t.Fatalf("the refusal was logged %d times, want once", got)
+	}
+}
+
+// warnings counts the warnings a logger writes.
+type warnings struct {
+	mu   sync.Mutex
+	seen int
+}
+
+func (*warnings) Enabled(context.Context, slog.Level) bool { return true }
+
+func (w *warnings) Handle(_ context.Context, record slog.Record) error {
+	if record.Level == slog.LevelWarn {
+		w.mu.Lock()
+		w.seen++
+		w.mu.Unlock()
+	}
+
+	return nil
+}
+
+func (w *warnings) WithAttrs([]slog.Attr) slog.Handler { return w }
+func (w *warnings) WithGroup(string) slog.Handler      { return w }
+
+func (w *warnings) count() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return w.seen
+}
+
 func TestASessionEndsWithItsModule(t *testing.T) {
 	t.Parallel()
 
@@ -292,9 +479,11 @@ func overTheWireGone(t *testing.T, driver *memDriver, gone <-chan struct{}) conn
 	return &remote{baseline: driver.Baseline(), client: client, peer: host, gone: gone}
 }
 
-// memDriver is a printer that lives in memory.
+// memDriver is a printer that lives in memory. A listing one has the Files
+// part.
 type memDriver struct {
-	offset int64
+	offset  int64
+	listing bool
 
 	mu       sync.Mutex
 	sessions []*memSession
@@ -310,6 +499,7 @@ func (d *memDriver) Connect(
 	s := &memSession{
 		caps: d.Baseline().Intersect(profile), offset: d.offset,
 		states: make(chan connectorapi.StatePatch, 1), done: make(chan struct{}),
+		files: make(chan connectorapi.FileChange, 1),
 	}
 	s.states <- connectorapi.StatePatch{Path: "/state", Value: json.RawMessage(`"IDLE"`)}
 
@@ -317,7 +507,31 @@ func (d *memDriver) Connect(
 	d.sessions = append(d.sessions, s)
 	d.mu.Unlock()
 
+	if d.listing {
+		return listingSession{s}, nil
+	}
+
 	return s, nil
+}
+
+// listingSession is a memSession with the Files part and no storage.
+type listingSession struct{ *memSession }
+
+func (listingSession) Storages(context.Context) ([]connectorapi.Storage, error) {
+	return []connectorapi.Storage{}, nil
+}
+
+// emptyPath is a path a listingSession holds nothing at.
+const emptyPath = "usb/none.bgcode"
+
+func (listingSession) List(_ context.Context, path string) (connectorapi.Listing, error) {
+	if path == emptyPath {
+		return connectorapi.Listing{}, connectorapi.ListingRefused.New("nothing there").
+			With(fault.StringParam("path", path)).
+			Wrap(errors.Join(connectorapi.ErrListingRefused, connectorapi.ErrNothingAtPath))
+	}
+
+	return connectorapi.Listing{}, nil
 }
 
 func (d *memDriver) last() *memSession {
@@ -333,6 +547,7 @@ type memSession struct {
 	states chan connectorapi.StatePatch
 	done   chan struct{}
 	once   sync.Once
+	files  chan connectorapi.FileChange
 
 	mu  sync.Mutex
 	got bytes.Buffer
@@ -357,6 +572,8 @@ func (s *memSession) Do(ctx context.Context, cmd connectorapi.Command) (connecto
 }
 
 func (s *memSession) State() <-chan connectorapi.StatePatch { return s.states }
+
+func (s *memSession) FilesChanged() <-chan connectorapi.FileChange { return s.files }
 
 func (s *memSession) end() { s.once.Do(func() { close(s.states) }) }
 

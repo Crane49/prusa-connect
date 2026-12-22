@@ -10,5 +10,7 @@
   "printerDetailCameras.notRunningNote": "This camera is not running.",
   "printerDetailCameras.notServing": "Not running",
   "printerDetailCameras.play": "Play {camera} live",
+  "printerDetailCameras.remote.heading": "Cameras are coming",
+  "printerDetailCameras.remote.note": "Cameras of printers on servers below are not shown here yet. We are working on it.",
   "printerDetailCameras.stop": "Stop {camera}"
 }

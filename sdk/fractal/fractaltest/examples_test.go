@@ -420,3 +420,38 @@ func TestExample8LossOfAnAncestor(t *testing.T) {
 		})
 	})
 }
+
+// TestARemovedNodeLeavesEveryShadowAbove: brno revokes the printer. brno
+// deletes the printer's interface from its shadow and sends a LOS that says
+// the printer was removed. hq deletes the interface too, so a server two
+// levels up does not keep a node that left the tree.
+func TestARemovedNodeLeavesEveryShadowAbove(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		n := newNetwork(t)
+		n.startAll(t)
+		synctest.Wait()
+		n.clock.Set(tInvoked)
+		report(t, n, fractal.Props{nozzleTempTarget: json.RawMessage(`250.0`)}, tInvoked)
+		synctest.Wait()
+
+		hqTrace := n.hqLink.Watch()
+		n.clock.Set(tLost)
+		n.brnoLink.Cut(t.Context())
+		n.brno.ChildRevoked(t.Context(), printerID)
+		synctest.Wait()
+
+		wantKinds(t, hqTrace.Up(), fractal.KindLOS, fractal.KindLOS)
+		var los fractal.LOS
+		decode(t, hqTrace.Up()[1].Payload, &los)
+		if !los.Removed || los.Sender != brnoPath || los.Child != printerID {
+			t.Errorf("the second loss message is %+v, want the removal of %s under %s", los, printerID, brnoPath)
+		}
+		key := shadow.Key{Node: printerPath, Interface: printerInterface, Instance: printerInstance}
+		for name, engine := range map[string]*node.Node{"hq": n.hq, "brno": n.brno} {
+			if snap, ok := engine.Shadow().Get(key); ok && snap.Status != shadow.StatusEmpty {
+				t.Errorf("the shadow of %s keeps the removed printer with the status %s", name, snap.Status)
+			}
+		}
+	})
+}

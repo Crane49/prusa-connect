@@ -508,6 +508,27 @@ describe('PrinterCamerasPanel', () => {
     expect(page.getByLabelText('Loading cameras').query()).toBe(null);
   });
 
+  it('says the cameras of a printer of a server below are on their way', async () => {
+    await render(PrinterCamerasPanel, {
+      props: {
+        deviceId: PRINTER,
+        printerName: PRINTER_NAME,
+        remote: true,
+        cameras: [],
+        loaded: false,
+        picturesOf,
+        settings: fakeSettings(),
+        pushUrlOf,
+      },
+    });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Cameras are coming' }))
+      .toBeVisible();
+    expect(page.getByRole('button', { name: 'Add camera' }).query()).toBe(null);
+    expect(page.getByLabelText('Loading cameras').query()).toBe(null);
+  });
+
   it('says a camera offers no picture this page can show', async () => {
     await render(PrinterCamerasPanel, {
       props: {

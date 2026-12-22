@@ -1435,6 +1435,108 @@ describe('TelemetryChips', () => {
     await expect.element(setButton()).not.toBeInTheDocument();
   });
 
+  // Nobody here lifts a refusal of the server below that holds the printer,
+  // so the chips stay shut, and a pointer, a keyboard and a screen reader
+  // all reach why. A refusal of this server opens the chip to say why.
+  describe('refused to the person who asks', () => {
+    const REMOTE =
+      'Server zabovresky does not allow control from the servers above.';
+    const remote = {
+      source: { module: 'fractal', path: ['brno', 'zabovresky'] },
+    };
+    const bedChip = () =>
+      page.getByRole('button', { name: /^Set bed target, currently 60°C/ });
+    const materialChip = () =>
+      page.getByRole('button', { name: 'Material Load / unload' });
+
+    it('shuts the heaters of a printer whose server refuses control from above', async () => {
+      const onCommand = vi.fn();
+      await render(TelemetryChips, {
+        props: {
+          telemetry: silent,
+          device: {
+            ...heating,
+            ...remote,
+            state: { ...heating.state, '/remote/control': false },
+          },
+          commands: { onCommand },
+        },
+      });
+
+      for (const chip of [nozzleChip(), bedChip()]) {
+        await expect.element(chip).toHaveAttribute('aria-disabled', 'true');
+        await expect.element(chip).toHaveAttribute('title', REMOTE);
+        await expect.element(chip).toHaveAccessibleDescription(REMOTE);
+      }
+      await nozzleChip().click({ force: true });
+      expect(
+        document.querySelector('[data-slot="popover-content"]'),
+      ).toBeNull();
+    });
+
+    it('shuts the filament menu of a printer whose server refuses control from above', async () => {
+      await render(TelemetryChips, {
+        props: {
+          telemetry: silent,
+          device: {
+            ...filament,
+            ...remote,
+            state: { ...filament.state, '/remote/control': false },
+          },
+          commands: { onCommand: vi.fn() },
+        },
+      });
+
+      await expect
+        .element(materialChip())
+        .toHaveAttribute('aria-disabled', 'true');
+      await expect.element(materialChip()).toHaveAttribute('title', REMOTE);
+      await expect.element(materialChip()).toHaveAccessibleDescription(REMOTE);
+      await materialChip().click({ force: true });
+      expect(document.querySelector('[data-part="filament-menu"]')).toBeNull();
+    });
+
+    it('opens the heaters of a person who may not operate the printer, to say why', async () => {
+      await render(TelemetryChips, {
+        props: {
+          telemetry: silent,
+          device: { ...heating, verbs: [], actions: ['observe'] },
+          commands: { onCommand: vi.fn() },
+        },
+      });
+
+      await expect.element(nozzleChip()).toBeEnabled();
+      await expect
+        .element(nozzleChip())
+        .not.toHaveAttribute('aria-disabled', 'true');
+      await nozzleChip().click();
+      await expect
+        .element(
+          page.getByText('You are not allowed to do this on this printer.'),
+        )
+        .toBeVisible();
+    });
+
+    // The server below lets the servers above in: the chips work as they
+    // do on a printer of this server.
+    it('opens the heaters of a printer whose server allows control', async () => {
+      await render(TelemetryChips, {
+        props: {
+          telemetry: silent,
+          device: {
+            ...heating,
+            ...remote,
+            state: { ...heating.state, '/remote/control': true },
+          },
+          commands: { onCommand: vi.fn() },
+        },
+      });
+
+      await expect.element(nozzleChip()).toBeEnabled();
+      await expect.element(bedChip()).toBeEnabled();
+    });
+  });
+
   describe('the chamber', () => {
     const coreOne = {
       ...heating,

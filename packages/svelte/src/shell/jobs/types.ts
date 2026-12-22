@@ -44,6 +44,8 @@ export interface JobRecord {
 export interface JobsPrinter {
   id: string;
   name: string;
+  /** The servers down to the one that holds a printer of a server below. */
+  source?: readonly string[] | undefined;
   jobs: readonly JobRecord[] | undefined;
 }
 
@@ -68,6 +70,8 @@ export interface JobRow {
   state: PrinterState;
   printerId: string;
   printerName: string;
+  /** The servers down to the one that holds a printer of a server below. */
+  printerSource?: readonly string[] | undefined;
   /** Whole percent, as the machine last reported it. */
   progress: number;
   /** When the print started, as the core spells it. */

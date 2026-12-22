@@ -9,6 +9,7 @@
     CardTitle,
     ConfirmDialog,
     FaultAlert,
+    sourcePathText,
   } from '../../../primitives';
   import type { PrinterAdministration } from './types';
 
@@ -16,12 +17,15 @@
     name,
     administration,
     removable,
+    source,
     onRemoved,
   }: {
     name: string;
     administration: PrinterAdministration;
     /** False for a printer that runs this server: the zone says why it offers no removal. */
     removable: boolean;
+    /** The servers down to the one that holds a printer of a server below, which removes it. */
+    source?: readonly string[] | undefined;
     onRemoved?: (() => void) | undefined;
   } = $props();
 
@@ -74,6 +78,12 @@
           void remove();
         }}
       />
+    {:else if source !== undefined}
+      <p class="text-sm text-muted-foreground">
+        {t('printerDetailInfo.danger.sourced', {
+          path: sourcePathText(source),
+        })}
+      </p>
     {:else}
       <p class="text-sm text-muted-foreground">
         {t('printerDetailInfo.danger.resident', { name })}

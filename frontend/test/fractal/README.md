@@ -36,7 +36,9 @@ container with simulated printers.
   ports.
 
 - **Suite.** A suite is a folder in `suites/` whose `suite.ts` names its tree.
-  You choose a suite to run, never a tree.
+  You choose a suite to run, never a tree. Keep its name short: Docker names
+  a container `prusa-connect-fractal-<suite>-<service>-1`, and a router finds
+  its site by that name in DNS, where one label takes at most 63 characters.
 - **One tree per suite.** Each suite gets its own tree, under the compose
   project `prusa-connect-fractal-<suite>`, on free host ports. The suites run
   in parallel.
@@ -59,6 +61,12 @@ container with simulated printers.
 - **Account.** Every server is set up with the account `test` / `tttttttt`.
 
 ## What is tested now
+
+- **below:**
+  - hq lists the printers of the servers below once each, under the path of
+    their server;
+  - the filter of a server selects it and the servers below it;
+  - the Printers page of hq shows each of them with that path.
 
 - **growth:**
   - hq holds the state of every printer under the right path;

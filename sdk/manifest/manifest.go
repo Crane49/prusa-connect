@@ -131,6 +131,9 @@ type Manifest struct {
 	// Driver is the printer driver a driver module serves, and nil for any
 	// other module (ADR-20261123-sat).
 	Driver *Driver
+	// Devices is what a link module that announces devices says of them, and
+	// nil for any other module (ADR-20261219-5m2).
+	Devices *DeviceSource
 }
 
 // Requirement is one entry of the require map. One of Capability, Core and
@@ -167,7 +170,7 @@ var manifestKeys = []string{
 	"routes", "options", "egress",
 	"openapi", "platforms", "build",
 	"title", "summary", "codeowner", "issue_tracker", "lifecycle", "ui", "file_analysis", "camera_types",
-	"driver",
+	"driver", "devices",
 }
 
 // Parse reads one module.yaml with the decoder the caller brings. name is what
@@ -234,6 +237,14 @@ func FromTree(tree map[string]any) (Manifest, error) {
 	}
 
 	if err = holdDriver(held); err != nil {
+		return Manifest{}, err
+	}
+
+	if held.Devices, err = readDeviceSource(tree); err != nil {
+		return Manifest{}, err
+	}
+
+	if err = holdDeviceSource(held); err != nil {
 		return Manifest{}, err
 	}
 

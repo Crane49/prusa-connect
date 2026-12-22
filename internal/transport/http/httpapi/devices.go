@@ -250,6 +250,13 @@ type Device struct {
 	// and what a fleet spanning two servers joins rows on.
 	UnitUID string `json:"unit_uid" doc:"What the printer calls itself on its connector's wire, empty for a connector whose devices have no such identifier. It is not this server's id, which is minted here, and it is not the serial number, which some firmware does not send. A printer that reported no serial is rendered with this value as its serial as well."`
 
+	// Source is set for a printer another server holds, which a link module
+	// announced to this one (ADR-20261219-5m2 rule 14). It is nil for a
+	// printer connected to this server.
+	//
+	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+	Source *DeviceSource `json:"source,omitempty" doc:"Present on a printer that another server holds and a link module shows here. Absent on a printer connected to this server."`
+
 	// Connected is false for a printer that has been seen and is away. Its
 	// state is the last it reported.
 	Connected bool `json:"connected" doc:"Whether a session is open right now."`
@@ -487,16 +494,16 @@ type DeviceFilterValue struct {
 // DeviceFilter is one way the listing may be narrowed, as this caller's fleet
 // offers it.
 type DeviceFilter struct {
-	Param     string              `json:"param"                enum:"search,state,model,severity,tag" doc:"The query parameter this filter is sent as."`
-	Kind      string              `json:"kind"                 enum:"multi,text"                      doc:"multi takes a comma-separated list of values; text takes one string."`
-	Values    []DeviceFilterValue `json:"values,omitempty"                                            doc:"For multi: the values present among the printers this caller may see, and every value the request selected."`
-	MaxLength int                 `json:"max_length,omitempty"                                        doc:"For text: the longest value the server accepts."`
+	Param     string              `json:"param"                enum:"search,state,model,severity,tag,source" doc:"The query parameter this filter is sent as."`
+	Kind      string              `json:"kind"                 enum:"multi,text"                             doc:"multi takes a comma-separated list of values; text takes one string."`
+	Values    []DeviceFilterValue `json:"values,omitempty"                                                   doc:"For multi: the values present among the printers this caller may see, and every value the request selected."`
+	MaxLength int                 `json:"max_length,omitempty"                                               doc:"For text: the longest value the server accepts."`
 }
 
 // DeviceSort is one field the listing may be ordered by.
 type DeviceSort struct {
-	Field        string `json:"field"         enum:"urgency,name,model,state,last_seen,id,camera" doc:"The value the listing's sort parameter takes to order by this field."`
-	DefaultOrder string `json:"default_order" enum:"asc,desc"                                     doc:"The direction a person reading this field expects first."`
+	Field        string `json:"field"         enum:"urgency,name,model,state,last_seen,id,camera,source" doc:"The value the listing's sort parameter takes to order by this field."`
+	DefaultOrder string `json:"default_order" enum:"asc,desc"                                            doc:"The direction a person reading this field expects first."`
 }
 
 // DeviceLink is how well this server and one printer are understanding each
@@ -535,6 +542,14 @@ type DeviceDeparture struct {
 	Reason string `json:"reason" enum:"session_ended,server_stopping" doc:"Why the session ended. session_ended is the connector releasing the printer, which covers every way a machine stops answering. server_stopping is this server shutting down, so the printer is not known to have gone anywhere."`
 
 	At time.Time `json:"at" doc:"When the session ended, as this server saw it."`
+}
+
+// DeviceSource is where a printer that another server holds comes from.
+type DeviceSource struct {
+	Module string `json:"module" doc:"The link module instance that shows the printer here."`
+
+	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+	Path []string `json:"path" doc:"The server that holds the printer, as the names of the servers from this one down to it. On hq a printer of zabovresky below brno has the path brno, zabovresky. This server's own name is not in it."`
 }
 
 // DeviceRetirement is a device id that has stopped naming a machine: why, and
@@ -751,6 +766,11 @@ type DeviceQuery struct {
 	// severities.
 	Severities []string
 
+	// Sources narrows the page to the printers connected here, for local, and
+	// to the printers of a server below and every server below it, for a
+	// path such as brno/zabovresky (ADR-20261219-5m2 rule 15).
+	Sources []string
+
 	// Sort names the field to order by, and Order the direction. An empty Sort
 	// orders by urgency, worst first.
 	Sort  string
@@ -786,10 +806,13 @@ type listDevicesInput struct {
 	Retired string `query:"retired" enum:"exclude,include,only" doc:"What to do with the devices an operator retired. exclude is the default and leaves them out, because a retired device is a record of a machine that is no longer here. include puts them back, which is how the records of a machine that changed hands are read. only answers with those alone." example:"exclude"`
 
 	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+	Source []string `query:"source" maxItems:"16" doc:"Return only the printers from one of these places, comma separated. local is the printers connected to this server. A server path such as brno or brno/zabovresky is the printers of that server below this one and of every server below it. The match ignores case. It narrows items and total and never the issues rollup." example:"local,brno"`
+
+	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
 	Severity []string `query:"severity" maxItems:"3" doc:"Return only the devices carrying an issue of one of these severities, comma separated: error, warning, info. It narrows items and total and never the issues rollup." example:"error,warning"`
 
 	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
-	Sort string `query:"sort" enum:"urgency,name,model,state,last_seen,id,camera" doc:"Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. The order is applied before the page is cut, so paging through a sorted fleet walks it once." example:"name"`
+	Sort string `query:"sort" enum:"urgency,name,model,state,last_seen,id,camera,source" doc:"Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. source orders by the path of the server that holds a printer, with the printers connected here first. The order is applied before the page is cut, so paging through a sorted fleet walks it once." example:"name"`
 
 	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
 	Order string `query:"order" enum:"asc,desc" doc:"Which way to read the sort field. It is asc unless you say otherwise, and it applies to the sort field, or to urgency when sort is omitted." example:"asc"`
@@ -906,9 +929,15 @@ func registerSetDeviceName(api huma.API, fleet DeviceFleet) {
 			"It takes administer on the device, which is what replacing the tags takes: naming a " +
 			"machine is an administrative fact about it rather than something the machine did. A " +
 			"rename is published on the event stream as com.prusa.connect.device.record.changed " +
-			"with name among its changed fields.",
-		Tags:   []string{"devices"},
-		Errors: append([]int{http.StatusBadRequest}, deviceErrors...),
+			"with name among its changed fields." + paragraphBreak +
+			"A device another server holds is renamed on that server, which decides whether it " +
+			"is allowed. It answers 409 when its session has ended or its server takes no rename, " +
+			"and 503 LINK_NOT_ANSWERING when the link module did not take the rename.",
+		Tags: []string{"devices"},
+		Errors: append(
+			[]int{http.StatusBadRequest, http.StatusConflict, http.StatusServiceUnavailable},
+			deviceErrors...,
+		),
 	}, func(ctx context.Context, in *setNameInput) (*setNameOutput, error) {
 		held, err := fleet.SetName(ctx, principalFrom(ctx), in.DeviceID, in.Body.Name)
 		if err != nil {
@@ -963,7 +992,10 @@ func registerRetireDevice(api huma.API, fleet DeviceFleet) {
 			"the device, which the manager role confers." + paragraphBreak +
 			"A printer that runs this server has `resident: true` on its record, and its retirement " +
 			"is refused with DEVICE_RESIDENT. Its driver would connect again at once, and the " +
-			"machine would come back under a new id.",
+			"machine would come back under a new id." + paragraphBreak +
+			"A printer another server holds has `source` on its record, and its retirement is " +
+			"refused with DEVICE_SOURCED. It is removed on the server that holds it, and this " +
+			"server retires it with the reason `removed_at_source` when that server says it is gone.",
 		Tags:   []string{"devices"},
 		Errors: append([]int{http.StatusConflict}, deviceErrors...),
 	}, func(ctx context.Context, in *retireDeviceInput) (*retireDeviceOutput, error) {
@@ -1121,6 +1153,7 @@ func registerListDevices(api huma.API, fleet DeviceFleet) {
 			Search:     in.Search,
 			Retired:    in.Retired,
 			Severities: in.Severity,
+			Sources:    in.Source,
 			Sort:       in.Sort,
 			Order:      in.Order,
 		})

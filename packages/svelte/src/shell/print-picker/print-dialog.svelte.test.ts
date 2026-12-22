@@ -12,7 +12,7 @@ import type {
 } from '../../domain';
 import { STATE_PATH } from '../../domain';
 import { expectNoViolations } from '../../test/axe';
-import { fakeDevice } from '../../test/fakes';
+import { fakeDevice, fakeRemoteDevice } from '../../test/fakes';
 import PrintDialogOpener from '../../test/print-dialog-opener.svelte';
 import PrintDialogWithSlots from '../../test/print-dialog-with-slots.svelte';
 import PrintSectionProbe from '../../test/print-section-probe.svelte';
@@ -86,7 +86,75 @@ const deferred = <T>() => {
   };
 };
 
+/** A free printer of the server zabovresky, below brno, below this one. */
+const belowOf = (name: string, over: Partial<Device> = {}): Device => {
+  const device = fakeRemoteDevice('below', ['brno', 'zabovresky'], name);
+
+  return {
+    ...device,
+    capabilities: [START_PRINT_VERB],
+    state: { ...device.state, [STATE_PATH]: 'IDLE' },
+    ...over,
+  };
+};
+
 describe('PrintDialog', () => {
+  it('tells two printers of one name apart by the server below', async () => {
+    await render(PrintDialog, {
+      props: props({
+        devices: [printerOf('here', 'MK4', 'IDLE'), belowOf('MK4')],
+        file: { ...file, shared: true },
+      }),
+    });
+
+    await expect
+      .element(
+        body().getByRole('checkbox', { name: 'MK4 (brno › zabovresky)' }),
+      )
+      .toBeEnabled();
+    await expect
+      .element(body().getByRole('checkbox', { name: 'MK4', exact: true }))
+      .toBeEnabled();
+    await expect.element(body().getByText('brno › zabovresky')).toBeVisible();
+  });
+
+  it('refuses a printer of a server below a file outside a shared folder, and says why', async () => {
+    await render(PrintDialog, {
+      props: props({ devices: [belowOf('MK4')] }),
+    });
+
+    await expect
+      .element(body().getByRole('checkbox', { name: /MK4/ }))
+      .toBeDisabled();
+    await expect
+      .element(
+        body().getByText(
+          'A printer of server zabovresky prints only a file from a shared folder. Share the folder of the file first.',
+        ),
+      )
+      .toBeVisible();
+  });
+
+  it('names the server below that refuses control from above', async () => {
+    const device = belowOf('MK4');
+    await render(PrintDialog, {
+      props: props({
+        devices: [
+          { ...device, state: { ...device.state, '/remote/control': false } },
+        ],
+        file: { ...file, shared: true },
+      }),
+    });
+
+    await expect
+      .element(
+        body().getByText(
+          'Server zabovresky does not allow control from the servers above.',
+        ),
+      )
+      .toBeVisible();
+  });
+
   it('names the file and what the slicer said about the print', async () => {
     await render(PrintDialog, { props: props() });
 

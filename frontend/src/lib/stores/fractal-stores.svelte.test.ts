@@ -59,8 +59,13 @@ const tree: Routes = {
       contentStore('hq/brno/zabovresky', 'local', ROOT_ZAB, 'STALE'),
       // A store whose owner has not scanned it yet has no top listing.
       contentStore('hq', 'usb', null),
+      // The storage of a printer below holds no file a server can fetch.
+      {
+        ...contentStore('hq/brno/zabovresky/7d1c0a2e', 'usb', 'sha256:22'),
+        interface: 'PrinterStorage1',
+      },
     ],
-    total: 5,
+    total: 6,
     truncated: false,
   }),
   [`GET ${MOUNT}/files/stores/hq/local/${ROOT_HQ}`]: listingOf('hq', ROOT_HQ, [

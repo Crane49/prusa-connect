@@ -887,6 +887,8 @@ export interface paths {
          *     Retiring twice is the same answer as retiring once, and the second call takes the credential back again in case the first one failed partway. It takes administer on the device, which the manager role confers.
          *
          *     A printer that runs this server has `resident: true` on its record, and its retirement is refused with DEVICE_RESIDENT. Its driver would connect again at once, and the machine would come back under a new id.
+         *
+         *     A printer another server holds has `source` on its record, and its retirement is refused with DEVICE_SOURCED. It is removed on the server that holds it, and this server retires it with the reason `removed_at_source` when that server says it is gone.
          */
         delete: operations["retire-device"];
         options?: never;
@@ -1229,8 +1231,32 @@ export interface paths {
          *     The name survives the machine reconnecting, because it is kept on the device record and written by this operation alone. Sending an empty name takes it off, and the device reads under the model and the serial it reported again. The answer is what the device is called after the write, so a client renders it without a second read.
          *
          *     It takes administer on the device, which is what replacing the tags takes: naming a machine is an administrative fact about it rather than something the machine did. A rename is published on the event stream as com.prusa.connect.device.record.changed with name among its changed fields.
+         *
+         *     A device another server holds is renamed on that server, which decides whether it is allowed. It answers 409 when its session has ended or its server takes no rename, and 503 LINK_NOT_ANSWERING when the link module did not take the rename.
          */
         put: operations["set-device-name"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{device_id}/node-control": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Let a server above control one printer
+         * @description Lets the server above, named by its node principal, control this printer, or stops it. Allowed writes operator on the printer and viewer on the storage resource kind, because a print sent from above reads its file through the storage. Not allowed withdraws the operator, and withdraws the storage viewer only when the node holds operator on no printer at all. The server decides that from every printer, not only those the caller administers, and makes both changes in one transaction.
+         *
+         *     It takes administer on the printer, and both grants are decided as write-grant and withdraw-grant decide them, so a caller who may not confer the storage viewer may not allow control. A caller who may not withdraw the storage viewer still stops control, and the storage viewer stays. It answers 204 whether or not anything changed.
+         */
+        put: operations["set-node-control"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4593,6 +4619,8 @@ export interface components {
             retired?: components["schemas"]["DeviceRetirement"];
             /** @description The serial number it reported. A printer that reported none is rendered under its unit_uid instead, because a blank field names no machine and the unit id is what such a printer is told apart by. Read unit_uid beside it to see which of the two this is. */
             serial: string;
+            /** @description Present on a printer that another server holds and a link module shows here. Absent on a printer connected to this server. */
+            source?: components["schemas"]["DeviceSource"];
             /** @description The addressable state tree, keyed by path. */
             state: {
                 [key: string]: unknown;
@@ -4766,7 +4794,7 @@ export interface components {
              * @description The query parameter this filter is sent as.
              * @enum {string}
              */
-            param: "search" | "state" | "model" | "severity" | "tag";
+            param: "search" | "state" | "model" | "severity" | "tag" | "source";
             /** @description For multi: the values present among the printers this caller may see, and every value the request selected. */
             values?: components["schemas"]["DeviceFilterValue"][] | null;
         };
@@ -5099,7 +5127,13 @@ export interface components {
              * @description The value the listing's sort parameter takes to order by this field.
              * @enum {string}
              */
-            field: "urgency" | "name" | "model" | "state" | "last_seen" | "id" | "camera";
+            field: "urgency" | "name" | "model" | "state" | "last_seen" | "id" | "camera" | "source";
+        };
+        DeviceSource: {
+            /** @description The link module instance that shows the printer here. */
+            module: string;
+            /** @description The server that holds the printer, as the names of the servers from this one down to it. On hq a printer of zabovresky below brno has the path brno, zabovresky. This server's own name is not in it. */
+            path: string[] | null;
         };
         DeviceStateEntry: {
             /** @description Every verb a device in this state accepts, when guarded is true. A verb missing here is one to offer as unavailable in this state. It is a hint: the device's answer to the command decides, and a verb a device's own capability list lacks is one it cannot carry out in any state. */
@@ -8246,6 +8280,15 @@ export interface components {
         SetNameOutputBody: {
             /** @description What the device is called now. It is the name that was sent, or the name this server composes from the reported model and serial when the request cleared it. */
             name: string;
+        };
+        SetNodeControlInputBody: {
+            /** @description Whether that server may control this printer. */
+            allowed: boolean;
+            /**
+             * @description The server above, as the node principal node:<id>.
+             * @example node:hq
+             */
+            node: string;
         };
         SetPrinterAddressInputBody: {
             /**
@@ -13000,10 +13043,12 @@ export interface operations {
                 search?: string;
                 /** @description What to do with the devices an operator retired. exclude is the default and leaves them out, because a retired device is a record of a machine that is no longer here. include puts them back, which is how the records of a machine that changed hands are read. only answers with those alone. */
                 retired?: "exclude" | "include" | "only";
+                /** @description Return only the printers from one of these places, comma separated. local is the printers connected to this server. A server path such as brno or brno/zabovresky is the printers of that server below this one and of every server below it. The match ignores case. It narrows items and total and never the issues rollup. */
+                source?: string[] | null;
                 /** @description Return only the devices carrying an issue of one of these severities, comma separated: error, warning, info. It narrows items and total and never the issues rollup. */
                 severity?: string[] | null;
-                /** @description Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. The order is applied before the page is cut, so paging through a sorted fleet walks it once. */
-                sort?: "urgency" | "name" | "model" | "state" | "last_seen" | "id" | "camera";
+                /** @description Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. source orders by the path of the server that holds a printer, with the printers connected here first. The order is applied before the page is cut, so paging through a sorted fleet walks it once. */
+                sort?: "urgency" | "name" | "model" | "state" | "last_seen" | "id" | "camera" | "source";
                 /** @description Which way to read the sort field. It is asc unless you say otherwise, and it applies to the sort field, or to urgency when sort is omitted. */
                 order?: "asc" | "desc";
             };
@@ -15953,6 +15998,94 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "set-node-control": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The device's identity, as the listing reports it. */
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetNodeControlInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

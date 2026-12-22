@@ -4,6 +4,7 @@
   import type { Snippet } from 'svelte';
 
   import {
+    isReporting,
     BED_PATH,
     BED_TARGET_PATH,
     CHAMBER_PATH,
@@ -55,6 +56,7 @@
     groupReason,
     NOZZLE_MAX_CELSIUS,
     refusalText,
+    refusedOutright,
     resolverFor,
     textOf,
     VERBS,
@@ -112,7 +114,7 @@
 
   // The same projection the Controls tab puts every one of its controls.
   const resolve = $derived(
-    commands === undefined || !device.connected
+    commands === undefined || !isReporting(device)
       ? () => ({ kind: 'absent' as const })
       : resolverFor(device, commands, textOf(telemetry, device, STATE_PATH)),
   );
@@ -213,6 +215,14 @@
   );
   const filamentOffered = $derived(
     [load, unload, change].some((verb) => verb.kind !== 'absent'),
+  );
+  // The server below that holds the printer refuses every verb of the menu,
+  // so it stays shut and its trigger names why.
+  const filamentReasonId = $props.id();
+  const filamentShut = $derived(
+    [load, unload, change].every(
+      (verb) => verb.kind === 'absent' || refusedOutright(verb),
+    ),
   );
 
   /** What a load sends: the type and the colour, if any, and the target, if any. */
@@ -351,6 +361,8 @@
     settable: boolean;
     /** Why it will not take the value right now, in the language on screen. */
     reason: string | undefined;
+    /** The person here may not set it, whatever the printer does. */
+    shut: boolean;
     presets: ValuePreset[];
     max: number;
     verb: string;
@@ -383,6 +395,7 @@
         projection.kind === 'disabled'
           ? refusalText(projection.reason)
           : undefined,
+      shut: refusedOutright(projection),
       presets: presetsFor(spec.column),
       max: spec.max,
       verb: spec.verb,
@@ -569,7 +582,7 @@
           max={scale.shown(chip.max)}
           step={scale.step}
           presets={chip.presets}
-          disabled={busy}
+          disabled={busy || chip.shut}
           announceTarget={chip.target !== undefined}
           reason={chip.reason}
           onCommit={(next: number) => {
@@ -630,8 +643,9 @@
           bind:open={
             () => filamentOpen,
             (open) => {
-              if (open) filamentOpen = true;
-              else shutFilament();
+              if (open) {
+                if (!filamentShut) filamentOpen = true;
+              } else shutFilament();
             }
           }
         >
@@ -641,7 +655,16 @@
                 {#snippet child({ props: badge })}
                   <!-- The badge's attributes come last. -->
                   <!-- eslint-disable-next-line svelte/no-restricted-html-elements -- a Badge child is the documented way to make a pressable badge -->
-                  <button {...trigger} {...badge} type="button">
+                  <button
+                    {...trigger}
+                    {...badge}
+                    type="button"
+                    aria-disabled={filamentShut ? 'true' : undefined}
+                    aria-describedby={filamentShut
+                      ? filamentReasonId
+                      : undefined}
+                    title={filamentShut ? filamentReason : undefined}
+                  >
                     <SpoolIcon
                       role="img"
                       aria-label={t('printerDetail.chip.material')}
@@ -658,6 +681,9 @@
               </Badge>
             {/snippet}
           </PopoverTrigger>
+          {#if filamentShut}
+            <span id={filamentReasonId} class="sr-only">{filamentReason}</span>
+          {/if}
           <!-- An extension's picker needs the width a position chip gives
                it, and more once it opens its details beside the list. -->
           <FilamentPopover

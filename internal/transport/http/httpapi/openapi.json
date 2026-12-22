@@ -2804,6 +2804,10 @@
             "description": "The serial number it reported. A printer that reported none is rendered under its unit_uid instead, because a blank field names no machine and the unit id is what such a printer is told apart by. Read unit_uid beside it to see which of the two this is.",
             "type": "string"
           },
+          "source": {
+            "$ref": "#/components/schemas/DeviceSource",
+            "description": "Present on a printer that another server holds and a link module shows here. Absent on a printer connected to this server."
+          },
           "state": {
             "additionalProperties": true,
             "description": "The addressable state tree, keyed by path.",
@@ -3181,7 +3185,8 @@
               "state",
               "model",
               "severity",
-              "tag"
+              "tag",
+              "source"
             ],
             "type": "string"
           },
@@ -3974,7 +3979,8 @@
               "state",
               "last_seen",
               "id",
-              "camera"
+              "camera",
+              "source"
             ],
             "type": "string"
           }
@@ -3982,6 +3988,30 @@
         "required": [
           "field",
           "default_order"
+        ],
+        "type": "object"
+      },
+      "DeviceSource": {
+        "additionalProperties": false,
+        "properties": {
+          "module": {
+            "description": "The link module instance that shows the printer here.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The server that holds the printer, as the names of the servers from this one down to it. On hq a printer of zabovresky below brno has the path brno, zabovresky. This server's own name is not in it.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "module",
+          "path"
         ],
         "type": "object"
       },
@@ -11717,6 +11747,29 @@
         ],
         "type": "object"
       },
+      "SetNodeControlInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "description": "Whether that server may control this printer.",
+            "type": "boolean"
+          },
+          "node": {
+            "description": "The server above, as the node principal node:\u003cid\u003e.",
+            "examples": [
+              "node:hq"
+            ],
+            "maxLength": 191,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "allowed"
+        ],
+        "type": "object"
+      },
       "SetPrinterAddressInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -18414,6 +18467,29 @@
             }
           },
           {
+            "description": "Return only the printers from one of these places, comma separated. local is the printers connected to this server. A server path such as brno or brno/zabovresky is the printers of that server below this one and of every server below it. The match ignores case. It narrows items and total and never the issues rollup.",
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "description": "Return only the printers from one of these places, comma separated. local is the printers connected to this server. A server path such as brno or brno/zabovresky is the printers of that server below this one and of every server below it. The match ignores case. It narrows items and total and never the issues rollup.",
+              "examples": [
+                [
+                  "local",
+                  "brno"
+                ]
+              ],
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 16,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Return only the devices carrying an issue of one of these severities, comma separated: error, warning, info. It narrows items and total and never the issues rollup.",
             "explode": false,
             "in": "query",
@@ -18437,12 +18513,12 @@
             }
           },
           {
-            "description": "Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. The order is applied before the page is cut, so paging through a sorted fleet walks it once.",
+            "description": "Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. source orders by the path of the server that holds a printer, with the printers connected here first. The order is applied before the page is cut, so paging through a sorted fleet walks it once.",
             "explode": false,
             "in": "query",
             "name": "sort",
             "schema": {
-              "description": "Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. The order is applied before the page is cut, so paging through a sorted fleet walks it once.",
+              "description": "Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. source orders by the path of the server that holds a printer, with the printers connected here first. The order is applied before the page is cut, so paging through a sorted fleet walks it once.",
               "enum": [
                 "urgency",
                 "name",
@@ -18450,7 +18526,8 @@
                 "state",
                 "last_seen",
                 "id",
-                "camera"
+                "camera",
+                "source"
               ],
               "examples": [
                 "name"
@@ -19136,7 +19213,7 @@
     },
     "/api/v1/devices/{device_id}": {
       "delete": {
-        "description": "Marks the device id as no longer naming a machine, for an operator who has taken the printer away. It leaves the fleet listing, because that listing is what is here now, and it is read back with `?retired=include` or `?retired=only`.\n\nNothing is deleted. The record, the prints, the command log and every grant written on the id stay exactly where they are, so last month's prints are still readable under the id they were filed on, and `GET /api/v1/devices/{device_id}` still answers. That is the whole difference between retiring and deleting. The cameras that watch the printer are the exception: the first retirement removes them, so none keeps running with no printer page to be seen on.\n\nThe printer loses its access. The connector takes back the token and the approved fingerprint it issued the printer, so the printer is refused with 401 when it dials again. To come back it has to be added again: Add Printer to Connect on the printer, and an approval where a person approves new printers. A connector that admits every printer checks no credential, so there the printer joins again by itself.\n\nThe session is closed where one is open, and the identity this server bound to the machine is released, so a printer admitted again is given a new device id rather than reviving this record. Nothing restores a retired record, and adding the printer again never gives back the old credential. A retirement carries a reason, and this one is `removed_by_operator`; `ownership_changed` is the other, written when a machine that changed hands is registered again.\n\nRetiring twice is the same answer as retiring once, and the second call takes the credential back again in case the first one failed partway. It takes administer on the device, which the manager role confers.\n\nA printer that runs this server has `resident: true` on its record, and its retirement is refused with DEVICE_RESIDENT. Its driver would connect again at once, and the machine would come back under a new id.",
+        "description": "Marks the device id as no longer naming a machine, for an operator who has taken the printer away. It leaves the fleet listing, because that listing is what is here now, and it is read back with `?retired=include` or `?retired=only`.\n\nNothing is deleted. The record, the prints, the command log and every grant written on the id stay exactly where they are, so last month's prints are still readable under the id they were filed on, and `GET /api/v1/devices/{device_id}` still answers. That is the whole difference between retiring and deleting. The cameras that watch the printer are the exception: the first retirement removes them, so none keeps running with no printer page to be seen on.\n\nThe printer loses its access. The connector takes back the token and the approved fingerprint it issued the printer, so the printer is refused with 401 when it dials again. To come back it has to be added again: Add Printer to Connect on the printer, and an approval where a person approves new printers. A connector that admits every printer checks no credential, so there the printer joins again by itself.\n\nThe session is closed where one is open, and the identity this server bound to the machine is released, so a printer admitted again is given a new device id rather than reviving this record. Nothing restores a retired record, and adding the printer again never gives back the old credential. A retirement carries a reason, and this one is `removed_by_operator`; `ownership_changed` is the other, written when a machine that changed hands is registered again.\n\nRetiring twice is the same answer as retiring once, and the second call takes the credential back again in case the first one failed partway. It takes administer on the device, which the manager role confers.\n\nA printer that runs this server has `resident: true` on its record, and its retirement is refused with DEVICE_RESIDENT. Its driver would connect again at once, and the machine would come back under a new id.\n\nA printer another server holds has `source` on its record, and its retirement is refused with DEVICE_SOURCED. It is removed on the server that holds it, and this server retires it with the reason `removed_at_source` when that server says it is gone.",
         "operationId": "retire-device",
         "parameters": [
           {
@@ -22156,7 +22233,7 @@
     },
     "/api/v1/devices/{device_id}/name": {
       "put": {
-        "description": "Writes what an operator calls this device. It is the name every listing and every device read then shows, instead of the model and the serial this server composes one from.\n\nA name is not a tag. A device carries many tags, and nothing in a list of tags says which of them a screen puts at the top of a card. The name is the one value that answers what the machine is called.\n\nThe name survives the machine reconnecting, because it is kept on the device record and written by this operation alone. Sending an empty name takes it off, and the device reads under the model and the serial it reported again. The answer is what the device is called after the write, so a client renders it without a second read.\n\nIt takes administer on the device, which is what replacing the tags takes: naming a machine is an administrative fact about it rather than something the machine did. A rename is published on the event stream as com.prusa.connect.device.record.changed with name among its changed fields.",
+        "description": "Writes what an operator calls this device. It is the name every listing and every device read then shows, instead of the model and the serial this server composes one from.\n\nA name is not a tag. A device carries many tags, and nothing in a list of tags says which of them a screen puts at the top of a card. The name is the one value that answers what the machine is called.\n\nThe name survives the machine reconnecting, because it is kept on the device record and written by this operation alone. Sending an empty name takes it off, and the device reads under the model and the serial it reported again. The answer is what the device is called after the write, so a client renders it without a second read.\n\nIt takes administer on the device, which is what replacing the tags takes: naming a machine is an administrative fact about it rather than something the machine did. A rename is published on the event stream as com.prusa.connect.device.record.changed with name among its changed fields.\n\nA device another server holds is renamed on that server, which decides whether it is allowed. It answers 409 when its session has ended or its server takes no rename, and 503 LINK_NOT_ANSWERING when the link module did not take the rename.",
         "operationId": "set-device-name",
         "parameters": [
           {
@@ -22241,6 +22318,117 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Name a device",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/{device_id}/node-control": {
+      "put": {
+        "description": "Lets the server above, named by its node principal, control this printer, or stops it. Allowed writes operator on the printer and viewer on the storage resource kind, because a print sent from above reads its file through the storage. Not allowed withdraws the operator, and withdraws the storage viewer only when the node holds operator on no printer at all. The server decides that from every printer, not only those the caller administers, and makes both changes in one transaction.\n\nIt takes administer on the printer, and both grants are decided as write-grant and withdraw-grant decide them, so a caller who may not confer the storage viewer may not allow control. A caller who may not withdraw the storage viewer still stops control, and the storage viewer stays. It answers 204 whether or not anything changed.",
+        "operationId": "set-node-control",
+        "parameters": [
+          {
+            "description": "The device's identity, as the listing reports it.",
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "description": "The device's identity, as the listing reports it.",
+              "examples": [
+                "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetNodeControlInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -22262,10 +22450,11 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Name a device",
+        "summary": "Let a server above control one printer",
         "tags": [
-          "devices"
-        ]
+          "grants"
+        ],
+        "x-sample-excuse": "204. The grants are what the caller asked for, and the grant listing of the printer is where a page reads them back"
       }
     },
     "/api/v1/devices/{device_id}/print": {

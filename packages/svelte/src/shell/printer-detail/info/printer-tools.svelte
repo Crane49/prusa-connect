@@ -2,7 +2,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  import { STATE_PATH, toolsOf, type Device } from '../../../domain';
+  import {
+    isReporting,
+    STATE_PATH,
+    toolsOf,
+    type Device,
+  } from '../../../domain';
   import { formatUnit, t } from '../../../i18n';
   import {
     Card,
@@ -85,7 +90,7 @@
   // printer that is not reporting offers nothing to set, and a verb with no
   // tool argument heats the one head only.
   const settable = $derived.by(() => {
-    if (live?.commands === undefined || !live.device.connected)
+    if (live?.commands === undefined || !isReporting(live.device))
       return undefined;
     const { device, telemetry, commands } = live;
 

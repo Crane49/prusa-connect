@@ -1,0 +1,14 @@
+{
+  "interface": "PrintHistory1",
+  "exposure": "upward",
+  "methods": [
+    {
+      "name": "List",
+      "description": "One page of the prints that have ended, newest first, as JSON text: {\"jobs\": [...], \"next\": string or null}. after is empty for the first page, and the next of the page before for every later one; next is null on the last page. A page carries at most 100 jobs. A job has id (string, the same at every call), jobNumber, path, displayName (string or null), size (int, bytes, or null), state (PrinterState or null, Printer1.state when the print ended), progress (float, whole percent, or null), started (int, Unix ms, or null), ended (int, Unix ms) and outcome (HistoryOutcome or null).",
+      "params": [
+        { "name": "after", "type": "string" }
+      ],
+      "returns": "string"
+    }
+  ]
+}

@@ -12,6 +12,7 @@ import {
   fakeListingStore,
   searchFilter,
   sortOf,
+  sourceFilter,
   stateFilter,
 } from '../../test/fakes';
 import PrintersScreen from './printers-screen.svelte';
@@ -372,6 +373,61 @@ describe('PrintersScreen', () => {
     expect(lastAsked(listing)).toEqual(
       expect.objectContaining({ sort: 'last_seen', order: 'asc' }),
     );
+  });
+
+  it('offers the servers below as a filter and an order, and sends the pick', async () => {
+    const listing = fakeListing({
+      items: devicesOf(2),
+      filters: [sourceFilter(['local', 'brno', 'brno/zabovresky'])],
+      sorts: [sortOf('urgency'), sortOf('name'), sortOf('source')],
+    });
+    await render(PrintersScreen, { props: propsOf(2, listing) });
+
+    await pick(t('printers.filter.server'), 'brno › zabovresky');
+    expect(lastAsked(listing)?.filters?.source).toEqual(['brno/zabovresky']);
+
+    await pick(t('printers.filter.server'), t('printers.source.local'));
+    expect(lastAsked(listing)?.filters?.source).toEqual([
+      'brno/zabovresky',
+      'local',
+    ]);
+
+    page.getByLabelText(t('primitives.listing.sortBy')).element().focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(sortSurface).not.toBe(null);
+    await page.getByRole('option', { name: t('printers.sort.source') }).click();
+    await expect
+      .poll(() => lastAsked(listing))
+      .toEqual(expect.objectContaining({ sort: 'source', order: 'asc' }));
+  });
+
+  it('offers no server filter or order to a fleet with no server below', async () => {
+    await render(PrintersScreen, {
+      props: propsOf(
+        2,
+        fakeListing({
+          items: devicesOf(2),
+          filters: [stateFilter(['IDLE']), sourceFilter(['local'])],
+          sorts: [sortOf('name'), sortOf('source')],
+        }),
+      ),
+    });
+    await showFilters();
+
+    expect(
+      page
+        .getByRole('button', {
+          name: new RegExp(t('printers.filter.server')),
+        })
+        .query(),
+    ).toBe(null);
+
+    page.getByLabelText(t('primitives.listing.sortBy')).element().focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(sortSurface).not.toBe(null);
+    expect(
+      page.getByRole('option', { name: t('printers.sort.source') }).query(),
+    ).toBe(null);
   });
 
   it('defaults Cameras to camera priority and keeps both directions separate from Cards sorting', async () => {

@@ -3,6 +3,7 @@ package driverwire
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -37,10 +38,17 @@ type Module struct {
 }
 
 // held is one session the module serves, with the last capability epoch it
-// told the host.
+// told the host. done is closed when the module stops serving it.
 type held struct {
 	session connectorapi.Session
 	epoch   uint64
+	done    chan struct{}
+}
+
+// fileWatch is a session that reports changes of its own files, as a local
+// driver does.
+type fileWatch interface {
+	FilesChanged() <-chan connectorapi.FileChange
 }
 
 // NewModule returns a module that calls the host through host. It serves
@@ -86,7 +94,8 @@ func (m *Module) Close() {
 func Methods() []wirerpc.Method {
 	return []wirerpc.Method{
 		MethodConnect, MethodDo, MethodStorages, MethodList,
-		MethodCreateFolder, MethodDeleteFile, MethodDeleteFolder, MethodSend, MethodClose,
+		MethodCreateFolder, MethodDeleteFile, MethodDeleteFolder, MethodSend, MethodClose, MethodRename,
+		MethodHistory,
 	}
 }
 
@@ -106,6 +115,8 @@ func (m *Module) Handlers() wirerpc.Methods {
 		MethodDeleteFolder: onManager(m, connectorapi.FileManager.DeleteFolder),
 		MethodSend:         m.send,
 		MethodClose:        m.close,
+		MethodRename:       m.rename,
+		MethodHistory:      m.history,
 	}
 }
 
@@ -138,7 +149,7 @@ func (m *Module) connect(ctx context.Context, call wirerpc.Call) (any, error) {
 	}
 
 	caps, epoch := session.Capabilities()
-	one := &held{session: session, epoch: epoch}
+	one := &held{session: session, epoch: epoch, done: make(chan struct{})}
 
 	m.mu.Lock()
 	if m.closed {
@@ -152,6 +163,10 @@ func (m *Module) connect(ctx context.Context, call wirerpc.Call) (any, error) {
 	m.mu.Unlock()
 
 	go m.pump(params.Session, one)
+
+	if watch, ok := session.(fileWatch); ok {
+		go m.pumpFiles(params.Session, one, watch.FilesChanged())
+	}
 
 	return Connected{
 		Identity: session.Identity(), Capabilities: caps, Epoch: epoch, Parts: partsOf(session),
@@ -188,6 +203,8 @@ func (m *Module) pump(id SessionID, one *held) {
 		}
 	}
 
+	close(one.done)
+
 	m.mu.Lock()
 	_, ours := m.sessions[id]
 	delete(m.sessions, id)
@@ -199,6 +216,62 @@ func (m *Module) pump(id SessionID, one *held) {
 	}
 }
 
+// pumpFiles sends one session's file changes to the host until the module
+// stops serving the session. A host older than MethodFilesChanged does not
+// serve it, so after the first refusal the changes of this session are read
+// and dropped, and the refusal is logged once.
+func (m *Module) pumpFiles(id SessionID, one *held, changes <-chan connectorapi.FileChange) {
+	unserved := false
+
+	for {
+		var batch []connectorapi.FileChange
+
+		select {
+		case <-one.done:
+			return
+		case change := <-changes:
+			batch = append(batch, change)
+		}
+
+	drain:
+		for len(batch) < MaxFileChanges {
+			select {
+			case more := <-changes:
+				batch = append(batch, more)
+			default:
+				break drain
+			}
+		}
+
+		if !unserved {
+			unserved = m.reportFiles(FilesChangedParams{Session: id, Changes: batch})
+		}
+	}
+}
+
+// reportFiles sends one batch of file changes, and reports true when the host
+// does not serve MethodFilesChanged.
+func (m *Module) reportFiles(params FilesChangedParams) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
+	defer cancel()
+
+	_, err := m.host.Call(ctx, MethodFilesChanged, params)
+	if err == nil {
+		return false
+	}
+
+	if coded, ok := errors.AsType[*wirerpc.Error](err); ok && coded.Code == wirerpc.CodeMethodNotFound {
+		m.log.WarnContext(ctx, "driverwire: the host does not take file changes, so this session sends none",
+			"method", MethodFilesChanged, "session", params.Session)
+
+		return true
+	}
+
+	m.notTaken(ctx, MethodFilesChanged, err)
+
+	return false
+}
+
 // report makes one call on the host and logs a failure. A report is never
 // retried: the next one carries the newer state.
 func (m *Module) report(method wirerpc.Method, params any) {
@@ -206,8 +279,21 @@ func (m *Module) report(method wirerpc.Method, params any) {
 	defer cancel()
 
 	if _, err := m.host.Call(ctx, method, params); err != nil {
-		m.log.WarnContext(ctx, "driverwire: the host did not take a report", "method", method, "err", err)
+		m.notTaken(ctx, method, err)
 	}
+}
+
+// notTaken logs a report the host did not take. The host closes a session
+// before the module stops reporting for it, so a report that races the close
+// names a session the host no longer holds. That one is logged only for
+// debugging.
+func (m *Module) notTaken(ctx context.Context, method wirerpc.Method, err error) {
+	level := slog.LevelWarn
+	if coded, ok := errors.AsType[*wirerpc.Error](err); ok && coded.Code == CodeNoSession {
+		level = slog.LevelDebug
+	}
+
+	m.log.Log(ctx, level, "driverwire: the host did not take a report", "method", method, "err", err)
 }
 
 func (m *Module) session(id SessionID) (connectorapi.Session, error) {
@@ -272,6 +358,51 @@ func (m *Module) close(_ context.Context, call wirerpc.Call) (any, error) {
 	}
 
 	return nil, wireError(one.session.Close())
+}
+
+func (m *Module) rename(ctx context.Context, call wirerpc.Call) (any, error) {
+	params, err := decode[RenameParams](call)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(params.Name) > MaxPathBytes {
+		return nil, wireError(ErrTooMany)
+	}
+
+	session, err := m.session(params.Session)
+	if err != nil {
+		return nil, err
+	}
+
+	return part[connectorapi.Renamer](session, func(r connectorapi.Renamer) (any, error) {
+		return struct{}{}, r.Rename(ctx, params.Name)
+	})
+}
+
+func (m *Module) history(ctx context.Context, call wirerpc.Call) (any, error) {
+	params, err := decode[HistoryParams](call)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(params.After) > MaxPathBytes {
+		return nil, wireError(ErrTooMany)
+	}
+
+	session, err := m.session(params.Session)
+	if err != nil {
+		return nil, err
+	}
+
+	return part[connectorapi.HistorySource](session, func(h connectorapi.HistorySource) (any, error) {
+		page, historyErr := h.History(ctx, params.After)
+		if historyErr == nil {
+			historyErr = checkHistory(page)
+		}
+
+		return page, historyErr
+	})
 }
 
 func (m *Module) send(ctx context.Context, call wirerpc.Call) (any, error) {
@@ -347,8 +478,10 @@ func partsOf(s connectorapi.Session) Parts {
 	_, files := s.(connectorapi.Filesystem)
 	_, manager := s.(connectorapi.FileManager)
 	_, transfers := s.(connectorapi.Transfers)
+	_, renames := connectorapi.Renames(s)
+	_, histories := connectorapi.Histories(s)
 
-	return Parts{Files: files, Manager: manager, Transfers: transfers}
+	return Parts{Files: files, Manager: manager, Transfers: transfers, Rename: renames, History: histories}
 }
 
 // remoteContent is an upload's bytes, which stay on the host and are read

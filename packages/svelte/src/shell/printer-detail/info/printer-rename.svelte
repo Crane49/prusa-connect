@@ -10,9 +10,15 @@
     name,
     administration,
     trigger = 'button',
+    refusal,
   }: {
     name: string;
     administration: PrinterAdministration;
+    /**
+     * Why the name cannot be changed from here. The control is drawn greyed
+     * with the reason, or left out where it is a pencil.
+     */
+    refusal?: string | undefined;
     /** A text button, or a pencil for where the name is already on screen. */
     trigger?: 'button' | 'icon';
   } = $props();
@@ -22,6 +28,8 @@
    * so a name in Czech or in Japanese gets the same room as one in English.
    */
   const MAX_CHARACTERS = 96;
+
+  const reasonId = $props.id();
 
   let open = $state(false);
   let draft = $state('');
@@ -53,7 +61,24 @@
   };
 </script>
 
-{#if trigger === 'icon'}
+{#if refusal !== undefined}
+  {#if trigger === 'button'}
+    <span class="flex flex-col items-end gap-1">
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled
+        aria-describedby={reasonId}
+      >
+        {t('printerDetailInfo.name.action')}
+      </Button>
+      <span
+        id={reasonId}
+        class="max-w-64 text-end text-xs text-muted-foreground">{refusal}</span
+      >
+    </span>
+  {/if}
+{:else if trigger === 'icon'}
   <Button
     variant="ghost"
     size="icon-sm"

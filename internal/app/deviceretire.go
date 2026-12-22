@@ -65,6 +65,12 @@ func (d *devices) Retire(ctx context.Context, principal string, id string) error
 
 	reason, at, retired := entry.retirement()
 
+	// A device another server holds is removed there, and retired here when
+	// its source says so (ADR-20261219-5m2 rule 16).
+	if !retired && isSourcedUnit(entry.identity.UnitUID) {
+		return httpfault.DeviceSourced()
+	}
+
 	// A resident device is not retired. A record that is already retired
 	// still answers a repeat with 204.
 	if !retired && d.isResident(entry.driver) {

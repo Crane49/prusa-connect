@@ -82,6 +82,13 @@ type fakeFleet struct {
 	printRefuse error
 	// onPrint runs inside Print, before it returns.
 	onPrint func()
+	// renamed is every Rename call, in order.
+	renamed []deviceapi.RenameParams
+	// renameRefuse is the error Rename returns.
+	renameRefuse error
+	// history is the page JobHistory answers, and histories every call.
+	history   deviceapi.JobPage
+	histories []deviceapi.JobHistoryParams
 }
 
 // newFleet builds a fake host with the given devices.
@@ -177,7 +184,30 @@ func (f *fakeFleet) Print(_ context.Context, params deviceapi.PrintParams) (devi
 	return deviceapi.Started{TransferID: "transfer-1"}, nil
 }
 
+// JobHistory answers the page the test set, and records the call.
+func (f *fakeFleet) JobHistory(_ context.Context, params deviceapi.JobHistoryParams) (deviceapi.JobPage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.histories = append(f.histories, params)
+
+	return f.history, nil
+}
+
 // prints returns the Print calls the fake host received, in order.
+func (f *fakeFleet) Rename(_ context.Context, params deviceapi.RenameParams) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.renameRefuse != nil {
+		return f.renameRefuse
+	}
+
+	f.renamed = append(f.renamed, params)
+
+	return nil
+}
+
 func (f *fakeFleet) prints() []deviceapi.PrintParams {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -250,6 +280,8 @@ type fakeNode struct {
 	// node the bridge stopped, in order.
 	running map[string]*oneNode
 	left    []string
+	// removed has every printer the bridge removed from the tree, in order.
+	removed []string
 	// refuse makes Node fail for every printer.
 	refuse error
 	// revoked means the server revoked the node of every printer.
@@ -335,6 +367,16 @@ func (n *fakeNode) Leave(device string) {
 	delete(n.running, device)
 	n.left = append(n.left, device)
 	n.forget(device)
+}
+
+// Remove stops the node of one printer and records that it left the tree.
+func (n *fakeNode) Remove(device string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	delete(n.running, device)
+	n.forget(device)
+	n.removed = append(n.removed, device)
 }
 
 // nodes returns the printers whose node runs, sorted.
@@ -520,6 +562,10 @@ func telemetry() map[string]json.RawMessage {
 		"/job/progress":                      json.RawMessage(`37`),
 		"/job/time_printing":                 json.RawMessage(`1800`),
 		"/job/time_remaining":                json.RawMessage(`2400`),
+		"/job/path":                          json.RawMessage(`"/usb/box.bgcode"`),
+		"/job/display":                       json.RawMessage(`"Box.bgcode"`),
+		"/job/size":                          json.RawMessage(`1048576`),
+		"/job/outcome":                       json.RawMessage(`"cancelled"`),
 	}
 }
 

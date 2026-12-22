@@ -70,12 +70,14 @@ export type Align = (typeof ALIGNS)[number];
 
 /**
  * Which printers a card of many starts from: the printers a person chose, or
- * every printer when they chose none. The tag narrows either.
+ * every printer when they chose none. The tag and the server narrow either.
  */
 const selectionOf = (settings: CardSettings) => ({
   devices: settings.devices as readonly string[],
   /** Only printers with this tag, or every printer when empty. */
   tag: settings.tag as string,
+  /** Only printers of this server and those under it, or of all when empty. */
+  server: settings.server as string,
 });
 
 export const printerSettings = (settings: CardSettings) => ({

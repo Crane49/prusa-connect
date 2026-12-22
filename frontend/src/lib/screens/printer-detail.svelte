@@ -5,6 +5,7 @@
   import {
     AccessGrants,
     type Camera,
+    createLink,
     Cameras,
     CameraSettings,
     DEVICE_REFRESH_FLOOR_MS,
@@ -25,8 +26,10 @@
   } from '@prusa/connect-ui/data';
   import { t } from '@prusa/connect-ui/i18n';
   import {
+    controlRefusedByOf,
     activeOf,
     projectCommand,
+    sourcePathOf,
     STATE_PATH,
     takesFileStraight,
     textAt,
@@ -79,7 +82,12 @@
   import { client } from '../client';
   import { browserIsolation } from '../isolation';
   import { homeShapeOf } from '../home';
-  import { jobsOfPrinterHref, PATHS, printersTaggedHref } from '../routes';
+  import {
+    jobsOfPrinterHref,
+    PATHS,
+    printersTaggedHref,
+    storageHref,
+  } from '../routes';
   import type { AppContext } from '../screens';
   import { pendingSendsOf, printFirst } from '../stores/sends.svelte';
   import CameraWorkspace from './camera-workspace.svelte';
@@ -187,6 +195,12 @@
       readDeviceGrants(grants, deviceId, signal),
     ),
   );
+  // The server above, which the Access card offers to let control a printer
+  // of this server. A caller who may not read the links is offered nothing.
+  const link = createLink(client);
+  $effect(() => {
+    void link.load();
+  });
   // The one transfers store of this printer, and this server's own storage,
   // are shared with the other pages that show them.
   const transfers = $derived(ctx.transfers(deviceId));
@@ -322,7 +336,6 @@
 
     return drawn ? cameraView : undefined;
   };
-  const camerasTab = $derived(cameras.items.length > 0 || mayManageCameras);
 
   // The store refreshes the still frame on its own clock.
   $effect(() => watchCameras(cameras, DEVICE_REFRESH_FLOOR_MS));
@@ -335,6 +348,14 @@
     if (fleet.loaded && listed === undefined) void detail.loadRecord();
   });
   const device = $derived(listed ?? detail.record);
+  // A printer of a server below gets the tab, which says its cameras are on
+  // their way (ADR-20261219-3jt).
+  const remote = $derived(
+    device !== undefined && sourcePathOf(device) !== undefined,
+  );
+  const camerasTab = $derived(
+    remote || cameras.items.length > 0 || mayManageCameras,
+  );
 
   // An accepted command stays pending until the printer reports a new state.
   // The state is read as the status panel reads it: the live reading first.
@@ -518,8 +539,10 @@
     | undefined
   >(undefined);
 
+  // A server above neither uploads nor deletes on a printer of a server below
+  // (ADR-20261219-3jt rule 14), so no path here sends it a file.
   const onUpload = $derived(
-    intake === undefined && !straight
+    remote || (intake === undefined && !straight)
       ? undefined
       : (files: File[], directory: string, directories?: string[]) => {
           dropped = {
@@ -538,6 +561,16 @@
   $effect(() => {
     const request = slots?.registry.uploadFor(deviceId);
     if (request === undefined) return;
+    if (remote) {
+      untrack(() => {
+        slots?.registry.takeUpload(deviceId);
+        toast.error(t('app.printerDetail.remoteUpload.title'), {
+          description: t('app.printerDetail.remoteUpload.note'),
+        });
+      });
+
+      return;
+    }
     const block = uploadBlock;
     const to = drive;
     if (block === undefined && to === undefined) return;
@@ -721,6 +754,7 @@
       state,
       permitted: device.verbs,
       actions: device.actions,
+      refusedBy: controlRefusedByOf(device),
     });
     if (projection.kind !== 'available') return false;
     const accepting = states.statesAccepting([device.kind], FLASH);
@@ -1161,6 +1195,7 @@
         {transfers}
         {thumbnailFor}
         historyHref={jobsOfPrinterHref(deviceId)}
+        storageHref={storageHref()}
         onUpload={onDrop}
         {uploadBlock}
         keep={keepChoice}
@@ -1280,6 +1315,7 @@
       : undefined}
     {deviceId}
     {printerName}
+    {remote}
     cameras={cameras.items}
     loaded={cameras.loaded}
     error={cameras.error}
@@ -1350,6 +1386,9 @@
       grants={access}
       self={ctx.session.principal?.id}
       onOwned={() => void fleet.readDevice(deviceId)}
+      parent={device !== undefined && sourcePathOf(device) === undefined
+        ? link.parent
+        : undefined}
     />
   {/key}
 {/snippet}

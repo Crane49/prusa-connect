@@ -241,6 +241,20 @@
   />
 </Story>
 
+<!-- A printer of a server below that refuses control from above: every
+     control and every pencil is shut, and each section says why. -->
+<Story name="Of A Server Below That Refuses Control" asChild>
+  <PrinterControlsPanel
+    device={{
+      ...printer('IDLE'),
+      source: { module: 'fractal', path: ['brno', 'zabovresky'] },
+      state: { '/state': 'IDLE', '/remote/control': false },
+    }}
+    telemetry={idle}
+    {commands}
+  />
+</Story>
+
 <Story name="Loading" asChild>
   <PrinterControlsPanel telemetry={readings()} {commands} loading />
 </Story>

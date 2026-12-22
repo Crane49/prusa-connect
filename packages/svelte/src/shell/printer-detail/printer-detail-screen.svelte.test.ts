@@ -351,6 +351,40 @@ describe('PrinterDetailScreen', () => {
     expect(onSelectPeer).toHaveBeenCalledTimes(1);
   });
 
+  // A module's chips cannot be shut from here, so the core's shut chips
+  // stand in for them while the server below refuses control from above.
+  it('shuts the material chips of a printer whose server refuses control', async () => {
+    const base = props();
+    const remote = {
+      ...base.device!,
+      source: { module: 'fractal', path: ['brno', 'zabovresky'] },
+      state: { '/state': 'IDLE', '/remote/control': false },
+    };
+    const filamentPositions = createRawSnippet(() => ({
+      render: () => '<span>module chips</span>',
+    }));
+    const { container, unmount } = await render(PrinterDetailScreen, {
+      props: { ...base, device: remote, filamentPositions },
+    });
+
+    const chip = container.querySelector('[data-part="filament-position"]');
+    expect(chip?.getAttribute('aria-disabled')).toBe('true');
+    expect(chip?.getAttribute('title')).toBe(
+      'Server zabovresky does not allow control from the servers above.',
+    );
+    expect(container.textContent).not.toContain('module chips');
+    await unmount();
+
+    const allowed = await render(PrinterDetailScreen, {
+      props: {
+        ...base,
+        device: { ...remote, state: { '/state': 'IDLE' } },
+        filamentPositions,
+      },
+    });
+    expect(allowed.container.textContent).toContain('module chips');
+  });
+
   it('has nothing axe objects to', async () => {
     const { container } = await render(PrinterDetailScreen, { props: props() });
 

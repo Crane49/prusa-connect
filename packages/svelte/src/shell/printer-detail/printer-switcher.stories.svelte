@@ -2,7 +2,7 @@
   import { defineMeta } from '@storybook/addon-svelte-csf';
 
   import type { Device } from '../../domain';
-  import { fakeDevice } from '../../test/fakes';
+  import { fakeDevice, fakeRemoteDevice } from '../../test/fakes';
   import PrinterSwitcher from './printer-switcher.svelte';
 
   const { Story } = defineMeta({
@@ -67,4 +67,25 @@
       onChoose={() => undefined}
     />
   </div>
+</Story>
+
+<!-- One printer of this server and one of a server below, both named MK4:
+     the server path under the name tells them apart. -->
+<Story name="A Printer Of A Server Below" asChild>
+  <PrinterSwitcher
+    printers={[
+      printer('printer-1', 'MK4', 'MK4', 'IDLE'),
+      {
+        ...fakeRemoteDevice('printer-2', ['brno', 'zabovresky'], 'MK4'),
+        model: 'MK4',
+        state: {
+          '/state': 'PRINTING',
+          '/remote/connected': true,
+          '/remote/control': true,
+        },
+      },
+    ]}
+    chosenId="printer-1"
+    onChoose={() => undefined}
+  />
 </Story>

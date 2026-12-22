@@ -129,6 +129,7 @@ func (d *devices) List(
 			search:   filter.matchesSearch(facts),
 			tags:     entry.carriesTags(filter.tags) && entry.matchesLabels(filter.labels),
 			severity: filter.admitsSeverity(issues, query.WithIssues),
+			source:   filter.admitsSource(facts),
 		}
 
 		facetsOf.count(match, facts, tags, issues)

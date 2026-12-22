@@ -1,0 +1,7 @@
+{
+  "interface": "PrintOutcome1",
+  "exposure": "upward",
+  "properties": [
+    { "name": "outcome", "type": "HistoryOutcome", "access": "ro", "nullable": true }
+  ]
+}

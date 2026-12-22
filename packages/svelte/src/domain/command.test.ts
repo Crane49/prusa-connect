@@ -87,6 +87,30 @@ describe('projectCommand', () => {
     ).toEqual({ kind: 'disabled', reason: { key: 'command.refused.locked' } });
   });
 
+  it('disables every command of a printer whose server below refuses control', () => {
+    expect(
+      projectCommand(SET_SPEED, {
+        capabilities: [SET_SPEED],
+        transitions,
+        state: 'PRINTING',
+        locked: true,
+        permitted: [],
+        refusedBy: 'zabovresky',
+      }),
+    ).toEqual({
+      kind: 'disabled',
+      reason: { key: 'command.refused.remoteControl', server: 'zabovresky' },
+    });
+    // A verb the printer never offered stays absent.
+    expect(
+      projectCommand('core.command.flash', {
+        capabilities: [SET_SPEED],
+        state: 'IDLE',
+        refusedBy: 'zabovresky',
+      }),
+    ).toEqual({ kind: 'absent' });
+  });
+
   // A dangerous verb needs ownership or a grant, which no state gives, so the
   // refusal names the caller and not the printer.
   it('disables a command the caller may not send, whatever its state', () => {

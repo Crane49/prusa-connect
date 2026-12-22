@@ -226,9 +226,12 @@ with no scheme, such as `school.example:7422`.
 
 `shadow.patterns` selects the interfaces of the servers below that this server
 keeps a copy of. A `*` matches any characters, so `["*"]` keeps a copy of every
-interface. When you leave `shadow` out, this server keeps no copy. A server
-with a `files` block always keeps the shared storages and the printers below
-it, so that a person can print a shared file on one of them.
+interface. Whatever `shadow` selects, this server always keeps the
+interfaces of the printers below it, because it shows them as its own
+devices. Among them is `PrinterStorage1`, a storage of a printer, which the
+Files tab of the printer lists. A server with a `files` block also keeps every
+`ContentStore1` below it, a shared storage, so that a person can print a
+shared file on a printer below.
 
 A server in the middle of a tree writes both `join` and `accept`.
 
@@ -260,7 +263,7 @@ fails when a row differs from `module.yaml`.
 | `printers` | object | none | Settings for the nodes of this server's own printers. Only a server that checks join tokens needs it. |
 | `tls` | object | none | The TLS certificate of this server and the authorities it trusts. Without it, nothing is encrypted. |
 | `files` | object | none | Turns on file sharing in the Fractal network. Its base_url is the files address that every grant carries. |
-| `shadow` | object | `{}` | Selects which state of the servers and printers below is copied to this server. The default copies nothing. |
+| `shadow` | object | `{}` | Selects which state of the servers and printers below is copied to this server. By default, only the printer interfaces. |
 | `command_principal` | string | `node` | Whose permissions this server checks for a command from the server above: `node` or `self`. |
 | `dedup_window` | duration | `5m` | How long the module remembers the id of a command, so a command that arrives twice runs once. |
 | `credential_lifetime` | duration | `24h` | How long the credentials stay valid that this server issues to a server below it. |
@@ -471,6 +474,28 @@ A printer of this server is in the answer only for a person who may observe
 that printer. A printer of a server below is in it for everyone who may view
 this link.
 
+## The printers of the servers below
+
+This server shows every printer of every server below it among its own
+printers, at any depth. The module finds them in its copy of the state below
+and announces each one to your server. Your server then lists it, shows its
+state, and sends it commands as it does for a printer connected to it.
+
+A printer that its server below lost, or that this server cannot reach now,
+is shown as not reporting, with the time it last reported. A printer removed
+below, or under a server you revoked, leaves the list and is shown under
+Retired printers. A server below that removes a printer, or revokes a server,
+tells every server above it, and each one removes it too. A server below
+that runs an older version of this module does not tell. A printer it removes
+then stays here as not reporting.
+
+The server that holds a printer decides who may control it. A command or a
+rename from this server runs there as `node:<the server directly above it>`,
+as [Permissions for commands from the server above](#permissions-for-commands-from-the-server-above)
+says. A rename or a change of a value, such as a target temperature, waits up
+to 10 seconds for the printer to report the new value. When it does not, this
+server says the change was refused.
+
 ## Share a folder with the servers below
 
 A server with a `files` block shares folders of its storages with every server
@@ -650,10 +675,14 @@ also report each slot of a multi-material unit, and the current print job. The
 filament a print has used has a value only from a printer whose driver reports
 it, and a Prusa printer's driver does not.
 
-While a printer is switched off or out of reach, its node does not run. The
-servers above then mark the printer as stale, and keep the last values it
-reported. When the printer returns, its node joins again under the same Node
-ID. The keys of these nodes are in `printers/` of the module's data directory.
+When a printer is switched off or goes out of reach, its node keeps running
+with the last values the printer reported. `Presence1.connected` is then
+`false`, and `Presence1.lastSeen` is the time in Unix milliseconds it was last
+connected. Every method but `PrintHistory1.List` then gets `0x0011`. When the
+printer returns, the same node reports it as connected. A printer that was
+away when the module started has no node until it returns, and the servers
+above mark it as stale. A printer you remove leaves the tree, and the servers
+above remove it too. A node joins again under the same Node ID. The keys of these nodes are in `printers/` of the module's data directory.
 The folder of a printer you removed stays there. Your server knows the node of
 a printer by that key, so a printer that comes back under the same identifier
 needs it. Delete a folder there only together with the whole data directory.
@@ -664,6 +693,48 @@ printers, because no printer sends those readings to this
 server. `packages/fractal/bridge/mapping.json` names the reading each property
 comes from. It also gives a reason for every property this module does not
 provide.
+
+The server above reads the name of each printer in `DeviceName1` and whether it
+is connected in `Presence1`. When the server above writes a new name, the
+module renames the printer on your server with the same principal as a
+command. A server that predates the rename refuses it.
+
+`RemoteControl1.allowed` tells the server above whether your server lets it
+operate a printer. The module asks your server again at every listing of the
+printers, so a permission you grant or revoke shows within
+`resync_interval`. When your server does not answer, the module keeps the last
+answer.
+
+`PrintHistory1.List` gives the server above one page of the prints that ended
+on a printer, newest first. The module reads the job history of your server as
+itself, as it reads the state it publishes. So the server above reads the
+history whether or not your server lets it operate the printer, as it reads
+the state. The server above reads it once, when the printer first arrives
+there, and records the later prints itself. The description of `List` in
+`sdk/fractal/prusa/PrintHistory1.json` gives the format of a page.
+
+Each storage of a printer, such as its USB drive, is a `PrinterStorage1` on the
+node of the printer, under the name of the storage. Its listings are the
+folders and files your server holds of that storage. The module reads them
+with `core-device.files` and sends no command to the printer. It reads them
+with the permissions of a command from the server above, which
+`command_principal` selects. Your server lists a folder only to a principal
+that may operate the printer. So the module reads no files of a printer whose
+server above may not operate it, and publishes no listing of it then. It reads
+none on a server with no server above. The module reads the files again when they
+change on the printer, when that permission changes, and every five minutes. One scan reads at most 256 folders,
+8 levels deep, 1000 entries in each folder and 10000 entries in all.
+
+A printer gives no digest of its files. The identity of a file there is the
+SHA-256 of the storage name, its path, its length and its time of change, so
+it names no bytes. The server above can list such a file and print it with
+`PrintFile` and its `file` URL, but no server can fetch it. So a storage of a
+printer is not a `ContentStore1`. A server reads every `ContentStore1` as a
+shared folder whose files it can fetch.
+
+When the root hash of such a storage changes, the server above reads again
+each folder of the storage that it holds. The module tells the host with
+`core-driver.files_changed`.
 
 ## Permissions for commands from the server above
 

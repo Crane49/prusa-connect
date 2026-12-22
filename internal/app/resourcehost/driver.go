@@ -5,7 +5,8 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/driverwire"
 )
 
-// DriverClient is the host's side of one driver module instance. Every
+// DriverClient is the host's side of one driver module instance, or of a link
+// module instance that announces devices. Every
 // process the host launches for the instance answers to the same one, and a
 // session keeps the process it was opened on (ADR-20261123-sat).
 func (h *Host) DriverClient(instance ref.Ref) *driverwire.Client {

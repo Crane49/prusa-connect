@@ -19,6 +19,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
+	"github.com/prusa3d/prusa-connect/sdk/manifest"
 )
 
 // reportBudget is the longest this module waits for the host to answer one
@@ -27,7 +28,7 @@ const reportBudget = 5 * time.Second
 
 // runners is the most goroutines parts.start starts. It is the size of
 // the error channel, so no goroutine blocks when it reports a failure.
-const runners = 8
+const runners = 9
 
 // ErrRelocated means the server above gave this node another Node Path. The
 // streams and records are named by the path, so the process stops and the
@@ -41,7 +42,10 @@ type engine struct {
 	node atomic.Pointer[fractalnode.Node]
 	// cache is the downward cache, nil when the files extension is off.
 	cache atomic.Pointer[files.Cache]
-	log   *slog.Logger
+	// source withdraws the printers under a child whose link ends. Nil
+	// withdraws nothing.
+	source *source
+	log    *slog.Logger
 }
 
 // Deliver passes one message the transport received to the node.
@@ -64,6 +68,10 @@ func (e *engine) ChildConnected(ctx context.Context, id fractal.NodeID) {
 func (e *engine) ChildLost(ctx context.Context, id fractal.NodeID) {
 	if node := e.node.Load(); node != nil {
 		node.ChildLost(ctx, id)
+
+		if e.source != nil {
+			e.source.childLost(node.Path(), id)
+		}
 	}
 }
 
@@ -71,6 +79,10 @@ func (e *engine) ChildLost(ctx context.Context, id fractal.NodeID) {
 func (e *engine) ChildRevoked(ctx context.Context, id fractal.NodeID) {
 	if node := e.node.Load(); node != nil {
 		node.ChildRevoked(ctx, id)
+
+		if e.source != nil {
+			e.source.childRevoked(node.Path(), id)
+		}
 	}
 }
 
@@ -134,6 +146,9 @@ type session struct {
 	changes reportedBy
 	storage files.Storage
 	access  bridge.Access
+	// source shows the printers below to the host as devices. Nil shows
+	// none.
+	source *source
 }
 
 // parts is one running node: the transport, the Fractal node, the bridge, and
@@ -147,6 +162,8 @@ type parts struct {
 	log      *slog.Logger
 	shadow   *bridge.ShadowView
 	stream   busapi.Opener
+	// source shows the printers below to the host as devices, nil for none.
+	source *source
 
 	// publisher and stores publish the shared folders. Both are nil when the
 	// file extension is off.
@@ -229,7 +246,7 @@ func build(
 		return nil, err
 	}
 
-	holder := &engine{log: log}
+	holder := &engine{log: log, source: host.source}
 
 	binding, err := natsbind.New(ctx, bindingCfg, holder)
 	if err != nil {
@@ -349,6 +366,7 @@ func assemble(
 		Ancestors:  ancestors,
 		Executed:   binding,
 		Processed:  binding,
+		Removals:   binding,
 		Logger:     log,
 		Metrics:    count,
 		Path:       binding.Path(),
@@ -369,16 +387,22 @@ func assemble(
 		return nil, err
 	}
 
-	printers := newPrinterNodes(ctx, cfg, binding, log)
+	printers := newPrinterNodes(ctx, cfg, binding, log, node.ChildRevoked)
 
 	made, err := bridge.New(bridge.Config{
 		Fleet:     host.fleet,
 		Nodes:     printers,
 		Mapping:   mapping,
 		Principal: principalOf(cfg, binding.Path),
-		Flush:     flush,
-		Resync:    resync,
-		Logger:    log,
+		Driver:    sourceDriver,
+		Above: func() bool {
+			_, above := binding.Path().Parent()
+
+			return above
+		},
+		Flush:  flush,
+		Resync: resync,
+		Logger: log,
 
 		Files:         part.bridgeFiles(),
 		StartDeadline: part.startDeadline(),
@@ -397,8 +421,15 @@ func assemble(
 		shadow:   bridge.NewShadowView(store),
 		stream:   host.stream,
 		files:    part,
+		source:   host.source,
 	}, nil
 }
+
+// sourceDriver is the driver the host records on a printer this module
+// announced: the ref of the module's instance, kind and name, such as
+// link:fractal. The install declares the instance under resources.link with
+// the module's own name.
+const sourceDriver = manifest.KindLink + ":" + name
 
 // registrar adapts the node to bridge.Registrar. The node's Register returns
 // its own handle type, and the bridge needs only the Report method of it.
@@ -526,6 +557,12 @@ func (p *parts) start(ctx context.Context, group *sync.WaitGroup, failed chan<- 
 	}
 
 	work["the printers of a server that listens"] = p.syncOnceListening
+
+	if p.source != nil {
+		work["the printers below"] = func(inner context.Context) error {
+			return p.source.run(inner, &sourceLive{store: p.node.Shadow(), down: p.node, here: p.binding.Path})
+		}
+	}
 
 	if p.publisher != nil {
 		work["the publisher"] = func(inner context.Context) error { return p.publisher.Run(inner, p.rescan) }

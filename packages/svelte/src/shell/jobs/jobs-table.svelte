@@ -23,6 +23,7 @@
     TableRow,
     THUMBNAIL_ROW_MIN_HEIGHT,
     PrinterGlyphIcon,
+    SourcePath,
   } from '../../primitives';
   import { stateBadgeVariant } from '../printers/presentation';
   import JobsRowActions from './jobs-row-actions.svelte';
@@ -157,6 +158,7 @@
                 <PrinterGlyphIcon aria-hidden="true" class="size-3 shrink-0" />
                 <span class="min-w-0 truncate">{row.printerName}</span>
               </a>
+              <SourcePath path={row.printerSource} class="max-w-full" />
             </TableCell>
           {/if}
           {#if shows('state')}

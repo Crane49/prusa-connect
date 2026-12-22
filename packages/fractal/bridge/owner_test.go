@@ -6,12 +6,14 @@ import (
 	"reflect"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/prusa3d/fractal-link/bridge"
 
 	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
 	fractalnode "github.com/prusa3d/prusa-connect/sdk/fractal/node"
+	"github.com/prusa3d/prusa-connect/sdk/fractal/prusa"
 )
 
 // ready builds a bridge with one printer that is printing and registers its
@@ -819,5 +821,130 @@ func TestACommandRunsAsWhoeverTheCallerIs(t *testing.T) {
 
 	if want := []string{"for:hq", "for:hq/brno"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("the commands ran as %v, want %v", got, want)
+	}
+}
+
+// TestANewNameIsARenameOfTheDevice: a change of DeviceName1.name becomes one
+// device.rename call with the principal of a requested change, and no command. Null
+// takes the name off.
+func TestANewNameIsARenameOfTheDevice(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		value string
+		want  string
+	}{
+		"a name": {value: `"bench 3"`, want: "bench 3"},
+		"null":   {value: `null`, want: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fleet, node := ready(t)
+			owner := node.owner(t, "DeviceName1", instanceOne)
+
+			if _, err := owner.Desire(t.Context(), fractal.Props{"name": json.RawMessage(tc.value)}); err != nil {
+				t.Fatalf("Desire returned an error: %v", err)
+			}
+
+			want := []deviceapi.RenameParams{{Principal: "node:hq", ID: printerOne, Name: tc.want}}
+			if !reflect.DeepEqual(fleet.renamed, want) {
+				t.Errorf("the host received the renames %+v, want %+v", fleet.renamed, want)
+			}
+
+			if len(fleet.sent()) != 0 {
+				t.Errorf("a rename became the commands %+v, want none", fleet.sent())
+			}
+		})
+	}
+}
+
+// TestARenameAnOlderHostCannotServeIsAnUnknownCommand: a host without
+// device.rename leaves the name as it is, and the caller learns that this
+// server cannot do it.
+func TestARenameAnOlderHostCannotServeIsAnUnknownCommand(t *testing.T) {
+	t.Parallel()
+
+	fleet, node := ready(t)
+	fleet.renameRefuse = deviceapi.ErrNotServed
+	owner := node.owner(t, "DeviceName1", instanceOne)
+
+	_, err := owner.Desire(t.Context(), fractal.Props{"name": json.RawMessage(`"bench 3"`)})
+
+	var raised *fractal.Error
+	if !errors.As(err, &raised) || raised.Code != bridge.CodeCommandUnknown {
+		t.Fatalf("the rename failed with %v, want the code %s", err, bridge.CodeCommandUnknown)
+	}
+}
+
+// TestThePresenceOfAPrinterIsWhetherItIsConnected: Presence1.connected says
+// whether the printer is connected to this server.
+func TestThePresenceOfAPrinterIsWhetherItIsConnected(t *testing.T) {
+	t.Parallel()
+
+	_, node := ready(t)
+
+	props, _, err := node.owner(t, "Presence1", instanceOne).Snapshot(t.Context())
+	if err != nil {
+		t.Fatalf("Snapshot returned an error: %v", err)
+	}
+
+	if got := string(props["connected"]); got != "true" {
+		t.Errorf("connected is %s, want true", got)
+	}
+
+	if got := string(props["lastSeen"]); got != "null" {
+		t.Errorf("lastSeen is %s, want null: the bridge does not publish it", got)
+	}
+}
+
+// TestTheHistoryOfAPrinterIsAPageOfItsEndedPrints: PrintHistory1.List reads
+// one page of the host's job history of the printer, as the module itself,
+// and sends no command. A print that has not ended is left out.
+func TestTheHistoryOfAPrinterIsAPageOfItsEndedPrints(t *testing.T) {
+	t.Parallel()
+
+	fleet, node := ready(t)
+	ended := time.UnixMilli(1_766_133_600_000).UTC()
+	fleet.history = deviceapi.JobPage{
+		Items: []deviceapi.Job{
+			{ID: "running", Started: ended},
+			{
+				ID: "box", DeviceJobID: "417", Path: "/usb/box.bgcode", State: "FINISHED", Progress: 100,
+				Started: ended.Add(-time.Hour), Ended: &ended, Outcome: "finished",
+			},
+		},
+		Cursor: "next-page",
+	}
+
+	result, err := node.owner(t, "PrintHistory1", instanceOne).Invoke(t.Context(), fractalnode.Call{
+		Method: "List", Caller: "hq", Params: []json.RawMessage{json.RawMessage(`"after-this"`)},
+	})
+	if err != nil {
+		t.Fatalf("List returned an error: %v", err)
+	}
+
+	var text string
+	if err = json.Unmarshal(result, &text); err != nil {
+		t.Fatalf("List returned no text: %s", result)
+	}
+
+	page, err := prusa.DecodeHistoryPage(text)
+	if err != nil {
+		t.Fatalf("List returned no page: %v", err)
+	}
+
+	if len(page.Jobs) != 1 || page.Jobs[0].ID != "box" || *page.Jobs[0].Outcome != prusa.OutcomeFinished ||
+		*page.Jobs[0].JobNumber != "417" || page.Jobs[0].Ended != ended.UnixMilli() || *page.Next != "next-page" {
+		t.Errorf("the page is %s", text)
+	}
+
+	want := []deviceapi.JobHistoryParams{{ID: printerOne, Cursor: "after-this", Limit: prusa.MaxHistoryJobs}}
+	if !reflect.DeepEqual(fleet.histories, want) {
+		t.Errorf("the host was asked %+v, want %+v", fleet.histories, want)
+	}
+
+	if len(fleet.sent()) != 0 {
+		t.Errorf("a history read became the commands %+v, want none", fleet.sent())
 	}
 }

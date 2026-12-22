@@ -103,9 +103,10 @@ install-deps: _app-deps install-docs-deps ## (pnpm) install the Node dependencie
 # Git runs no checks until you have run this once.
 install-hooks: ## make git run the checks in .githooks before a commit and before a push
 	@git config core.hooksPath .githooks
-	@chmod +x .githooks/pre-push .githooks/commit-msg 2>/dev/null || true
+	@chmod +x .githooks/pre-push .githooks/commit-msg .githooks/pre-commit 2>/dev/null || true
 	@echo "OK    hooks installed from .githooks"
 	@echo "  commit-msg: make commit-style-check on the message, and a Changelog: trailer"
+	@echo "  pre-commit: lint-staged on staged frontend files, when frontend/node_modules exists"
 	@echo "  pre-push, in the order the hook runs them:"
 	@sed -n 's/^make \([a-z-]*\).*/    make \1/p; s/^sh \(scripts\/[a-z.-]*\)/    sh \1/p' .githooks/pre-push
 

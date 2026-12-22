@@ -2,6 +2,7 @@
   import { untrack, type Snippet } from 'svelte';
 
   import {
+    isReporting,
     activeMaterialOf,
     FLOW_PATH,
     printerStateOf,
@@ -57,7 +58,7 @@
 
   // A disconnected machine reports nothing.
   const observedState: PrinterState = $derived(
-    !device?.connected
+    device === undefined || !isReporting(device)
       ? 'OFFLINE'
       : printerStateOf(textOf(telemetry, device, STATE_PATH) ?? 'UNKNOWN'),
   );
@@ -81,7 +82,9 @@
       : resolverFor(
           device,
           commands,
-          device.connected ? textOf(telemetry, device, STATE_PATH) : undefined,
+          isReporting(device)
+            ? textOf(telemetry, device, STATE_PATH)
+            : undefined,
         ),
   );
   const reading = $derived((path: string) =>

@@ -1,6 +1,6 @@
 <!-- The Info tab: what this printer is, and what it has done. -->
 <script lang="ts">
-  import { FEATURES } from '../../../domain';
+  import { FEATURES, sourcePathOf } from '../../../domain';
   import {
     describeFault,
     formatDuration,
@@ -25,7 +25,7 @@
   import AcceptedCommands from './accepted-commands.svelte';
   import DangerZone from './danger-zone.svelte';
   import { networkRows } from './network';
-  import { mayAdminister, mayRemove } from './permission';
+  import { mayAdminister, mayRemove, renameRefusalOf } from './permission';
   import PrintHistory from './print-history.svelte';
   import PrinterRename from './printer-rename.svelte';
   import PrinterTags from './printer-tags.svelte';
@@ -230,7 +230,11 @@
         {@render heading(t('printerDetailInfo.details.heading'))}
         {#if admin}
           <CardAction>
-            <PrinterRename name={device.name} administration={admin} />
+            <PrinterRename
+              name={device.name}
+              administration={admin}
+              refusal={renameRefusalOf(device)}
+            />
           </CardAction>
         {/if}
       </CardHeader>
@@ -385,6 +389,7 @@
       name={device.name}
       administration={admin}
       removable={mayRemove(device)}
+      source={sourcePathOf(device)}
       {onRemoved}
     />
   {/if}

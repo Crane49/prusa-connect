@@ -5,12 +5,15 @@
   import { compareFiles } from '../../../primitives/table/ordering';
   import type { DataFault } from '../../../data';
   import {
+    controlRefusedByOf,
     type CommandProjection,
+    holdingServerOf,
     LIFECYCLE_TRANSITIONS,
     mayTakeFiles,
     projectCommand,
     STATE_PATH,
     textAt,
+    type UploadBlock,
   } from '../../../domain';
   import { describeFault, formatList, t } from '../../../i18n';
   import {
@@ -107,7 +110,13 @@
       locked: commands.locked ?? false,
       permitted: device.verbs,
       actions: device.actions,
+      refusedBy: controlRefusedByOf(device),
     });
+
+  // A server above neither uploads nor deletes on a printer of a server
+  // below (ADR-20261219-3jt rule 14). It prints only from a shared folder.
+  const holder = $derived(holdingServerOf(device));
+  const remote = $derived(holder !== undefined);
 
   const allows = (verb: string): boolean =>
     commands.sending !== true && project(verb).kind === 'available';
@@ -127,6 +136,11 @@
   // Delete is never hidden: a refused one says why. The printer's own refusal
   // comes first, then the file's.
   const deleteRefusalOf = (entry: PrinterFileEntry): CommandControl => {
+    if (holder !== undefined)
+      return {
+        disabled: true,
+        reason: t('printerDetailFiles.delete.remote', { server: holder }),
+      };
     const control = commandControl(project(deleteVerb(entry)));
     if (control === undefined)
       return {
@@ -195,14 +209,16 @@
   });
 
   // The empty path is where the panel waits for the drives.
-  const canCreateFolder = $derived(!atRoot && allows(CREATE_FOLDER));
+  const canCreateFolder = $derived(!atRoot && !remote && allows(CREATE_FOLDER));
 
   // A printer that only reads lists its files and takes none, so it has no
   // upload area and no reason under the listing for one.
   const takesFiles = $derived(mayTakeFiles(device));
 
   // The taker itself rather than a flag.
-  const dropzone = $derived(atRoot || !takesFiles ? undefined : onUpload);
+  const dropzone = $derived(
+    atRoot || remote || !takesFiles ? undefined : onUpload,
+  );
 
   /** The drive the open folder is on, which is its first path segment. */
   const drive = $derived(files.directory.split('/')[0] ?? '');
@@ -234,8 +250,18 @@
 
   // The root says why on the listing itself, where the drives would be.
   const blocked = $derived(
-    atRoot || !takesFiles || dropzone !== undefined ? undefined : uploadBlock,
+    atRoot || remote || !takesFiles || dropzone !== undefined
+      ? undefined
+      : uploadBlock,
   );
+
+  // Why the root lists no drive. A printer offered no upload is not told to
+  // put one in: its empty root is only empty.
+  const rootBlock = $derived.by((): UploadBlock | undefined => {
+    if (remote) return undefined;
+
+    return uploadBlock === 'storagesUnknown' ? uploadBlock : 'noStorage';
+  });
 
   // The rule divides the upload from the listing or it divides nothing.
   const ingesting = $derived(
@@ -740,9 +766,7 @@
           {query}
           {empty}
           {atRoot}
-          rootBlock={uploadBlock === 'storagesUnknown'
-            ? uploadBlock
-            : 'noStorage'}
+          {rootBlock}
           {checkingStorages}
           {onRecheck}
           onClearSearch={clearSearch}

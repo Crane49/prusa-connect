@@ -402,6 +402,28 @@ func TestARevokedNodeStopsDialingItsParent(t *testing.T) {
 	awaitKind(t, tr.brno, fractal.KindREP, 1)
 }
 
+// TestARevokedNodeStopsDialingWithoutBeingAsked: a node whose parent refuses
+// its leafnode connection asks the parent to join at once. It learns of the
+// revocation from the answer and stops dialing, before its next renewal.
+func TestARevokedNodeStopsDialingWithoutBeingAsked(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	tr := newTree(ctx, t)
+
+	if err := tr.hq.binding.Revoke(ctx, "brno"); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+	waitUntil(t, "brno to learn of its revocation", func() bool {
+		return tr.brno.binding.Status().Uplink.Code == fractal.CodeJoinRevoked
+	})
+	waitUntil(t, "brno's connection to hq to close", func() bool { return tr.toBrno.Live() == 0 })
+	before := tr.toBrno.Accepted()
+	<-time.After(3 * server.DEFAULT_LEAF_NODE_RECONNECT)
+	if dials := tr.toBrno.Accepted() - before; dials != 0 {
+		t.Errorf("brno dialed hq's leafnode port %d times after its revocation, want 0", dials)
+	}
+}
+
 // TestARevokedNodeDoesNotAskAgainWhenItStarts: a node that starts and is
 // denied with ERR_JOIN_REVOKED sends no second join request and does not
 // return from Run. So its process is not started again to ask once more

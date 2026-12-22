@@ -12,7 +12,6 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/app/resource"
 	"github.com/prusa3d/prusa-connect/internal/app/resourcehost"
 	"github.com/prusa3d/prusa-connect/internal/authz"
-	"github.com/prusa3d/prusa-connect/internal/extension/supervisor"
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/internal/printer/capability"
 	"github.com/prusa3d/prusa-connect/internal/printer/profile"
@@ -48,33 +47,12 @@ func (m *moduleDriver) Baseline() connectorapi.Set { return m.baseline.Clone() }
 func (m *moduleDriver) Connect(
 	ctx context.Context, endpoint connectorapi.Endpoint, profile connectorapi.Set,
 ) (connectorapi.Session, error) {
-	runner, declared := m.host.Supervising(ref.KindDriver)[m.instance]
-	if !declared {
-		return nil, fmt.Errorf("%w: %s", errDriverModuleDown, m.instance)
-	}
-
-	type reached struct {
-		peer driverwire.Peer
-		gone <-chan struct{}
-	}
-
-	// Only the lookup runs under supervision. A connect can wait seconds on a
-	// printer that is booting, which is longer than a supervised call may take.
-	running, err := supervisor.Call(ctx, runner, "connect", func(_ context.Context, target any) (reached, error) {
-		child, ok := target.(driverPeer)
-		if !ok {
-			return reached{}, fmt.Errorf("%w: %s runs no process", errDriverModuleDown, m.instance)
-		}
-
-		peer, gone := child.DriverPeer()
-
-		return reached{peer: peer, gone: gone}, nil
-	})
+	peer, gone, err := modulePeer(ctx, m.host.Supervising(ref.KindDriver), m.instance)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", m.instance, err)
+		return nil, err
 	}
 
-	session, err := m.client.Connect(ctx, running.peer, running.gone, endpoint, profile)
+	session, err := m.client.Connect(ctx, peer, gone, endpoint, profile)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", m.instance, err)
 	}

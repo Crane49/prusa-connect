@@ -96,6 +96,79 @@ describe('PrinterCard', () => {
     ).toEqual(['—', '—', '—']);
   });
 
+  it('names the server below that holds a printer, and none for its own', async () => {
+    const screen = await render(PrinterCard, {
+      props: {
+        row: row({ source: ['brno', 'zabovresky'] }),
+        shows: everything,
+      },
+    });
+
+    await expect.element(screen.getByText('brno › zabovresky')).toBeVisible();
+    await expectNoViolations(screen.container);
+  });
+
+  // The path gives way first, and the model and the path share a baseline.
+  it('keeps the model whole beside a long server path on a narrow card', async () => {
+    const screen = await render(PrinterCard, {
+      props: {
+        row: row({
+          name: 'Workshop printer',
+          model: 'CORE One',
+          source: ['brno', 'zabovresky', 'dilna-sever', 'hala-b'],
+        }),
+        shows: everything,
+      },
+    });
+    screen.container.style.inlineSize = '15rem';
+
+    const model = screen.getByText('CORE One', { exact: true }).element();
+    const path = screen.container.querySelector<HTMLElement>(
+      '[data-slot="source-path"] [data-part="source-path-text"]',
+    )!;
+    await expect.poll(() => path.scrollWidth > path.clientWidth).toBe(true);
+    expect(model.scrollWidth).toBeLessThanOrEqual(model.clientWidth);
+    expect(
+      Math.abs(
+        model.getBoundingClientRect().bottom -
+          path.getBoundingClientRect().bottom,
+      ),
+    ).toBeLessThan(1);
+  });
+
+  it('draws no server for a printer of this server', async () => {
+    const screen = await render(PrinterCard, {
+      props: { row: row(), shows: everything },
+    });
+
+    expect(
+      screen.container.querySelector('[data-slot="source-path"]'),
+    ).toBeNull();
+  });
+
+  it('says since when a printer that is not reporting was last heard', async () => {
+    await render(PrinterCard, {
+      props: {
+        row: row({
+          state: 'OFFLINE',
+          tier: 'not-reporting',
+          notReportingSince: '2026-12-19T08:30:00.000Z',
+        }),
+        shows: everything,
+      },
+    });
+
+    const label = page.getByText('Offline', { exact: true });
+    await expect.element(label).toBeVisible();
+    expect(label.element().closest('[title]')?.getAttribute('title')).toMatch(
+      /^Not reporting since /,
+    );
+    // A title reaches a pointer only, so a screen reader is told in text.
+    await expect
+      .element(page.getByText(/^Not reporting since /))
+      .toHaveClass('sr-only');
+  });
+
   it('draws the job and how far it has got', async () => {
     await render(PrinterCard, { props: { row: row(), shows: everything } });
 

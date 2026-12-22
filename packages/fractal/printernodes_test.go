@@ -59,7 +59,7 @@ func TestAPrinterNodeJoinsTheServer(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler), nil)
 	t.Cleanup(nodes.Close)
 
 	node, err := nodes.Node(ctx, printer)
@@ -122,7 +122,7 @@ func TestAPrinterThatIsAwayIsStale(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler), nil)
 	t.Cleanup(nodes.Close)
 
 	key := shadow.Key{Node: "hq/" + printer, Interface: "Printer1", Instance: "1"}
@@ -254,7 +254,7 @@ func TestAPrinterNodeSendsTheTokenOfItsSettings(t *testing.T) {
 		"jwt, a printer with none":    {jwt, other},
 		"tofu, a printer with none":   {tofu, other},
 	} {
-		binding, err := tc.cfg.printerBinding(tc.id, "")
+		binding, err := tc.cfg.printerBinding(tc.id, "127.0.0.1:4222")
 		got[name] = joined{Credential: binding.JoinCredential, Refused: errors.Is(err, ErrNoJoinToken)}
 
 		if err != nil && !errors.Is(err, ErrNoJoinToken) {
@@ -337,7 +337,7 @@ func TestAStrangerUnderAPrintersNameStillWaits(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	strangerCfg, err := cfg.printerBinding(printer, "")
+	strangerCfg, err := cfg.printerBinding(printer, "127.0.0.1:4222")
 	if err != nil {
 		t.Fatalf("build the settings of the stranger: %v", err)
 	}
@@ -364,7 +364,7 @@ func TestAStrangerUnderAPrintersNameStillWaits(t *testing.T) {
 	}
 	awaitTrue(t, "the stranger to wait for a person", waiting)
 
-	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler), nil)
 	t.Cleanup(nodes.Close)
 
 	if _, err = nodes.Node(ctx, printer); err != nil {
@@ -421,7 +421,7 @@ func TestAPrinterNodeRunsTheFileExtensionOfItsServer(t *testing.T) {
 		"with files":    settings(`, "files": {"base_url": "https://hq.example:8443"}`),
 		"without files": settings(``),
 	} {
-		binding, err := cfg.printerBinding(printer, "")
+		binding, err := cfg.printerBinding(printer, "127.0.0.1:4222")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -495,7 +495,7 @@ func TestAPrinterNodeThatStoppedIsStartedAgain(t *testing.T) {
 		t.Fatalf("write the obstacle: %v", err)
 	}
 
-	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler), nil)
 	t.Cleanup(nodes.Close)
 
 	first, err := nodes.Node(ctx, printer)
@@ -835,7 +835,7 @@ func TestAPrinterIsKnownBeforeItsNodeStarts(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	nodes := newPrinterNodes(t.Context(), cfg, nil, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(t.Context(), cfg, nil, slog.New(slog.DiscardHandler), nil)
 	t.Cleanup(nodes.Close)
 
 	got := map[string]bool{"had a node": nodes.Known(printer), "never seen": nodes.Known(machine)}
@@ -843,6 +843,41 @@ func TestAPrinterIsKnownBeforeItsNodeStarts(t *testing.T) {
 
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("the printers known at the start are %v, want %v", got, want)
+	}
+}
+
+// TestARemovedPrinterLeavesTheTree: Remove has the node of this server remove
+// a printer it knows from the tree, once its node stopped, and does nothing
+// for a printer it never knew.
+func TestARemovedPrinterLeavesTheTree(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "printers", printer), 0o700); err != nil {
+		t.Fatalf("make the folder of a printer's node: %v", err)
+	}
+
+	cfg, err := ParseConfig(fmt.Appendf(nil, `{"node_id":"hq","data_dir":%q,"dedup_window":"1m"}`, dir))
+	if err != nil {
+		t.Fatalf("read the settings: %v", err)
+	}
+
+	removed := make(chan fractal.NodeID, 2)
+	nodes := newPrinterNodes(t.Context(), cfg, nil, slog.New(slog.DiscardHandler),
+		func(_ context.Context, id fractal.NodeID) { removed <- id })
+
+	nodes.Remove(machine)
+	nodes.Remove(printer)
+	nodes.Close()
+	close(removed)
+
+	var got []fractal.NodeID
+	for id := range removed {
+		got = append(got, id)
+	}
+
+	if want := []fractal.NodeID{printer}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the printers removed from the tree are %v, want %v", got, want)
 	}
 }
 
@@ -864,7 +899,7 @@ func TestAnUnreadableFolderOfThePrintersIsSaid(t *testing.T) {
 
 		var logged bytes.Buffer
 
-		nodes := newPrinterNodes(t.Context(), cfg, nil, slog.New(slog.NewTextHandler(&logged, nil)))
+		nodes := newPrinterNodes(t.Context(), cfg, nil, slog.New(slog.NewTextHandler(&logged, nil)), nil)
 		t.Cleanup(nodes.Close)
 
 		return strings.Count(logged.String(), "level=WARN")
@@ -906,7 +941,7 @@ func TestNoPrinterNodeStartsAfterClose(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler), nil)
 	nodes.Close()
 
 	if _, err = nodes.Node(ctx, printer); !errors.Is(err, ErrPrinterNodesClosed) {
@@ -944,7 +979,7 @@ func TestPrinterNodesAreUsedFromManyGoroutines(t *testing.T) {
 		t.Fatalf("read the settings: %v", err)
 	}
 
-	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler))
+	nodes := newPrinterNodes(ctx, cfg, hq.binding, slog.New(slog.DiscardHandler), nil)
 	t.Cleanup(nodes.Close)
 
 	// One node joins first, so the others do not ask a server that does not
@@ -1003,6 +1038,26 @@ func TestPrinterNodesAreUsedFromManyGoroutines(t *testing.T) {
 			}
 
 			return false
+		})
+	}
+}
+
+// TestAPrinterNodeWaitsForTheServerToListen: the node of a printer gets no
+// address to join while the node of the server does not listen, also with an
+// accept block, so it sends no request that finds nobody.
+func TestAPrinterNodeWaitsForTheServerToListen(t *testing.T) {
+	t.Parallel()
+
+	for name, accept := range map[string]*AcceptConfig{
+		"no accept block": nil,
+		"an accept block": {Advertise: "nats://brno.wan:4222"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := (Config{Accept: accept}).ownJoinAddress(""); !errors.Is(err, ErrNoWayToTheServer) {
+				t.Errorf("the address before the server listens is refused with %v, want ErrNoWayToTheServer", err)
+			}
 		})
 	}
 }

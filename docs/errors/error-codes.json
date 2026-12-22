@@ -1095,6 +1095,15 @@
       "params": []
     },
     {
+      "code": "core.printer/DEVICE_SOURCED",
+      "status": 409,
+      "summary": "The printer belongs to another server, so it cannot be removed from this one",
+      "action": "Remove the printer on the server that holds it. Its record names that server under source.path, and this server retires it when that server says it is gone.",
+      "retryable": false,
+      "redacted": false,
+      "params": []
+    },
+    {
       "code": "core.printer/FILE_CHANGE_REFUSED",
       "status": 409,
       "summary": "The printer refused that change to its storage",

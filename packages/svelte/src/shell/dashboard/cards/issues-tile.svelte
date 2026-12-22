@@ -5,11 +5,21 @@
 -->
 <script lang="ts">
   import { PRINTER_STATE_LABEL_KEY } from '../../../domain';
-  import { Badge, EmptyState, Tile, TilePanel } from '../../../primitives';
+  import {
+    Badge,
+    EmptyState,
+    SourcePath,
+    Tile,
+    TilePanel,
+  } from '../../../primitives';
   import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 
   import { needsPerson, ordered, selected } from '../printers';
-  import { stateBadgeVariant } from '../../printers/presentation';
+  import {
+    notReportingTitleOf,
+    stateBadgeVariant,
+  } from '../../printers/presentation';
+  import StateLabel from '../../printers/state-label.svelte';
   import { t } from '../../../i18n';
   import { dashboardContext } from '../context';
   import { tagSettings } from './config';
@@ -64,14 +74,20 @@
                 <span
                   class="flex items-center justify-between gap-2 @max-3xs/issue:flex-col @max-3xs/issue:items-start @max-3xs/issue:gap-1"
                 >
-                  <span class="min-w-0 truncate text-sm font-medium"
-                    >{view.name}</span
-                  >
+                  <span class="flex min-w-0 flex-col">
+                    <span class="truncate text-sm font-medium">{view.name}</span
+                    >
+                    <SourcePath path={view.source} />
+                  </span>
                   <Badge
                     variant={stateBadgeVariant(view.state)}
+                    title={notReportingTitleOf(view)}
                     class="shrink-0"
                   >
-                    {t(PRINTER_STATE_LABEL_KEY[view.state])}
+                    <StateLabel
+                      label={t(PRINTER_STATE_LABEL_KEY[view.state])}
+                      since={notReportingTitleOf(view)}
+                    />
                   </Badge>
                 </span>
                 {#if view.statusNote !== undefined}
