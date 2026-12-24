@@ -11,8 +11,10 @@ import {
   PATTERNS,
   extensionDetailHref,
   jobsOfPrinterHref,
+  printersFilteredHref,
   printersTaggedHref,
   retiredOf,
+  serversOf,
   routes,
   settingsRoute,
   tagsOf,
@@ -222,4 +224,18 @@ test('the Printers entry goes straight to the home printer when one is given', (
 
   expect(href()).toBe('/printers');
   expect(href('/printers/a')).toBe('/printers/a');
+});
+
+test('names the servers of the Printers page in its address', () => {
+  expect(printersFilteredHref({})).toBe('/printers');
+
+  const href = printersFilteredHref({
+    tags: ['night shift'],
+    servers: ['brno/lab', 'ostrava'],
+  });
+  const { search } = new URL(href, 'http://core.test');
+
+  expect(serversOf(search)).toEqual(['brno/lab', 'ostrava']);
+  expect(tagsOf(search)).toEqual(['night shift']);
+  expect(serversOf('?server=')).toEqual([]);
 });

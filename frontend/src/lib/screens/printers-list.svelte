@@ -19,7 +19,14 @@
 
   import { watchCameras } from '../cameras';
   import { client } from '../client';
-  import { PATHS, printersTaggedHref, retiredOf, tagsOf } from '../routes';
+  import {
+    PATHS,
+    printersFilteredHref,
+    type PrintersFilter,
+    retiredOf,
+    serversOf,
+    tagsOf,
+  } from '../routes';
   import type { AppContext } from '../screens';
   import CameraWorkspace from './camera-workspace.svelte';
 
@@ -58,6 +65,14 @@
   const chosen = $derived(tagsOf(ctx.search));
   // So is the choice of the retired list.
   const retired = $derived(retiredOf(ctx.search));
+  // And the choice of servers, which the Fractal page links to.
+  const servers = $derived(serversOf(ctx.search));
+
+  const narrow = (next: PrintersFilter): void => {
+    ctx.go(printersFilteredHref({ tags: chosen, servers, retired, ...next }), {
+      replace: true,
+    });
+  };
 
   // Every camera this person may see, in one request. A tile asks the store
   // for the address of a frame and the browser loads it.
@@ -191,14 +206,20 @@
     ? {
         chosen,
         onChange: (next: string[]) => {
-          ctx.go(printersTaggedHref(next, retired), { replace: true });
+          narrow({ tags: next });
         },
       }
     : undefined}
+  servers={{
+    chosen: servers,
+    onChange: (next: string[]) => {
+      narrow({ servers: next });
+    },
+  }}
   retired={{
     shown: retired,
     onChange: (next: boolean) => {
-      ctx.go(printersTaggedHref(chosen, next), { replace: true });
+      narrow({ retired: next });
     },
   }}
   cameras={snapshots}
