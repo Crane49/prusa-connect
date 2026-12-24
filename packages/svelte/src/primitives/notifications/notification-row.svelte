@@ -22,6 +22,8 @@
   import MessageCircleQuestionIcon from '@lucide/svelte/icons/message-circle-question-mark';
   import ShieldXIcon from '@lucide/svelte/icons/shield-x';
   import PowerOffIcon from '@lucide/svelte/icons/power-off';
+  import ServerIcon from '@lucide/svelte/icons/server';
+  import ServerOffIcon from '@lucide/svelte/icons/server-off';
   import OctagonAlertIcon from '@lucide/svelte/icons/octagon-alert';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
   import UploadIcon from '@lucide/svelte/icons/upload';
@@ -60,6 +62,8 @@
     'job-failed': TriangleAlertIcon,
     'transfer-failed': UploadIcon,
     'module-switched-off': PowerOffIcon,
+    'server-pending': ServerIcon,
+    'server-lost': ServerOffIcon,
   };
 
   let {

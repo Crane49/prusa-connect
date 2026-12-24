@@ -20,6 +20,7 @@
 - `join`, `leave` and a change of `tls` answer `LINK_NOT_ANSWERING` on a server that accepts others while its link has just started and does not say which servers are below it. Try again after a few seconds.
 - `accept` takes another `tls` while the certificate files of a link that does not run are missing or not valid. The servers below then have to join again.
 - A backup holds the certificates this server uses towards other servers, and a restore puts them back. Without them every server that joined this one has to join again.
+- The bell and a short message on the screen tell you when a server asks to join your Fractal network and when the connection to a server is lost. A server you rejected keeps sending its request, and the bell stays quiet about it until you load the page again.
 - `make demo` builds the Fractal extension and offers it, so you can try the wizards of the Fractal page there.
 - `module_version` in `GET /api/v1/links` and `GET /api/v1/links/fractal` names the installed version of the Fractal extension. It is there while the link is switched off too.
 - `declared_in_file` in `GET /api/v1/links/fractal` names the configuration file when the link is declared there. The API cannot change such a link. Only a caller with the rights to change the link gets it.
