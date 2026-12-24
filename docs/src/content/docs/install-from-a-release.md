@@ -385,7 +385,7 @@ The same first run over the API, without the wizard's configuration:
 
 ```text
 $ curl -s -X POST http://127.0.0.1:8080/api/v1/setup -H 'content-type: application/json' -d '{"code":"X4ZF-VBX9-GMPH","mode":"required","account":{"username":"admin","password":"choose a long password"},"admission":"ask"}'
-{"state":"done","mode":"required","admission":"ask","signed_in":true,"steps":[{"step":"mode","done":true,"detail":"Every caller presents a credential."},{"step":"administrator","done":true,"detail":"This server holds an account to sign in with."},{"step":"admission","done":true,"detail":"A new printer shows a code and waits for you to approve it."},{"step":"module:sink:graphql","done":false,"detail":"sink:graphql is switched off."},{"step":"module:link:fractal","done":false,"detail":"link:fractal is switched off."}]}
+{"state":"done","mode":"required","admission":"ask","signed_in":true,"steps":[{"step":"mode","done":true,"detail":"Every caller presents a credential."},{"step":"administrator","done":true,"detail":"This server holds an account to sign in with."},{"step":"admission","done":true,"detail":"A new printer shows a code and waits for you to approve it."},{"step":"module:sink:graphql","done":false,"detail":"sink:graphql is switched off."}]}
 ```
 
 **Restart the server after the first run.** The answer about printers is read
