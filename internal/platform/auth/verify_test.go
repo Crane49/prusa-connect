@@ -404,8 +404,8 @@ func TestATokenMintedDownAChainEndsWithItsRoot(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStore()
-	verifier := NewVerifier(store, nil)
 	now := time.Date(2026, time.September, 25, 12, 0, 0, 0, time.UTC)
+	verifier := NewVerifier(store, func() time.Time { return now })
 
 	token, _, err := IssueAPI(t.Context(), store, APISpec{
 		Scopes: []string{
