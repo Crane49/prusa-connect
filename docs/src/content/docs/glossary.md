@@ -52,20 +52,24 @@ are the reference for. Each carries one pointer to this page instead.
 
 ## The index
 
-**This project:** [action](#action) · [adapter](#adapter) ·
+**This project:** [access from above](#access-from-above) · [action](#action) ·
+[adapter](#adapter) ·
 [the airlock](#the-airlock) · [capability](#capability) ·
 [class](#class) · [composition root](#composition-root) ·
+[connection (Fractal)](#fractal-connection) ·
 [connector](#connector) · [coverage tier](#coverage-tier) ·
 [cursor](#cursor) · [descriptor](#descriptor) ·
 [device plane](#device-plane) · [driver baseline](#driver-baseline) ·
 [envelope](#envelope) · [epoch](#epoch) · [event hub](#event-hub) ·
-[fault](#fault) · [generation](#generation) · [grant](#grant) ·
-[inbound and outbound](#inbound-and-outbound) · [kind](#kind) ·
+[fault](#fault) · [Fractal network](#fractal-network) · [generation](#generation) · [grant](#grant) ·
+[inbound and outbound](#inbound-and-outbound) ·
+[key fingerprint](#key-fingerprint) · [kind](#kind) ·
 [namespace](#namespace) · [offset](#offset) · [origin](#origin) ·
 [position](#position) · [principal](#principal) ·
 [profile tier](#profile-tier) · [projection](#projection) ·
 [relation tuple](#relation-tuple) · [resource instance](#resource-instance) ·
-[role](#role) · [sealing](#sealing) · [sink](#sink) · [site](#site) ·
+[role](#role) · [sealing](#sealing) ·
+[server above and server below](#server-above-and-server-below) · [sink](#sink) · [site](#site) ·
 [standing](#standing) · [supervision plane](#supervision-plane) ·
 [supervisor](#supervisor) · [userset](#userset) · [verb](#verb) ·
 [vocabulary](#vocabulary)
@@ -87,6 +91,15 @@ are the reference for. Each carries one pointer to this page instead.
 Searching this repository answers a question about any of these. None of them is
 an industry term, and several collide with one: an epoch here is not a Unix
 epoch, and a class here is not a Go type.
+
+### access from above {#access-from-above}
+
+What the [server above](#server-above-and-server-below) may do with the printers
+of this one: only see them, control all of them, or control the ones a person
+selected. The API calls it `parent_access`.
+
+- changed on the Fractal page, or with `POST /api/v1/links/fractal/access`
+- the operations are in `internal/app/linksetup.go`
 
 ### action {#action}
 
@@ -155,6 +168,16 @@ stops in reverse. It holds no business rules of its own.
 
 - the order and the reason for each step are the package doc at
   `internal/app/app.go`
+
+### connection (Fractal) {#fractal-connection}
+
+What joins two servers of a [Fractal network](#fractal-network). It is
+connected, lost, waiting for approval or removed. The API has no such word: one
+`link` is the whole attachment of one server, with the connection above and all
+the ones below.
+
+- read from the `uplink` and the `nodes` of `GET /api/v1/links/fractal`, whose
+  types are in `sdk/linkapi/wire.go`
 
 ### connector {#connector}
 
@@ -264,6 +287,16 @@ on the bus, and as the error member of a printer command result.
 - every registered code is on the [error code reference](./error-codes.md),
   which is generated from the registry
 
+### Fractal network {#fractal-network}
+
+Prusa Connect servers joined into one tree. Each server sees the printers and
+shared files of the servers below it. `Fractal` alone is the page of the app
+that shows this network.
+
+- the module that joins the servers is `packages/fractal`
+- to set one up, read
+  [Connect servers with Fractal](./connect-servers-with-fractal.md)
+
 ### generation {#generation}
 
 The set of places a reader holds inside one numbering [epoch](#epoch). A
@@ -293,6 +326,15 @@ outbound driver is one the host reaches, and contributes no routes.
 - reported by `connectorapi.Directions` in `sdk/connectorapi/direction.go`
 - `internal/app/connectors.go` mounts the routes of the first and skips the
   second
+
+### key fingerprint {#key-fingerprint}
+
+The public key a server shows when it asks to join a
+[Fractal network](#fractal-network). A person compares it on both servers before
+they approve, because a server chooses its own name and anybody can choose the
+same one.
+
+- the field is `public_key` in `sdk/linkapi/wire.go`
 
 ### kind {#kind}
 
@@ -428,6 +470,15 @@ resulting table is immutable and needs no lock on a lookup.
 - the same word is used of the HTTP router in
   `internal/transport/http/httpapi/server.go`, which refuses to return a server
   whose routes and OpenAPI document disagree
+
+### server above and server below {#server-above-and-server-below}
+
+The two places in a [Fractal network](#fractal-network) as one server sees them.
+A server connects under one server above and accepts any number of servers below.
+The API calls them `uplink` and `nodes`. A printer is a node there too, so the
+app never says node outside Diagnostics.
+
+- defined in `sdk/linkapi/wire.go`
 
 ### sink {#sink}
 

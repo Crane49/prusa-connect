@@ -22,6 +22,13 @@ The module does two jobs on your server:
 
 ## Installation
 
+The wizard on the **Fractal** page of the web interface installs this
+module, writes its settings and makes its certificates. A script does the same with the calls in
+[Connect servers with Fractal](../../docs/src/content/docs/connect-servers-with-fractal.md).
+
+The rest of this section, and the settings below, are for a server whose
+settings you write yourself.
+
 Write the settings in a JSON file and give that file to the install:
 
 ```
@@ -542,18 +549,20 @@ with `FILES_OFF`.
 
 ## Approve, reject or revoke a server
 
-With `ask_first: true`, a server that asks to join waits for you. Open **Links**
-in the web interface. Find the row marked pending under this server and press
-approve.
+With `ask_first: true`, a server that asks to join waits for you. Open
+**Fractal** in the main menu. Select the server marked **Waiting for
+approval** and press **Approve**. The page shows the fingerprint of its key.
+Compare it with the one the other server shows under Diagnostics.
 
-Reject removes a row that waits. The name is then free, so another machine can
-ask for it. Use it for a name you do not want to admit.
+**Reject** removes a server that waits. The name is then free, so another
+machine can ask for it. Use it for a name you do not want to admit.
 
-Revoke removes the approval of a server that already joined. Its open
-connection closes at once, and its next request to join is refused. The row
-stays in the list, marked revoked. This server deletes its copy of the state of
-the revoked server, and of every server under it, and the commands that wait
-for the revoked server.
+**Remove** takes away the approval of a server that already joined. The API
+calls this revoke. The open connection of that server closes at once, and its
+next request to join is refused. The server stays in the list, marked
+**Removed**. This server deletes its copy of the state of the revoked server,
+and of every server under it, and the commands that wait for the revoked
+server.
 
 The server below learns of the revocation only at that next join. It joins
 when it renews its credentials, when it starts, and when this server answers
@@ -575,27 +584,33 @@ The waiting list holds `accept.max_pending_nodes` rows, 256 by default, and
 this server accepts `accept.joins_per_second` requests each second, 4 by
 default. Any machine that reaches the join port can put a name in that list, so
 a row nobody decided about is removed after `accept.pending_expires`, 24 hours
-by default. Without that a full list would refuse the server you are waiting
-for.
+by default. The time counts from the last time the server asked, which the link
+reports as the `last_seen` of a server that waits. Without that a full list
+would refuse the server you are waiting for.
 
-## Links page
+## Fractal page
 
-- the name of this server in the network, and its path in the tree
-- the server above: its address, and whether the connection is open, lost or
-  refused. For a refused connection the page shows the code and the message. It
-  also shows when the connection last opened
-- every server below: its name, whether it is pending, admitted or revoked,
-  whether its connection is open, and when its last heartbeat arrived
-- every port the NATS server of this module opened. The port `files` is not
-  in this list
+The page at `/fractal` shows the servers as a tree or as a map, with the state
+of each connection: connected, lost, waiting for approval or removed. Servers
+that wait for approval are listed at the top. Select a server to open its
+details:
+
+- its name, its place in the tree, its last contact, and how many servers and
+  printers are below it
+- approve, reject or remove, for a server directly below this one
+- disconnect from the server above, for this server, and the address, the
+  fingerprint and the ports another server needs to connect here
+- Diagnostics: the version of this module, the address and the fault of the
+  connection above, the key fingerprint and the message counts. It also lists
+  every port the NATS server of this module opened, without the port `files`
 
 The page shows no round-trip time. A Fractal heartbeat goes one way, from a
 server to the server above it, so there is no round trip to measure.
 
 ## What this module has handled
 
-The links page and `GET /api/v1/links` show two tables of counts for this
-module. One table counts, for each kind of message, how many the module
+The Fractal page, under Diagnostics, and `GET /api/v1/links` show two
+tables of counts for this module. One table counts, for each kind of message, how many the module
 handled, passed on and threw away. The other counts how many it threw away for
 each reason. A pair that counted nothing is left out, and the counts start at
 zero again every time the module starts.
@@ -605,7 +620,7 @@ there from a table compiled into it, so no module can add one.
 
 ## Events about the servers under this one
 
-The links page shows where every server stands right now. It does not say who
+The Fractal page shows where every server stands right now. It does not say who
 approved which server and when. An operator who sends events to a webhook, to
 Kafka or to a history store needs that record, so your server publishes one
 event per thing that happened:
