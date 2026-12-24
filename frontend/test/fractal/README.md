@@ -22,8 +22,11 @@ container with simulated printers.
   test is about is clicked in Chromium.
 - **Tree.** A tree is described in `trees/<name>.ts`: its compose file,
   servers, sites, probes, and `prepare()`, which does what a person does before
-  the tests begin. `basic` is the only tree:
-  `hq → brno → zabovresky`, `hq → praha → vinohrady (started by a test)`.
+  the tests begin.
+  - `basic`: `hq → brno → zabovresky`, `hq → praha → vinohrady (started by a
+test)`.
+  - `setup`: `hq` and `brno`, with no Fractal module and no link. It is `basic`
+    with `docker/fractal-fixture/fractal-fixture.setup.yml` on top.
 - **Compose file.** Each tree has a fixed compose file in the repository.
   Nothing generates it. For `basic`:
   - `docker-compose.fractal.yml` only includes the two files below;
@@ -80,6 +83,12 @@ container with simulated printers.
   - zabovresky, two levels below, prints a file from it in the browser;
   - the router counters show that the whole file crossed both borders over
     Fractal.
+- **setup:** over the API alone, with no browser:
+  - accept, join and leave install the module and connect two servers, and a
+    dry run writes nothing;
+  - a wrong address, a wrong fingerprint and a second join are refused, each
+    with its code;
+  - a server that left joins again with the same key, without approval.
 - **printers:**
   - a printer with memory comes back after a restart as the same device,
     without approval;

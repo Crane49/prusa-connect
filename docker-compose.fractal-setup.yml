@@ -1,0 +1,10 @@
+# The setup tree: two servers with no Fractal module and no link, for the suite
+# that connects them over the links API. Its description is
+# frontend/test/fractal/trees/setup.ts, and `make fractal-check SUITE=setup`
+# starts it and removes it after the tests.
+name: prusa-connect-fractal-setup
+include:
+  - path:
+      - docker/fractal-fixture/fractal-fixture.yml
+      - docker/fractal-fixture/fractal-fixture.setup.yml
+      - docker/fractal-fixture/fractal-fixture.local.yml
