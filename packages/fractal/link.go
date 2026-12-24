@@ -186,6 +186,9 @@ func reading(status natsbind.Status, admits linkapi.Admits) linkapi.Status {
 // uplinkOf converts the connection to the server above. It returns nil for a
 // server whose settings name no server above it.
 //
+// The protocol answers a server that cannot take a request now in the same way
+// as one that refuses it, so only the code tells the two apart.
+//
 // A refusal carries two identifiers. Code is the protocol's own number, which
 // the server above chose. FaultCode is this module's registered code, which the
 // links page keys its own sentence by.
@@ -209,6 +212,8 @@ func uplinkOf(up natsbind.Uplink) *linkapi.Uplink {
 			denied = GrantRefused
 		case up.Unreadable:
 			denied = RefusalUnreadable
+		case up.Code.Is(fractal.CodeJoinUnavailable):
+			denied = JoinUnavailable
 		}
 
 		out.FaultCode = denied.Code().String()

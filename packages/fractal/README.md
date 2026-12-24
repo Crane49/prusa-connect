@@ -635,12 +635,15 @@ page with no Czech or Polish sentence for that code still shows something.
 A refusal of the connection to the server above carries two numbers, and they
 mean different things. `code` is the protocol's own number, which the server
 above chose. `fault_code` is this module's code, which the page keys its own
-sentence by. This server can refuse the grant of the server above: for a
-protocol version or a `files` entry it does not support, or because another
-server above sent it. It also refuses a grant with another Node Path or with a
-missing field. Then `code` is absent and `fault_code` is
-`GRANT_REFUSED`. Look at the settings of this
-server and of the server above. This server keeps the refusal in
+sentence by. A server above that cannot take the request now also answers with
+a number, and then `fault_code` is `JOIN_UNAVAILABLE`. It refused nothing, and
+this server asks again by itself.
+
+This server can refuse the grant of the server above: for a protocol version or
+a `files` entry it does not support, or because another server above sent it.
+It also refuses a grant with another Node Path or with a missing field. Then
+`code` is absent and `fault_code` is `GRANT_REFUSED`. Look at the settings of
+this server and of the server above. This server keeps the refusal in
 `refusal.json`, as it keeps a revocation, and serves the servers below. Once
 the settings are fixed, stop its module, delete that file and start the module.
 

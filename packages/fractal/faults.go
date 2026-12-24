@@ -230,6 +230,18 @@ var (
 		paramReason,
 	))
 
+	// JoinUnavailable is the server above answering that it cannot take the
+	// join request now. It decided nothing about this node. The param reason is
+	// the protocol's own name for the answer, such as ERR_JOIN_UNAVAILABLE.
+	JoinUnavailable = fault.Register(domain, "JOIN_UNAVAILABLE", statusUnavailable, fault.Document(
+		"The server above cannot take a request to join now",
+		"Wait: this node asks again by itself. When it takes long, read the log of the module on the "+
+			"server above.",
+		fault.RetryAllowed,
+		fault.ShowDetail,
+		paramReason,
+	))
+
 	// GrantRefused is a grant this node refused. It comes from another server
 	// above, names another Node Path or misses a field. Or the server above
 	// runs a protocol version or offers extension data this node does not

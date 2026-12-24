@@ -110,6 +110,35 @@ func TestTheReadingSaysWhatTheConnectionIsDoing(t *testing.T) {
 				FaultCode: JoinDenied.Code().String(),
 			},
 		},
+		"the server above cannot take a request now": {
+			uplink: natsbind.Uplink{
+				Address: "nats://hq:4222",
+				State:   natsbind.UplinkDenied,
+				Code:    fractal.CodeJoinUnavailable,
+			},
+			want: &linkapi.Uplink{
+				Address:   "nats://hq:4222",
+				State:     linkapi.UplinkDenied,
+				Reason:    JoinUnavailable.New("").Title(),
+				Code:      int(fractal.CodeJoinUnavailable),
+				FaultCode: JoinUnavailable.Code().String(),
+			},
+		},
+		"the server above cannot take a request now and says why": {
+			uplink: natsbind.Uplink{
+				Address: "nats://hq:4222",
+				State:   natsbind.UplinkDenied,
+				Reason:  "too many join requests",
+				Code:    fractal.CodeJoinUnavailable + 1,
+			},
+			want: &linkapi.Uplink{
+				Address:   "nats://hq:4222",
+				State:     linkapi.UplinkDenied,
+				Reason:    "too many join requests",
+				Code:      int(fractal.CodeJoinUnavailable) + 1,
+				FaultCode: JoinUnavailable.Code().String(),
+			},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
