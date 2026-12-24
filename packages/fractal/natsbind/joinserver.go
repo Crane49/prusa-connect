@@ -25,7 +25,7 @@ func (b *Binding) newParent(ctx context.Context) error {
 	parent, err := join.NewParent(ctx, join.ParentConfig{
 		Identity:         b.ident,
 		Path:             b.path,
-		Store:            join.NewFileAdmissionStore(filepath.Join(b.cfg.DataDir, admissionFile)),
+		Store:            newAdmissionStore(b.cfg.DataDir),
 		Verifier:         joinwire.ProofVerifier{},
 		Authorizer:       authorizer,
 		Issuer:           issuer{b: b},

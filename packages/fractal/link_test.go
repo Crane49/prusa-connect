@@ -182,7 +182,7 @@ func TestTheReadingSaysWhatEveryServerBelowMayDo(t *testing.T) {
 		Identity:  "UAJWORKSHOP",
 		Accepting: true,
 		Nodes: []natsbind.Below{
-			{ID: "bench", Path: "hq/workshop/bench", Admission: natsbind.AdmissionPending},
+			{ID: "bench", Path: "hq/workshop/bench", Admission: natsbind.AdmissionPending, LastRequest: &when},
 			{
 				ID: "cell", Path: "hq/workshop/cell", Admission: natsbind.AdmissionAdmitted,
 				Identity: "UAJCELL", Connected: true, LastHeartbeat: &when,
@@ -216,6 +216,11 @@ func TestTheReadingSaysWhatEveryServerBelowMayDo(t *testing.T) {
 		if held.Nodes[i].Admission != admission {
 			t.Errorf("the admission of %s is %q, want %q", held.Nodes[i].ID, held.Nodes[i].Admission, admission)
 		}
+	}
+
+	// The core works out from it when the request expires.
+	if asked := held.Nodes[0].LastSeen; asked == nil || !asked.Equal(when) {
+		t.Errorf("the server bench asked to join at %v, and its LastSeen is %v", when, asked)
 	}
 
 	if held.Nodes[1].LastSeen == nil || !held.Nodes[1].Connected {

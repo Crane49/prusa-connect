@@ -43,14 +43,12 @@ const (
 	controlIface     fractal.InterfaceName = "RemoteControl1"
 	nameIface        fractal.InterfaceName = "DeviceName1"
 	historyIface     fractal.InterfaceName = "PrintHistory1"
-	typeProp         fractal.PropertyName  = "type"
 	connectedProp    fractal.PropertyName  = "connected"
 	lastSeenProp     fractal.PropertyName  = "lastSeen"
 	allowedProp      fractal.PropertyName  = "allowed"
 	nameProp         fractal.PropertyName  = "name"
 	rootHashProp     fractal.PropertyName  = "rootHash"
 	freeProp         fractal.PropertyName  = "free"
-	printerType                            = "printer"
 	firstInstance    fractal.InstanceID    = "1"
 	listMethod       fractal.MethodName    = "List"
 	sessionPatches                         = 256
@@ -150,7 +148,7 @@ type sourceLive struct {
 // this server is never one, whatever its Device1 says: it is a server below,
 // or one of this server's own printers, which the host already has.
 func (l *sourceLive) announces(path fractal.NodePath) bool {
-	return deepEnough(l.here(), path) && isPrinter(l.store, path)
+	return deepEnough(l.here(), path) && bridge.IsPrinter(l.store, path)
 }
 
 // deepEnough reports whether path is at least minKeyDepth segments below
@@ -236,19 +234,6 @@ func (s *source) Connect(ctx context.Context, endpoint connectorapi.Endpoint, pr
 	session.refresh()
 
 	return session, nil
-}
-
-// isPrinter reports whether a node of the shadow is a printer: its Device1
-// says printer.
-func isPrinter(store *shadow.Store, path fractal.NodePath) bool {
-	raw, ok := store.Prop(shadow.Key{Node: path, Interface: deviceIface, Instance: firstInstance}, typeProp)
-	if !ok {
-		return false
-	}
-
-	kind, err := schema.ReadString(raw)
-
-	return err == nil && kind == printerType
 }
 
 // run reads the shadow of the node until ctx ends. It announces every printer

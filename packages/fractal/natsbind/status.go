@@ -107,6 +107,10 @@ type Below struct {
 	// its link connected if no heartbeat has arrived since. It is nil before
 	// the node's first connection.
 	LastHeartbeat *time.Time
+	// LastRequest is when the latest join request of the node arrived, while
+	// Admission is AdmissionPending. It is nil for every other node. The
+	// request is removed Config.PendingExpires after it.
+	LastRequest *time.Time
 }
 
 // Status describes this node's connection to the node above and its links to

@@ -123,16 +123,38 @@ func TestAServerOnTheWayIsListedWithItsPrinters(t *testing.T) {
 		}
 	}
 
+	// The name of a printer and the name of a server may have the same shape,
+	// so only Device1 tells them apart.
+	for node, kind := range map[fractal.NodePath]string{
+		"hq/brno/0c8f3a52-6f0e-4b1d-9a77-000000000001": `"printer"`,
+		"hq/brno/0c8f3a52-6f0e-4b1d-9a77-000000000002": `"controller"`,
+	} {
+		if result := store.ApplyREP(fractal.REP{
+			Version: fractal.Version, Sender: node, Interface: "Device1", Instance: "1",
+			Timestamp: fractal.TimestampOf(at()), Props: fractal.Props{"type": json.RawMessage(kind)},
+		}); result.Outcome != shadow.OutcomeApplied {
+			t.Fatalf("the shadow did not apply the report of %s: %s", node, result.Outcome)
+		}
+	}
+
 	store.MarkStale("hq/garage")
 
 	got := bridge.NewShadowView(store).Nodes("hq")
 	want := []bridge.ShadowNode{
-		{Path: "hq/brno", Connected: true},
-		{Path: "hq/brno/p2", Connected: true, Interfaces: 1},
-		{Path: "hq/brno/workshop", Connected: true},
-		{Path: "hq/brno/workshop/p1", Connected: true, Interfaces: 1},
-		{Path: "hq/garage"},
-		{Path: "hq/garage/p3", Interfaces: 1, Stale: 1},
+		{Path: "hq/brno", Kind: bridge.NodeServer, Connected: true},
+		{
+			Path: "hq/brno/0c8f3a52-6f0e-4b1d-9a77-000000000001", Kind: bridge.NodePrinter,
+			Connected: true, Interfaces: 1,
+		},
+		{
+			Path: "hq/brno/0c8f3a52-6f0e-4b1d-9a77-000000000002", Kind: bridge.NodeServer,
+			Connected: true, Interfaces: 1,
+		},
+		{Path: "hq/brno/p2", Kind: bridge.NodeServer, Connected: true, Interfaces: 1},
+		{Path: "hq/brno/workshop", Kind: bridge.NodeServer, Connected: true},
+		{Path: "hq/brno/workshop/p1", Kind: bridge.NodeServer, Connected: true, Interfaces: 1},
+		{Path: "hq/garage", Kind: bridge.NodeServer},
+		{Path: "hq/garage/p3", Kind: bridge.NodeServer, Interfaces: 1, Stale: 1},
 	}
 
 	if !reflect.DeepEqual(got, want) {

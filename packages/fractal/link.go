@@ -162,13 +162,20 @@ func reading(status natsbind.Status, admits linkapi.Admits) linkapi.Status {
 	}
 
 	for _, below := range status.Nodes {
+		// A server that waits for approval has no connection, so its join request
+		// is the last message this node received from it.
+		seen := below.LastHeartbeat
+		if seen == nil {
+			seen = below.LastRequest
+		}
+
 		out.Nodes = append(out.Nodes, linkapi.Node{
 			ID:        linkapi.NodeID(below.ID),
 			Path:      linkapi.NodePath(below.Path),
 			Admission: admission(below.Admission),
 			PublicKey: string(below.Identity),
 			Connected: below.Connected,
-			LastSeen:  below.LastHeartbeat,
+			LastSeen:  seen,
 		})
 	}
 

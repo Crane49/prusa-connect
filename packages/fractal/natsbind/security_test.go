@@ -243,6 +243,9 @@ func TestAnUnknownIdentityWaitsForAnOperator(t *testing.T) {
 	waitUntil(t, "hq to list printer-1 as pending", func() bool {
 		for _, n := range hq.binding.Status().Nodes {
 			if n.ID == "printer-1" && n.Admission == natsbind.AdmissionPending {
+				if n.LastRequest == nil || time.Since(*n.LastRequest) > time.Minute {
+					t.Errorf("LastRequest of the waiting node is %v, want the time of its request", n.LastRequest)
+				}
 				return true
 			}
 		}
