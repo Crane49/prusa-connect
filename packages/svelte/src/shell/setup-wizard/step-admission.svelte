@@ -4,7 +4,7 @@
   import ZapIcon from '@lucide/svelte/icons/zap';
 
   import { t } from '../../i18n';
-  import ChoiceCards from './choice-cards.svelte';
+  import { ChoiceCards } from '../../primitives';
   import type { SetupAdmission, SetupDraft } from './setup-draft.svelte';
 
   let { draft }: { draft: SetupDraft } = $props();
@@ -15,7 +15,7 @@
       title: t('setupWizard.admission.ask.title'),
       note: t('setupWizard.admission.ask.note'),
       icon: ShieldCheckIcon,
-      recommended: true,
+      badge: t('setupWizard.path.recommended'),
     },
     {
       value: 'open' as const,

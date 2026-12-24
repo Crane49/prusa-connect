@@ -15,12 +15,12 @@
     Button,
     Card,
     CardContent,
+    ChoiceCards,
     FaultAlert,
     Field,
     Input,
     Spinner,
   } from '../../primitives';
-  import ChoiceCards from './choice-cards.svelte';
   import { identityErrors, oidcAnswers, oidcErrors } from './checks';
   import type { Oidc, SetupDraft, SetupMode } from './setup-draft.svelte';
 
@@ -110,7 +110,7 @@
       title: t('setupWizard.identity.required.title'),
       note: t('setupWizard.identity.required.note'),
       icon: LockIcon,
-      recommended: true,
+      badge: t('setupWizard.path.recommended'),
     },
     {
       value: 'oidc' as const,

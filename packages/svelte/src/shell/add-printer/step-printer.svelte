@@ -8,7 +8,7 @@
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 
   import { t } from '../../i18n';
-  import NumberedStep from './numbered-step.svelte';
+  import { NumberedStep } from '../../primitives';
   import type { PrinterAdmission } from './types';
 
   let { admission }: { admission: PrinterAdmission } = $props();
