@@ -15,9 +15,10 @@
 {#if fault}
   <Alert variant="destructive" class={className}>
     <TriangleAlertIcon aria-hidden="true" />
-    <AlertTitle>{fault.title}</AlertTitle>
+    <!-- The sentence that says what failed is read whole. -->
+    <AlertTitle class="line-clamp-none">{fault.title}</AlertTitle>
     {#if fault.detail !== undefined || fault.action !== undefined || fault.code !== undefined || fault.traceId !== undefined || report !== undefined || actions !== undefined}
-      <AlertDescription>
+      <AlertDescription class="wrap-anywhere">
         {#if fault.detail}<span class="block">{fault.detail}</span>{/if}
         {#if fault.action}<span class="block">{fault.action}</span>{/if}
         {#if fault.code}<code class="block text-xs">{fault.code}</code>{/if}

@@ -12,6 +12,18 @@ const fault = {
   traceId: undefined,
 };
 
+it('shows a long title and a long value whole in a narrow place', async () => {
+  const title = 'The server above does not present the authority it should';
+  const { container } = await render(FaultAlert, {
+    props: { fault: { ...fault, title, detail: 'A'.repeat(80) } },
+  });
+  container.style.width = '16rem';
+
+  const text = page.getByText(title).element();
+  expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
+  expect(container.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
+});
+
 describe('FaultAlert report link', () => {
   it('is absent when the shell set no address', async () => {
     await render(FaultAlert, { props: { fault } });

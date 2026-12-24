@@ -29,7 +29,7 @@
       <TriangleAlertIcon class="size-6" />
     {/if}
   </span>
-  <div class="flex min-w-0 flex-col gap-1">
+  <div class="flex min-w-0 flex-1 flex-col gap-1">
     {#if title}
       <p class="text-lead font-semibold">{title}</p>
     {/if}
