@@ -26,6 +26,7 @@
     type RailProps,
     sectionEntries,
   } from './types';
+  import NavCount from './nav-count.svelte';
 
   let {
     items,
@@ -114,12 +115,16 @@
     class={[
       ...rowClass(current, item.nested),
       item.nested && !collapsed && 'ps-7',
+      collapsed && 'relative',
     ]}
   >
     {#if Icon}
       <Icon aria-hidden="true" class={rowIcon} />
     {/if}
     <span class={collapsed ? 'sr-only' : 'truncate'}>{item.label}</span>
+    {#if item.count && item.count.value > 0}
+      <NavCount count={item.count} corner={collapsed} />
+    {/if}
   </a>
 {/snippet}
 

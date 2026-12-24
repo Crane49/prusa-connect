@@ -33,6 +33,8 @@
 
 <Story name="Nothing reported" args={{ rows: withGaps }} />
 
+<Story name="Compact" args={{ rows, compact: true }} />
+
 <Story name="Empty" args={{ rows: [] }} />
 
 <Story

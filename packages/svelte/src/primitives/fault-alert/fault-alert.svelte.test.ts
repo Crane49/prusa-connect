@@ -24,6 +24,31 @@ it('shows a long title and a long value whole in a narrow place', async () => {
   expect(container.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
 });
 
+it('keeps the technical lines under a closed section when folded', async () => {
+  await render(FaultAlert, {
+    props: {
+      folded: true,
+      fault: {
+        code: 'core.resource/LINK_NO_ANSWER',
+        title: 'Something failed',
+        detail: 'dial tcp: i/o timeout',
+        action: 'Check that it runs.',
+        traceId: 'abcd',
+      },
+    },
+  });
+  await expect.element(page.getByText('Check that it runs.')).toBeVisible();
+  const lines = ['core.resource/LINK_NO_ANSWER', 'dial tcp: i/o timeout'];
+  for (const line of lines) {
+    await expect.element(page.getByText(line)).not.toBeVisible();
+  }
+
+  await page.getByRole('button', { name: 'Details' }).click();
+  for (const line of [...lines, 'abcd']) {
+    await expect.element(page.getByText(line)).toBeVisible();
+  }
+});
+
 describe('FaultAlert report link', () => {
   it('is absent when the shell set no address', async () => {
     await render(FaultAlert, { props: { fault } });

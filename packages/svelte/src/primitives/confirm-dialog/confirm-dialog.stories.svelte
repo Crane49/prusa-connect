@@ -74,6 +74,16 @@
 
 <!-- Both footer buttons are `lg`. This is the one thing the nine hand-built
      copies disagreed about, four at 44px and five at 36. -->
+<!-- What stands in the way is said, and there is nothing to confirm. -->
+<Story name="Not Possible" asChild>
+  <ConfirmDialog
+    open
+    title="Disconnect this server?"
+    description="Other servers are connected below it. Disconnect them first."
+    onConfirm={() => undefined}
+  />
+</Story>
+
 <Story
   name="Both Footer Buttons Are The Same Height"
   tags={['!dev', '!autodocs']}

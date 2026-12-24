@@ -125,6 +125,24 @@ describe('KeyValueList', () => {
     expect(model.title).toBe('');
   });
 
+  it('keeps a pair on one line in a narrow region when it is compact', async () => {
+    const host = document.createElement('div');
+    host.style.inlineSize = '20rem';
+    document.body.appendChild(host);
+
+    try {
+      await render(KeyValueList, {
+        target: host,
+        props: { rows, compact: true },
+      });
+      const row = document.querySelector('[data-slot="key-value-row"]');
+      if (row === null) throw new Error('no row rendered');
+      expect(getComputedStyle(row).flexDirection).toBe('row');
+    } finally {
+      host.remove();
+    }
+  });
+
   it('stacks a pair in a narrow region and puts them on one line in a wide one', async () => {
     const host = document.createElement('div');
     host.style.inlineSize = '20rem';

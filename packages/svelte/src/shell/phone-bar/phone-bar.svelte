@@ -26,6 +26,7 @@
     type RailNavItem,
     sectionEntries,
   } from '../rail';
+  import NavCount from '../rail/nav-count.svelte';
   import { ThemeToggle } from '../theme-toggle';
   import { UserMenu } from '../user-menu';
   import type { PhoneBarProps } from './types';
@@ -117,6 +118,9 @@
         ]}
       >
         {@render label(item)}
+        {#if item.count && item.count.value > 0}
+          <NavCount count={item.count} />
+        {/if}
       </a>
     {/if}
   </li>

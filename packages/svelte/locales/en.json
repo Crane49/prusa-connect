@@ -47,6 +47,7 @@
   "primitives.dropzone.rejected": "{count, plural, one {{name} was not accepted.} other {# files were not accepted.}}",
   "primitives.dropzone.release": "Drop files to upload",
   "primitives.facetPopover.options": "{label} options",
+  "primitives.faultAlert.details": "Details",
   "primitives.faultAlert.report": "Report a problem",
   "primitives.faultAlert.traceId": "Trace ID",
   "primitives.fieldPicker.alwaysShown": "Always shown",

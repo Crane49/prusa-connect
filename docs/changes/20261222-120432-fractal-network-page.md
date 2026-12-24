@@ -2,6 +2,7 @@
 
 - The shipped `config.yaml` names the Fractal release of the server image in `core.modules_local`. To use `accept` and `join` with a configuration of your own, add `github.com/prusa3d/fractal-link: /opt/modules/fractal` there.
 - The shipped `config.yaml` no longer declares the link `fractal`. When your own file still has the block `link: fractal:`, neither the Fractal page nor the API can change it. Remove the block, restart the server and connect the servers on the Fractal page.
+- A value with a copy button does not say `Read-only` under it. The space is there only for the outcome of the copy.
 
 ### Added
 
