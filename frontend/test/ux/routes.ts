@@ -30,6 +30,8 @@ export const ROUTES: readonly UxRoute[] = [
   { name: 'storage', path: '/storage', ceiling: 0.02 },
   { name: 'tags', path: '/tags', ceiling: 0.02 },
   { name: 'fractal', path: '/fractal', ceiling: 0.02 },
+  { name: 'fractal-accept', path: '/fractal/accept', ceiling: 0.02 },
+  { name: 'fractal-join', path: '/fractal/join', ceiling: 0.02 },
   { name: 'account', path: '/settings/account', ceiling: 0.02 },
   { name: 'tokens', path: '/settings/tokens', ceiling: 0.02 },
   { name: 'people', path: '/settings/people', ceiling: 0.02 },

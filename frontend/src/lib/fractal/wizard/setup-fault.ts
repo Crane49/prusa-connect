@@ -87,3 +87,34 @@ export const setupFaultTextOf = (
     action: t(`${KEY}.${advice}.action`, { address }),
   };
 };
+
+/** The member of the request the server refused, such as `address`. */
+export const refusedFieldOf = (
+  fault: DataFault | undefined,
+): string | undefined =>
+  fault?.code === INVALID && typeof fault.params.location === 'string'
+    ? fault.params.location.replace(/^body\./, '')
+    : undefined;
+
+const FIELDS: Readonly<Record<string, string>> = {
+  address: 'fault.field.address',
+  name: 'join.name',
+  messages_port: 'join.ports.title',
+  files_port: 'join.ports.title',
+  devices: 'printers.label',
+  parent_access: 'join.step.access',
+  fingerprint: 'fault.field.fingerprint',
+  tls: 'encryption.title',
+  accept_cleartext: 'encryption.title',
+  tls_files: 'encryption.files',
+  'tls_files.certificate': 'encryption.files.certificate',
+  'tls_files.key': 'encryption.files.key',
+  'tls_files.authority': 'encryption.files.authority',
+};
+
+/** What the page calls a member of the request. */
+export const fieldLabelOf = (field: string): string => {
+  const key = FIELDS[field.replace(/\[\d+\]$/, '')];
+
+  return key === undefined ? field : t(`app.fractal.network.wizard.${key}`);
+};

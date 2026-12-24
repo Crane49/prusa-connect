@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-svelte';
 import { appContext } from '../../test/app-context';
 import { device, page as pageOf } from '../../test/devices';
 import {
+  acceptedLinkOf,
   fractalAnswers,
   linkOf,
   MOUNT,
@@ -63,6 +64,80 @@ describe('the Fractal page', () => {
     await expect
       .element(page.getByRole('region', { name: 'Details of workshop' }))
       .toBeVisible();
+  });
+
+  // Rule 3.
+  it.each([
+    ['Let servers connect', '/fractal/accept'],
+    ['Connect to a server', '/fractal/join'],
+  ])('starts "%s" on a server with no link', async (action, path) => {
+    const go = vi.fn();
+    await render(Fractal, { props: { ctx: appContext(NO_LINK, { go }) } });
+
+    await page.getByRole('button', { name: action }).click();
+
+    expect(go).toHaveBeenCalledExactlyOnceWith(path);
+  });
+
+  it('offers the two actions again on a server that left', async () => {
+    const ctx = appContext(fractalAnswers({ link: setupLinkOf() }));
+    await render(Fractal, { props: { ctx } });
+
+    await expect.element(page.getByText('Connect your servers')).toBeVisible();
+  });
+
+  // Rule 20.
+  it('disconnects, connects and accepts from the panel of this server', async () => {
+    const link = linkOf({ accepting: false, nodes: [] });
+    const ctx = appContext({
+      ...fractalAnswers({ link }),
+      'POST /api/v1/links/fractal/leave': json(200, setupLinkOf()),
+    });
+    await render(Fractal, { props: { ctx } });
+    for (const name of ['Connect to a server', 'Let servers connect']) {
+      await expect.element(page.getByRole('button', { name })).toBeVisible();
+    }
+    await page
+      .getByRole('button', { name: 'Disconnect from the server above' })
+      .click();
+
+    await expect
+      .element(page.getByRole('button', { name: 'Disconnect', exact: true }))
+      .toBeEnabled();
+  });
+
+  // Rule 20.
+  it('changes what the server above may do from the panel of this server', async () => {
+    const link = setupLinkOf(
+      { step: 'connected', parent_access: 'all' },
+      { uplink: { state: 'connected' } },
+    );
+    const ctx = appContext(fractalAnswers({ link }));
+    await render(Fractal, { props: { ctx } });
+    await page.getByRole('button', { name: /^Change what .* may do$/ }).click();
+
+    await expect
+      .element(
+        page.getByRole('radio', { name: 'See and control all printers' }),
+      )
+      .toBeChecked();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('changes no access from above on a server that is under none', async () => {
+    const link = acceptedLinkOf();
+    const ctx = appContext(
+      fractalAnswers({ link: { ...link, nodes: [nodeOf('lab')] } }),
+    );
+    await render(Fractal, { props: { ctx } });
+    await expect
+      .element(page.getByRole('button', { name: 'Connect to a server' }))
+      .toBeVisible();
+
+    await expect
+      .element(page.getByRole('button', { name: /^Change what .* may do$/ }))
+      .not.toBeInTheDocument();
   });
 
   it('offers no action to a person who may not configure the link', async () => {

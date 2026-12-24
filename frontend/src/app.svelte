@@ -10,6 +10,7 @@
     downloadDiagnostics,
     FleetListing,
     JobDetail,
+    LinkSetup,
     Maintenance,
     type Notice,
     Preferences,
@@ -505,6 +506,7 @@
     get link() {
       return person.link;
     },
+    linkSetup: () => new LinkSetup(client, person.link),
     get fractalNetwork() {
       return person.fractalNetwork;
     },

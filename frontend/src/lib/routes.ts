@@ -53,6 +53,8 @@ export const PATHS = {
   storageFile: '/storage/:storage/file/:path',
   tags: '/tags',
   fractal: '/fractal',
+  fractalAccept: '/fractal/accept',
+  fractalJoin: '/fractal/join',
   settings: '/settings',
   settingsAccount: '/settings/account',
   settingsAppearance: '/settings/appearance',
@@ -151,6 +153,14 @@ export const fractalHref = (view: FractalView): string =>
 
 export const fractalViewOf = (search: string): FractalView =>
   new URLSearchParams(search).get('view') === 'map' ? 'map' : 'tree';
+
+/** A wizard of the Fractal page at its first step, to change what is set up. */
+export const fractalChangeHref = (
+  path: typeof PATHS.fractalAccept | typeof PATHS.fractalJoin,
+): string => `${path}?change=1`;
+
+export const isFractalChange = (search: string): boolean =>
+  new URLSearchParams(search).has('change');
 
 /** What an address narrows the Printers page to. */
 export interface PrintersFilter {

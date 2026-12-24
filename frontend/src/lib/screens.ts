@@ -18,6 +18,7 @@ import type {
   FleetListing,
   JobDetail as JobRecord,
   Link,
+  LinkSetup,
   Maintenance,
   Modules,
   NearbyPrinters,
@@ -62,6 +63,8 @@ import Diagnostics from './screens/diagnostics.svelte';
 import Extensions from './screens/extensions.svelte';
 import FileDetail from './screens/file-detail.svelte';
 import Fractal from './screens/fractal.svelte';
+import FractalAccept from './screens/fractal-accept.svelte';
+import FractalJoin from './screens/fractal-join.svelte';
 import Home from './screens/home.svelte';
 import JobDetail from './screens/job-detail.svelte';
 import JobsPage from './screens/jobs.svelte';
@@ -152,6 +155,8 @@ export interface AppContext {
   fractalPrinters: FractalPrinters;
   /** The connections of this server to other servers, and what a person may do with them. */
   link: Link;
+  /** Builds the store of one opening of the wizard that connects this server to others. */
+  linkSetup: () => LinkSetup;
   /** Every server and printer below this one. */
   fractalNetwork: FractalNetwork;
   /** The Fractal interfaces of the server a person looks at. */
@@ -214,6 +219,8 @@ export const SCREENS: ScreenRoute[] = [
   // ADR-20260930-rq4.
   ...(FEATURES.tags ? [{ pattern: PATHS.tags, component: Tags }] : []),
   { pattern: PATHS.fractal, component: Fractal },
+  { pattern: PATHS.fractalAccept, component: FractalAccept },
+  { pattern: PATHS.fractalJoin, component: FractalJoin },
   { pattern: PATHS.settings, component: Account },
   { pattern: PATHS.settingsAccount, component: Account },
   { pattern: PATHS.settingsAppearance, component: Appearance },

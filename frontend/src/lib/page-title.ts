@@ -137,6 +137,8 @@ const TITLES: Record<AppPath, Row> = {
     lastSegment(params.path) ?? t('app.nav.storage'),
   [PATHS.tags]: fixed('app.nav.tags'),
   [PATHS.fractal]: fixed('app.nav.fractal'),
+  [PATHS.fractalAccept]: fixed('app.fractal.network.wizard.accept.title'),
+  [PATHS.fractalJoin]: fixed('app.fractal.network.wizard.join.title'),
   [PATHS.settings]: fixed('app.nav.settings.account'),
   [PATHS.settingsAccount]: fixed('app.nav.settings.account'),
   [PATHS.settingsAppearance]: fixed('app.nav.settings.appearance'),
