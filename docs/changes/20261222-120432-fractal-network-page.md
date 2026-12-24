@@ -23,6 +23,10 @@
 - A backup holds the certificates this server uses towards other servers, and a restore puts them back. Without them every server that joined this one has to join again.
 - The bell and a short message on the screen tell you when a server asks to join your Fractal network and when the connection to a server is lost. A server you rejected keeps sending its request, and the bell stays quiet about it until you load the page again.
 - The Printers page keeps the servers you filter by in its address, so a link opens the same list.
+- The new Fractal page shows every server of your network and which connections do not work. It counts the printers of each server, with those of the servers below it. A list at the top holds the servers that wait for your approval, and the menu entry counts every connection that needs you, in red once one does not work. The page says how long a request stays after a server stops asking.
+- Both servers show a fingerprint in the same rows of four groups and under the same name, wherever the Fractal page asks you to compare one.
+- The Fractal page also draws your network as a map. Each line shows whether that connection works, and each server shows how many of its printers print, are ready or do not report. **Fit** shows the whole map at once. The page address keeps the choice between tree and map.
+- When your configuration file declares the link `fractal`, the Fractal page shows an administrator that file, the block to change and what to do. The page cannot change such a link.
 - `make demo` builds the Fractal extension and offers it, so you can try the wizards of the Fractal page there.
 - `module_version` in `GET /api/v1/links` and `GET /api/v1/links/fractal` names the installed version of the Fractal extension. It is there while the link is switched off too.
 - `declared_in_file` in `GET /api/v1/links/fractal` names the configuration file when the link is declared there. The API cannot change such a link. Only a caller with the rights to change the link gets it.

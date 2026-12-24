@@ -136,6 +136,7 @@ const TITLES: Record<AppPath, Row> = {
   [PATHS.storageFile]: (params) =>
     lastSegment(params.path) ?? t('app.nav.storage'),
   [PATHS.tags]: fixed('app.nav.tags'),
+  [PATHS.fractal]: fixed('app.nav.fractal'),
   [PATHS.settings]: fixed('app.nav.settings.account'),
   [PATHS.settingsAccount]: fixed('app.nav.settings.account'),
   [PATHS.settingsAppearance]: fixed('app.nav.settings.appearance'),

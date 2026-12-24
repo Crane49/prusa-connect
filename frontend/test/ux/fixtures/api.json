@@ -74,6 +74,11 @@
     "type": "application/json",
     "body": "{\"items\":[]}\n"
   },
+  "GET /api/v1/links/fractal": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"name\":\"fractal\",\"kind\":\"link\",\"type\":\"com.github.aux.prusa3d.fractal-link/fractal\",\"enabled\":false,\"running\":false,\"accepting\":false,\"listeners\":[],\"nodes\":[],\"procedure\":{\"step\":\"not_configured\",\"may_configure\":true,\"container\":false}}\n"
+  },
   "GET /api/v1/gcode-presets": {
     "status": 200,
     "type": "application/json",

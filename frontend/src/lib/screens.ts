@@ -17,6 +17,7 @@ import type {
   Fleet,
   FleetListing,
   JobDetail as JobRecord,
+  Link,
   Maintenance,
   Modules,
   NearbyPrinters,
@@ -42,6 +43,10 @@ import type { ModuleCatalogue } from './stores/module-catalogue.svelte';
 import type { ModuleOperations } from './stores/module-operations.svelte';
 import type { Registrations } from './stores/registrations.svelte';
 import type { FractalShares } from './stores/fractal-shares.svelte';
+import type {
+  FractalInterfaces,
+  FractalNetwork,
+} from './stores/fractal-network.svelte';
 import type { FractalPrinters } from './stores/fractal-printers.svelte';
 import type { FractalStores } from './stores/fractal-stores.svelte';
 import type { Sends } from './stores/sends.svelte';
@@ -56,6 +61,7 @@ import PersonAccess from './screens/person-access.svelte';
 import Diagnostics from './screens/diagnostics.svelte';
 import Extensions from './screens/extensions.svelte';
 import FileDetail from './screens/file-detail.svelte';
+import Fractal from './screens/fractal.svelte';
 import Home from './screens/home.svelte';
 import JobDetail from './screens/job-detail.svelte';
 import JobsPage from './screens/jobs.svelte';
@@ -144,6 +150,12 @@ export interface AppContext {
   fractalStores: FractalStores;
   /** The printers below this server in the Fractal tree. */
   fractalPrinters: FractalPrinters;
+  /** The connections of this server to other servers, and what a person may do with them. */
+  link: Link;
+  /** Every server and printer below this one. */
+  fractalNetwork: FractalNetwork;
+  /** The Fractal interfaces of the server a person looks at. */
+  fractalInterfaces: FractalInterfaces;
   /** The one store of a printer's file transfers, shared by every page. */
   transfers: (deviceId: string) => Transfers;
   /** What each printer said its storages are, for the print picker. */
@@ -201,6 +213,7 @@ export const SCREENS: ScreenRoute[] = [
   { pattern: PATHS.storageFile, component: FileDetail },
   // ADR-20260930-rq4.
   ...(FEATURES.tags ? [{ pattern: PATHS.tags, component: Tags }] : []),
+  { pattern: PATHS.fractal, component: Fractal },
   { pattern: PATHS.settings, component: Account },
   { pattern: PATHS.settingsAccount, component: Account },
   { pattern: PATHS.settingsAppearance, component: Appearance },

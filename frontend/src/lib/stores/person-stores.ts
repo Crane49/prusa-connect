@@ -15,6 +15,7 @@ import {
   Dashboards,
   DiscoveryVisibility,
   Fleet,
+  Link,
   Modules,
   NearbyPrinters,
   Notices,
@@ -35,6 +36,7 @@ import {
   type OriginData,
 } from './browser-state';
 import { FractalShares } from './fractal-shares.svelte';
+import { FractalInterfaces, FractalNetwork } from './fractal-network.svelte';
 import { FractalPrinters } from './fractal-printers.svelte';
 import { FractalStores } from './fractal-stores.svelte';
 import { Jobs } from './jobs.svelte';
@@ -63,6 +65,12 @@ export interface PersonStores {
   readonly fractalStores: FractalStores;
   /** The printers below this server in the Fractal tree, for a print of a shared file. */
   readonly fractalPrinters: FractalPrinters;
+  /** The connections of this server to other servers. */
+  readonly link: Link;
+  /** Every server and printer below this one. */
+  readonly fractalNetwork: FractalNetwork;
+  /** The Fractal interfaces of the server a person looks at. */
+  readonly fractalInterfaces: FractalInterfaces;
   /** Every printer's transfers, one store each, shared by the pages. */
   readonly transfers: TransferStores;
   /** What each printer said its storages are, read when a picker offers it. */
@@ -137,6 +145,7 @@ export const personStores = (
   const transfers = transferStores(client, principal, uploadLimit);
   const running = new RunningTransfers(client);
   const fractal = bind(client);
+  const bell = new Notices({ onNotice: announceNotice, ...notices });
   const stores = {
     fleet,
     jobs: new Jobs(client, fleet),
@@ -145,6 +154,13 @@ export const personStores = (
     fractalShares: new FractalShares(fractal),
     fractalStores: new FractalStores(fractal),
     fractalPrinters: new FractalPrinters(fractal, undefined, client),
+    link: new Link(client, {
+      onReject: (server) => {
+        bell.serverRejected(server);
+      },
+    }),
+    fractalNetwork: new FractalNetwork(fractal),
+    fractalInterfaces: new FractalInterfaces(fractal),
     transfers,
     printerStorages: new PrinterStorages(client),
     running,
@@ -175,7 +191,7 @@ export const personStores = (
     allowedOrigins: new AllowedOrigins(client),
     printerAddress: new PrinterAddressStore(client),
     health: new ServerHealth(client),
-    notices: new Notices({ onNotice: announceNotice, ...notices }),
+    notices: bell,
   };
 
   return {

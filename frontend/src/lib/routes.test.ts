@@ -10,6 +10,8 @@ import {
   PATHS,
   PATTERNS,
   extensionDetailHref,
+  fractalHref,
+  fractalViewOf,
   jobsOfPrinterHref,
   printersFilteredHref,
   printersTaggedHref,
@@ -238,4 +240,12 @@ test('names the servers of the Printers page in its address', () => {
   expect(serversOf(search)).toEqual(['brno/lab', 'ostrava']);
   expect(tagsOf(search)).toEqual(['night shift']);
   expect(serversOf('?server=')).toEqual([]);
+});
+
+test('the Fractal page keeps the map in its address', () => {
+  expect(fractalHref('map')).toBe('/fractal?view=map');
+  expect(fractalViewOf('?view=map')).toBe('map');
+  expect(fractalHref('tree')).toBe(PATHS.fractal);
+  expect(fractalViewOf('')).toBe('tree');
+  expect(fractalViewOf('?view=globe')).toBe('tree');
 });

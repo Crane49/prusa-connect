@@ -1,5 +1,5 @@
 {
-  "debt": 196,
+  "debt": 208,
   "routes": {
     "app": {
       "radii": 3,
@@ -7,7 +7,7 @@
       "greys": 2,
       "borders": 8,
       "primaryButtons": 0,
-      "icons": 17,
+      "icons": 18,
       "namelessIcons": 0,
       "mixedPunctuation": 2,
       "looseFigures": 0
@@ -18,7 +18,7 @@
       "greys": 2,
       "borders": 8,
       "primaryButtons": 2,
-      "icons": 38,
+      "icons": 39,
       "namelessIcons": 0,
       "mixedPunctuation": 0,
       "looseFigures": 1
@@ -29,7 +29,7 @@
       "greys": 2,
       "borders": 6,
       "primaryButtons": 0,
-      "icons": 67,
+      "icons": 68,
       "namelessIcons": 0,
       "mixedPunctuation": 0,
       "looseFigures": 1
@@ -40,7 +40,7 @@
       "greys": 2,
       "borders": 5,
       "primaryButtons": 1,
-      "icons": 18,
+      "icons": 19,
       "namelessIcons": 0,
       "mixedPunctuation": 0,
       "looseFigures": 0
@@ -51,7 +51,7 @@
       "greys": 2,
       "borders": 6,
       "primaryButtons": 2,
-      "icons": 25,
+      "icons": 26,
       "namelessIcons": 0,
       "mixedPunctuation": 1,
       "looseFigures": 1
@@ -62,9 +62,20 @@
       "greys": 2,
       "borders": 2,
       "primaryButtons": 0,
-      "icons": 10,
+      "icons": 11,
       "namelessIcons": 0,
       "mixedPunctuation": 0,
+      "looseFigures": 0
+    },
+    "fractal": {
+      "radii": 2,
+      "sizes": 5,
+      "greys": 2,
+      "borders": 3,
+      "primaryButtons": 1,
+      "icons": 11,
+      "namelessIcons": 0,
+      "mixedPunctuation": 2,
       "looseFigures": 0
     },
     "account": {
@@ -73,7 +84,7 @@
       "greys": 3,
       "borders": 4,
       "primaryButtons": 0,
-      "icons": 18,
+      "icons": 19,
       "namelessIcons": 0,
       "mixedPunctuation": 1,
       "looseFigures": 1
@@ -84,7 +95,7 @@
       "greys": 2,
       "borders": 4,
       "primaryButtons": 1,
-      "icons": 28,
+      "icons": 29,
       "namelessIcons": 0,
       "mixedPunctuation": 1,
       "looseFigures": 1
@@ -95,7 +106,7 @@
       "greys": 2,
       "borders": 4,
       "primaryButtons": 1,
-      "icons": 27,
+      "icons": 28,
       "namelessIcons": 0,
       "mixedPunctuation": 0,
       "looseFigures": 1

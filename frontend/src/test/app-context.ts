@@ -20,6 +20,7 @@ import {
   Fleet,
   FleetListing,
   JobDetail,
+  Link,
   Maintenance,
   Modules,
   NearbyPrinters,
@@ -38,6 +39,10 @@ import { bind } from 'fractal-client';
 import type { AppContext } from '../lib/screens';
 import { AppVersion } from '../lib/stores/app-version.svelte';
 import { FractalShares } from '../lib/stores/fractal-shares.svelte';
+import {
+  FractalInterfaces,
+  FractalNetwork,
+} from '../lib/stores/fractal-network.svelte';
 import { FractalPrinters } from '../lib/stores/fractal-printers.svelte';
 import { FractalStores } from '../lib/stores/fractal-stores.svelte';
 import { Jobs } from '../lib/stores/jobs.svelte';
@@ -60,6 +65,7 @@ export const appContext = (
   const storage = new Storage(client);
   const transfers = transferStores(client);
   const running = new RunningTransfers(client);
+  const link = new Link(client);
 
   return {
     fleet,
@@ -107,6 +113,9 @@ export const appContext = (
     fractalShares: new FractalShares(bind(client)),
     fractalStores: new FractalStores(bind(client)),
     fractalPrinters: new FractalPrinters(bind(client), undefined, client),
+    link,
+    fractalNetwork: new FractalNetwork(bind(client)),
+    fractalInterfaces: new FractalInterfaces(bind(client)),
     transfers,
     printerStorages: new PrinterStorages(client),
     running,

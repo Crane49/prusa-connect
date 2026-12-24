@@ -15,6 +15,7 @@ import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 import LifeBuoyIcon from '@lucide/svelte/icons/life-buoy';
 import ListChecksIcon from '@lucide/svelte/icons/list-checks';
+import NetworkIcon from '@lucide/svelte/icons/network';
 import PaletteIcon from '@lucide/svelte/icons/palette';
 import { PrinterGlyphIcon } from '@prusa/connect-ui/primitives';
 import ServerIcon from '@lucide/svelte/icons/server';
@@ -22,6 +23,7 @@ import SettingsIcon from '@lucide/svelte/icons/settings';
 import TagIcon from '@lucide/svelte/icons/tag';
 import UsersIcon from '@lucide/svelte/icons/users';
 
+import type { FractalEntry } from './fractal/network/fractal-attention';
 import { APP_NAMESPACE } from './i18n';
 import type { SharedPlace } from './stores/fractal-stores.svelte';
 
@@ -50,6 +52,7 @@ export const PATHS = {
   storageFolder: '/storage/:storage/folder/:path',
   storageFile: '/storage/:storage/file/:path',
   tags: '/tags',
+  fractal: '/fractal',
   settings: '/settings',
   settingsAccount: '/settings/account',
   settingsAppearance: '/settings/appearance',
@@ -140,6 +143,15 @@ export const extensionDetailHref = (namespace: string, tab?: string): string =>
     tab === undefined ? '' : `/${encodeURIComponent(tab)}`
   }`;
 
+export type FractalView = 'tree' | 'map';
+
+/** The Fractal page with its servers shown one way or the other. */
+export const fractalHref = (view: FractalView): string =>
+  view === 'map' ? `${PATHS.fractal}?view=map` : PATHS.fractal;
+
+export const fractalViewOf = (search: string): FractalView =>
+  new URLSearchParams(search).get('view') === 'map' ? 'map' : 'tree';
+
 /** What an address narrows the Printers page to. */
 export interface PrintersFilter {
   /** Only the printers that carry every one of these tags. */
@@ -212,11 +224,12 @@ export const jobsOfPrinterHref = (printer: string): string =>
  * The rail. `dashboards` is false on a server that leaves them out.
  * `printersHref` is the printer a small fleet opens, so the entry goes there
  * at once instead of through a redirect that would leave the page twice in
- * the history.
+ * the history. `fractal` is left out for a person who may not see the page.
  */
 export const routes = (
   dashboards = true,
   printersHref: string = PATHS.printers,
+  fractal?: FractalEntry,
 ): NavItem[] => [
   ...(dashboards
     ? [
@@ -257,6 +270,17 @@ export const routes = (
         },
       ]
     : []),
+  ...(fractal === undefined
+    ? []
+    : [
+        {
+          id: 'fractal',
+          label: t('app.nav.fractal'),
+          href: PATHS.fractal,
+          icon: NetworkIcon,
+          count: fractal.count,
+        },
+      ]),
 ];
 
 const moduleEntry = (page: AnnouncedPage): NavItem => ({
