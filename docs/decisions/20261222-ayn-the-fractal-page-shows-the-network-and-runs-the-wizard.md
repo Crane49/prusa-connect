@@ -203,6 +203,9 @@ server at the top, a few under it and four hundred small ones below those.
     and says why. A reload comes back to a request that is on its way, and a
     person can take the request back. The step Access says that a printer
     added later is not one of the selected ones.
+    The step Access and the dialog of rule 20 name each setting in
+    `procedure.resets` before the real call. The dialog sends the change only
+    after a second **Save** then.
     Every place that shows a fingerprint draws it with one component: the
     wizards, the list of waiting servers, the dialog to approve one, the panel
     of this server and Diagnostics. So both servers show it under the same
@@ -216,9 +219,9 @@ server at the top, a few under it and four hundred small ones below those.
     rule 20, is a field of a form. It is not a listing in the sense of
     ADR-20261105-74w. It has no bulk actions and opens no row, so a press on the
     row ticks it. Its ticks are the value of the field, and a search only finds
-    the next printer to tick. So a search keeps them, against rule 6 of that
-    record. While the search hides ticked printers, the picker says how many are
-    selected and how many of them are hidden.
+    the next printer to tick. So a search keeps them. While the search hides
+    ticked printers, the picker says how many are selected and how many of
+    them are hidden.
 
 ### notices
 

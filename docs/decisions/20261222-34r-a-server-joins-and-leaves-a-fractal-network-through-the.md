@@ -377,5 +377,11 @@ Two rules of other records change:
   single printer then stays after `leave`.
 - The server above has no way to admit again a name it revoked. See the
   issue for `revoke`.
+- `kind` follows the id of a node and not its key. A node that waits under
+  the id of a printer of this server, with a key of its own, is answered as a
+  printer, and the page lists it nowhere. The core cannot tell it from the node
+  of that printer in the moment before the module approves that one. It needs
+  the module to say which request carries the key of a printer's node, which
+  is a member in the status of `sdk/linkapi`.
 - A server far below reports nothing about its own connections. The page
   reads the copy this server holds.
