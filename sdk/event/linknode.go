@@ -41,6 +41,10 @@ type LinkNodeJoined struct {
 	Link string `json:"link"`
 	// Node is the id the server joined under.
 	Node string `json:"node"`
+	// Kind is server or printer. A site that shows its printers in the tree
+	// has a node for each of them too. It is empty when the site could not
+	// read which printers it has.
+	Kind string `json:"kind,omitempty"`
 	// Path is where the server sits in the tree, from the root down to it. It
 	// is empty for a protocol that has no paths.
 	Path string `json:"path,omitempty"`
@@ -60,6 +64,9 @@ type LinkNodePresence struct {
 	Link string `json:"link"`
 	// Node is the id of the server.
 	Node string `json:"node"`
+	// Kind is server, or printer for the node of a printer of this site. It
+	// is empty when the site could not read which printers it has.
+	Kind string `json:"kind,omitempty"`
 	// Connected says whether the connection is open. It is false on lost and
 	// true on returned.
 	Connected bool `json:"connected"`

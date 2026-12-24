@@ -34,9 +34,10 @@ type nodeFrame struct {
 // again. The refusal of this site's own request to join comes last.
 //
 // before is the zero Status on the first reading of a process, and firstReading
-// says so. Nothing is published then.
+// says so. Nothing is published then. kindOf says whether a node is a server or
+// a printer of this server, and is asked only for a node the events name.
 func nodeChanges(
-	instance string, before, now linkapi.Status, firstReading bool,
+	instance string, before, now linkapi.Status, firstReading bool, kindOf func(node string) string,
 ) []nodeFrame {
 	if firstReading {
 		return nil
@@ -52,13 +53,13 @@ func nodeChanges(
 	for _, node := range now.Nodes {
 		was, known := held[node.ID]
 		if !known {
-			frames = append(frames, joinedFrame(instance, node))
+			frames = append(frames, joinedFrame(instance, node, kindOf(node.ID.String())))
 
 			continue
 		}
 
 		if was.Connected != node.Connected {
-			frames = append(frames, presenceFrame(instance, node))
+			frames = append(frames, presenceFrame(instance, node, kindOf(node.ID.String())))
 		}
 	}
 
@@ -70,13 +71,14 @@ func nodeChanges(
 }
 
 // joinedFrame is the event for a server this site had no record of.
-func joinedFrame(instance string, node linkapi.Node) nodeFrame {
+func joinedFrame(instance string, node linkapi.Node, kind string) nodeFrame {
 	return nodeFrame{
 		eventType: event.TypeLinkNodeJoined,
 		key:       instance + "/" + node.ID.String(),
 		body: event.LinkNodeJoined{
 			Link:      instance,
 			Node:      node.ID.String(),
+			Kind:      kind,
 			Path:      node.Path.String(),
 			Admission: node.Admission.String(),
 			PublicKey: node.PublicKey,
@@ -85,7 +87,7 @@ func joinedFrame(instance string, node linkapi.Node) nodeFrame {
 }
 
 // presenceFrame is the event for a connection that closed or opened again.
-func presenceFrame(instance string, node linkapi.Node) nodeFrame {
+func presenceFrame(instance string, node linkapi.Node, kind string) nodeFrame {
 	eventType := event.TypeLinkNodeLost
 	if node.Connected {
 		eventType = event.TypeLinkNodeReturned
@@ -97,6 +99,7 @@ func presenceFrame(instance string, node linkapi.Node) nodeFrame {
 		body: event.LinkNodePresence{
 			Link:      instance,
 			Node:      node.ID.String(),
+			Kind:      kind,
 			Connected: node.Connected,
 			LastSeen:  node.LastSeen,
 		},

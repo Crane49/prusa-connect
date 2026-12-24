@@ -37,6 +37,13 @@ type linkChanges struct {
 	// the servers recorded here.
 	claim func(context.Context, linkapi.Status) error
 
+	// heard is Config.LinkChanged for this instance, and nil when nobody
+	// listens.
+	heard func()
+
+	// kinds is Config.LinkNodeKinds.
+	kinds func(context.Context) func(node string) string
+
 	// publish makes the events of this instance go out one at a time. The
 	// event hub requires that for one origin. sdk/wirerpc runs every inbound
 	// call on its own goroutine, so two calls of one module can arrive at the
@@ -74,6 +81,10 @@ func (c *linkChanges) Changed(ctx context.Context, params linkapi.ChangedParams)
 		return err
 	}
 
+	if c.heard != nil {
+		c.heard()
+	}
+
 	body, err := json.Marshal(params.Status)
 	if err != nil {
 		return fmt.Errorf("encode the link's reading for %s: %w", c.instance, err)
@@ -82,7 +93,7 @@ func (c *linkChanges) Changed(ctx context.Context, params linkapi.ChangedParams)
 	c.publish.Lock()
 	defer c.publish.Unlock()
 
-	changes := nodeChanges(c.instance.String(), c.last, params.Status, !c.seen)
+	changes := nodeChanges(c.instance.String(), c.last, params.Status, !c.seen, c.kindOf(ctx))
 
 	c.last, c.seen = params.Status, true
 
@@ -101,6 +112,16 @@ func (c *linkChanges) Changed(ctx context.Context, params linkapi.ChangedParams)
 	return nil
 }
 
+// kindOf says whether a node of the reading is a server or a printer, and
+// answers an empty string on a host nobody told.
+func (c *linkChanges) kindOf(ctx context.Context) func(node string) string {
+	if c.kinds == nil {
+		return func(string) string { return "" }
+	}
+
+	return c.kinds(ctx)
+}
+
 // newLinkChanges returns the handler for link.changed, or nil when the server
 // has no event stream. With nil the host registers no link.changed method. A
 // module that calls it gets CodeMethodNotFound and keeps running, and the
@@ -110,7 +131,14 @@ func newLinkChanges(host *Host, instance ref.Ref, emitter bus.Emitter) linkapi.C
 		return nil
 	}
 
+	var heard func()
+	if host.cfg.LinkChanged != nil {
+		heard = func() { host.cfg.LinkChanged(instance) }
+	}
+
 	return &linkChanges{
+		heard:    heard,
+		kinds:    host.cfg.LinkNodeKinds,
 		emitter:  emitter,
 		instance: instance,
 		serving:  func() string { return notServing(host, instance) },

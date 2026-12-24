@@ -72,6 +72,10 @@ type plane struct {
 	// through, filled with the fleet and the store.
 	sources *moduleSources
 
+	// parents writes the grants a join promised the server above, once the
+	// store, the graph and the fleet are bound.
+	parents *linkParents
+
 	// accessors is the late binding a module's access.check is answered
 	// through, filled with the authorization graph.
 	accessors *moduleAccessors
@@ -162,20 +166,31 @@ func startPlane(
 	beside := &besideMounts{}
 	offs := newSwitchOffs(logger)
 
+	recipe, err := readLinkRecipe()
+	if err != nil {
+		return nil, err
+	}
+
+	parents := newLinkParents(recipe, logger)
+
 	host, err := resourcehost.New(resourcehost.Config{
 		Registry: types,
 		HostKeys: builtin.HostKeys,
 		Refuse:   refuse,
 		Logger:   logger,
 		Metrics:  metrics.binder(),
-		OnStatus: announce(logger, hub, feed, lists, past, metrics, offs),
+		OnStatus: announce(logger, hub, feed, lists, past, metrics, offs, parents),
 		Events:   instanceEmitter(hub, metrics.meters()),
 		State:    door.records,
 		Fleet:    fleets.forModule,
 		Storage:  storages.forModule,
 		Cameras:  cameraFrames.forModule,
 		Sources:  sources.forModule,
-		Access:   accessors.forModule,
+
+		LinkChanged:   parents.changed,
+		LinkNodeKinds: parents.nodeKinds,
+
+		Access: accessors.forModule,
 		// The graph is bound later, as the accessors' is. Until then a call
 		// in a person's name is refused.
 		RouteAccess: routes,
@@ -206,6 +221,7 @@ func startPlane(
 	lists.start(planeCtx, host)
 
 	go offs.run(planeCtx)
+	go parents.run(planeCtx)
 
 	// The history feed runs under a context of its own, a child of the plane's.
 	// Cancelling the plane still ends it. A shutdown ends it first and waits
@@ -230,6 +246,7 @@ func startPlane(
 		storages:     storages,
 		cameraFrames: cameraFrames,
 		sources:      sources,
+		parents:      parents,
 		accessors:    accessors,
 		routes:       routes,
 		people:       people,
@@ -369,7 +386,7 @@ type transition struct {
 // published, and would then receive the frame announcing its own attach.
 func announce(
 	logger *slog.Logger, hub *stream.Hub, feed *sinkFeed, lists *cameraLists, past *historyFeed,
-	metrics *observed, offs *switchOffs,
+	metrics *observed, offs *switchOffs, parents *linkParents,
 ) func(supervisor.Status) {
 	return func(status supervisor.Status) {
 		// pcl_resource_up is set from the status the plane publishes. The
@@ -392,6 +409,7 @@ func announce(
 		lists.observe(status)
 		past.observe(status)
 		offs.observe(status)
+		parents.observe(status)
 	}
 }
 

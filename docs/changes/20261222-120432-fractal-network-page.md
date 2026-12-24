@@ -1,3 +1,28 @@
+### Added
+
+- `POST /api/v1/links/fractal/accept`, `/join` and `/leave` take servers under this one, put it under another one and take it out again. They install the Fractal extension, write its settings and its certificates, and change nothing with `dry_run=true`.
+- `GET /api/v1/links/fractal` carries `procedure`, with the step a join is at, the ports to publish and the fingerprints to compare. An administrator reads it before the extension is installed too.
+- A dry run of `join` also checks the ports `messages` and `files` of the server above, and `LINK_PORT_UNREACHABLE` names the one that fails. Send `messages_port` or `files_port` when that server uses other ports than 7422 and 8443.
+- A dry run of `accept` or `join` that would install the Fractal extension lists the permissions and ports it asks for in `procedure.install`. The real call grants all of them.
+- `POST /api/v1/links/fractal/join` takes `parent_access`, which lets the server above control all printers of this one or a list of them. `all` includes a printer added later, and a printer where you switched the control off stays off.
+- `POST /api/v1/links/fractal/access` changes what the server above may do with the printers of this one after a join. It takes `parent_access` and `devices` as `join` does, and the link restarts only when a setting has to change.
+- `join` and `access` remove the setting `command_principal` when it is not `node`, because the server above could then control every printer. A dry run names it in `procedure.resets`.
+- `parent_access` set to `all` is refused when this server has a printer you do not administer. Send `selected` with the printers you administer.
+- `access`, `leave` and a join of another server take back every node control the server above has and the new choice does not cover. This includes a printer you switched on with `PUT /api/v1/devices/{device_id}/node-control`.
+- `leave` and `access` work while `core.modules_enabled` is `false`. `accept` and `join` answer `MODULES_DISABLED` then.
+- `join` keeps the token in `join.credential`, which a server above that checks signed tokens needs. Write it in the settings of the Fractal extension on the Extensions page.
+- `accept` and `join` answer `LINK_OTHER_EXISTS` while the server declares a link of another name, on or off. The Fractal page shows the link `fractal` only.
+- `join`, `leave` and a change of `tls` answer `LINK_NOT_ANSWERING` on a server that accepts others while its link has just started and does not say which servers are below it. Try again after a few seconds.
+- `accept` takes another `tls` while the certificate files of a link that does not run are missing or not valid. The servers below then have to join again.
+- `module_version` in `GET /api/v1/links` and `GET /api/v1/links/fractal` names the installed version of the Fractal extension. It is there while the link is switched off too.
+- `declared_in_file` in `GET /api/v1/links/fractal` names the configuration file when the link is declared there. The API cannot change such a link. Only a caller with the rights to change the link gets it.
+- `kind` on each node in `GET /api/v1/links` says whether the node is a server or a printer connected to this server. The events about a node that joined, was lost or returned carry it too, so a server may have a UUID as its name.
+- `expires_at` on a server that waits for approval in `GET /api/v1/links/fractal` says when its request leaves the list. It moves each time the server asks again, and `last_heartbeat` is the time it last asked.
+- `procedure.refusal` in `GET /api/v1/links/fractal` says what the server above refused: `waiting`, `removed`, `collision`, `credential`, `unavailable` or `other`. It is there while the state of the uplink is `denied`.
+- `procedure.tls` in `GET /api/v1/links/fractal` says how the link encrypts its connections: `auto`, `files` or `off`. It never names a certificate file.
+- `procedure.devices` in `GET /api/v1/links/fractal` lists the printers the server above may control while `parent_access` is `selected`. It holds only the printers you administer.
+- `procedure.may_configure` in `GET /api/v1/links/fractal` says whether you have the rights that `accept`, `join`, `leave` and `access` need.
+
 ### Fixed
 
 - An error message shows its whole first sentence instead of cutting it off after one line.

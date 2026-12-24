@@ -471,6 +471,11 @@ func serveOver(
 	// them through the cameras too, which is why it is bound after them.
 	supervision.sources.bind(store, supervision.host, fleet, logger)
 
+	// The grants of a join follow the link and the printers, so both wake the
+	// look that writes them.
+	fleet.printerArrived = supervision.parents.look
+	supervision.parents.bind(store, graph, supervision.linkReading, fleet.sourcedIDs)
+
 	// The graph a module asks about somebody it has served. It is the same
 	// store every other permission check reaches.
 	supervision.accessors.bind(graph)
@@ -666,6 +671,10 @@ func serveOver(
 	}
 
 	installer := newModuleInstaller(core, opts.ConfigPath, graph, supervision.host, store, graph, logger, entitlement)
+
+	links := newLinkStore(store, supervision.host, graph, instanceEmitter(hub, metrics.meters()))
+	links.setup = newLinkSetup(core, opts.ConfigPath, store, installer, supervision.host, supervision.parents, logger)
+
 	maintenance.requestRestart, maintenance.logger = opts.restart, logger
 	// A core upgrade's module plan reads the same index an install does.
 	maintenance.catalog = installer
@@ -698,7 +707,7 @@ func serveOver(
 		Discovery:       nearby,
 		TimeServer:      clock,
 		PrinterAddress:  newPrinterAddress(ctx, core, opts.ConfigPath, store, built.listeners, logger),
-		Links:           newLinkStore(store, supervision.host, graph, instanceEmitter(hub, metrics.meters())),
+		Links:           links,
 		Endpoints:       store,
 		Grants:          graph,
 		Verbs:           graph,

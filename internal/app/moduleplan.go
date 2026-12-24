@@ -370,6 +370,10 @@ func (m *moduleInstaller) dependenciesFor(
 			parent.approved = approvedReleasesOf(approved)
 		}
 
+		if parent.checkOnly {
+			return steps, nothing, nil
+		}
+
 		undo, err := m.installPlan(ctx, steps, parent)
 		if err != nil {
 			return nil, nothing, err

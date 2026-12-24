@@ -301,6 +301,16 @@ func (d *devices) sourcedEntries(under string) []sourcedEntry {
 	return out
 }
 
+// sourcedIDs is every device connected to another server, by its id here.
+func (d *devices) sourcedIDs() map[string]bool {
+	out := map[string]bool{}
+	for _, one := range d.sourcedEntries(sourcedUnitPrefix()) {
+		out[one.id] = true
+	}
+
+	return out
+}
+
 // moduleSources is the host's side of every link module that announces
 // devices. It is built empty with the supervision plane, which hands its
 // Source to each link at start, and bound once the fleet exists.

@@ -44,6 +44,21 @@ type LinkStore interface {
 	// RevokeLinkNode takes admission away from a node under this link, and
 	// returns the link as it stands afterwards.
 	RevokeLinkNode(ctx context.Context, principal, name, node string) (LinkInstance, error)
+
+	// AcceptLinks sets this server up to take other servers under it. The
+	// link may not exist yet. With dryRun it makes every check and writes
+	// nothing, as the three calls below do.
+	AcceptLinks(ctx context.Context, principal, name string, request LinkAccept, dryRun bool) (LinkInstance, error)
+
+	// JoinLink puts this server under another one.
+	JoinLink(ctx context.Context, principal, name string, request LinkJoin, dryRun bool) (LinkInstance, error)
+
+	// LeaveLink takes this server out of the network it is in.
+	LeaveLink(ctx context.Context, principal, name string, dryRun bool) (LinkInstance, error)
+
+	// SetLinkAccess changes what the server above may do with the printers of
+	// this one.
+	SetLinkAccess(ctx context.Context, principal, name string, request LinkAccess, dryRun bool) (LinkInstance, error)
 }
 
 // LinkListing is every link the caller may see.
@@ -58,6 +73,10 @@ type LinkInstance struct {
 	Name string `json:"name" doc:"The operator-chosen name, unique within the kind."      example:"parent"`
 	Kind string `json:"kind" doc:"The resource kind, which is always link."               example:"link"`
 	Type string `json:"type" doc:"The registered implementation this link is built from." example:"com.github.aux.prusa3d.fractal/fractal"`
+
+	ModuleVersion string `json:"module_version,omitempty" doc:"The version of the module release installed for this link. Present while the link does not run too. Absent for a link that is not an installed module." example:"1.0.0"`
+
+	DeclaredInFile string `json:"declared_in_file,omitempty" doc:"The configuration file of this server that declares the link. accept-link, join-link, leave-link and set-link-access answer LINK_DECLARED_IN_FILE for such a link, because the API never writes that file. Only the link fractal has it, and only for a caller with the rights those operations need." example:"/srv/prusa-connect/config/config.yaml"`
 
 	Enabled bool `json:"enabled" doc:"Whether the supervisor starts this link."`
 	Running bool `json:"running" doc:"Whether the link is serving right now. Everything below is absent while it is not."`
@@ -79,6 +98,8 @@ type LinkInstance struct {
 	Nodes []LinkNode `json:"nodes" doc:"Every site below this one, ordered by id."`
 
 	Counters *LinkCounters `json:"counters,omitempty" doc:"What this link has handled since it started. Absent for a link that counts nothing, and absent while the link is not running. The counts start at zero again every time the link starts."`
+
+	Procedure *LinkProcedure `json:"procedure,omitempty" doc:"Where this link stands between accept-link, join-link, leave-link and set-link-access. Only the link those operations set up has it, so only fractal."`
 }
 
 // LinkCounters is what one link has handled since it started.
@@ -128,10 +149,17 @@ type LinkListener struct {
 	Port     int    `json:"port,omitempty" doc:"The port it accepts on. Absent for a transport with no port." example:"4222"`
 }
 
+// The kinds of a node below this server.
+const (
+	LinkNodeServer  = "server"
+	LinkNodePrinter = "printer"
+)
+
 // LinkNode is one site below this one, as the link sees it.
 type LinkNode struct {
-	ID   string `json:"id"   doc:"The node's identity in the network."        example:"6f1c0a2d5b8e4711"`
-	Role string `json:"role" doc:"What this node is to the one reporting it." example:"child"            enum:"parent,child"`
+	ID   string `json:"id"             doc:"The node's identity in the network."                                                                                                                                                                                                                         example:"6f1c0a2d5b8e4711"`
+	Role string `json:"role"           doc:"What this node is to the one reporting it."                                                                                                                                                                                                                  example:"child"            enum:"parent,child"`
+	Kind string `json:"kind,omitempty" doc:"Whether the node is another server or a printer connected to this one, which has a node of its own in the network. The id does not say it, because a person may name a server like a printer. Absent when this server could not read which printers it has." example:"server"           enum:"server,printer"`
 
 	Path string `json:"path,omitempty" doc:"Where the node sits in the tree. Absent before it joins." example:"root.workshop.6f1c0a2d5b8e4711"`
 
@@ -142,6 +170,7 @@ type LinkNode struct {
 
 	Alive         bool       `json:"alive"                    doc:"Whether the connection to the node is open right now."`
 	LastHeartbeat *time.Time `json:"last_heartbeat,omitempty" doc:"When something last arrived from the node. Absent until something has."`
+	ExpiresAt     *time.Time `json:"expires_at,omitempty"     doc:"When the request of a pending node is removed from the list, unless the node asks again before. A node that still wants to join asks again by itself, and each time moves this. Absent on any other admission, and on a link that does not report when the node last asked."`
 	LatencyMS     *float64   `json:"latency_ms,omitempty"     doc:"The last round trip the link measured, in milliseconds. Absent on a protocol that measures none."`
 }
 
@@ -219,6 +248,10 @@ func registerLinks(api huma.API, store LinkStore) {
 	registerApproveLinkNode(api, store)
 	registerRejectLinkNode(api, store)
 	registerRevokeLinkNode(api, store)
+	registerAcceptLink(api, store)
+	registerJoinLink(api, store)
+	registerLeaveLink(api, store)
+	registerAccessLink(api, store)
 }
 
 func registerListLinks(api huma.API, store LinkStore) {
@@ -263,7 +296,8 @@ func registerGetLink(api huma.API, store LinkStore) {
 		Summary:     "One link and the nodes it reaches",
 		Description: "One link by the name the operator gave it, which takes view_resource on " +
 			"that instance. A name no link carries, and a link the caller holds no grant on, " +
-			"answer the same refusal.",
+			"answer the same refusal. fractal is the exception: with no Fractal module installed, a caller " +
+			"who may install one reads it with procedure.step not_configured.",
 		Tags:   []string{"resources"},
 		Errors: linkErrors,
 	}, func(ctx context.Context, in *getLinkInput) (*getLinkOutput, error) {

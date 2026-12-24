@@ -1791,11 +1791,105 @@ export interface paths {
         };
         /**
          * One link and the nodes it reaches
-         * @description One link by the name the operator gave it, which takes view_resource on that instance. A name no link carries, and a link the caller holds no grant on, answer the same refusal.
+         * @description One link by the name the operator gave it, which takes view_resource on that instance. A name no link carries, and a link the caller holds no grant on, answer the same refusal. fractal is the exception: with no Fractal module installed, a caller who may install one reads it with procedure.step not_configured.
          */
         get: operations["get-link"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/links/{name}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let other servers join under this one
+         * @description Installs the Fractal module when this server has none, makes a certificate for the address, writes the settings and starts the module. The answer is the link, and its procedure member lists the ports a server below has to reach. A dry run that would install the module lists what it asks for in procedure.install. The name is fractal, whether or not the module is installed. Calling it again with another address or another ask_first changes only that: what the request leaves out stays as it is. A change of the encryption is refused while servers are below this one.
+         *
+         *     It takes the admin role on the organization and configure_resource on the kind link, as an install of a module does.
+         */
+        post: operations["accept-link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/links/{name}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change what the server above may do
+         * @description Replaces what join-link decided about the printers of this server. The control of every printer the choice does not cover is taken back at once, also where somebody switched it on with set-node-control. The control of a printer it covers is given at once when the server above is connected, and otherwise when it connects. The module does not start again, unless its settings hold a command_principal other than node. The call removes that one, because parent_access would not limit the server above otherwise. A server with no server above it is refused.
+         *
+         *     A printer that devices names is switched on again when somebody had switched it off. all switches on no printer that somebody switched off while the choice before it covered that printer. Sending the same all again therefore switches nothing on.
+         *
+         *     It takes the admin role on the organization and configure_resource on the kind link, as an install of a module does.
+         */
+        post: operations["set-link-access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/links/{name}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put this server under another one
+         * @description Installs the Fractal module when this server has none, writes the settings and joins the server at the address. Call it with dry_run first: it connects to the address, answers one error for each way that fails, and answers the fingerprint of the certificate authority there as procedure.parent_fingerprint. A person compares it with the one the server above shows, and the real call takes it back.
+         *
+         *     A dry run also checks the ports messages and files of the server above, and LINK_PORT_UNREACHABLE names the one that fails. The real call checks only the address. A dry run that would install the module lists what it asks for in procedure.install.
+         *
+         *     The call answers before the server above has decided. Read get-link until procedure.step is connected. A server that already has a place in a network is refused unless replace_place is true, and a server with servers below it is always refused. The call removes a command_principal other than node from the settings, because parent_access would not limit the server above otherwise.
+         *
+         *     It takes the admin role on the organization and configure_resource on the kind link, as an install of a module does.
+         */
+        post: operations["join-link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/links/{name}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take this server out of the network it is in
+         * @description Removes the server above from the settings, gives up the place of this server and starts the module again. Every printer of this server leaves the control of the server above. The server keeps its key, so it can join the same server again under the same name. The server above is told nothing: an administrator there removes this server with revoke-link-node. A server with servers below it is refused. Leaving when there is no server above changes nothing and answers the same body, so a retried request is safe.
+         *
+         *     It takes the admin role on the organization and configure_resource on the kind link, as an install of a module does.
+         */
+        post: operations["leave-link"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5717,6 +5811,38 @@ export interface components {
             /** @description The signed identity of the candidate executable. */
             verified?: components["schemas"]["Verified"];
         };
+        LinkAccept: {
+            /** @description Has to be true when tls is off: anybody on the network between the servers can then read and change everything they send. */
+            accept_cleartext?: boolean;
+            /**
+             * @description The host name or the IP address the servers below reach this server at, with no port.
+             * @example hq.example.com
+             */
+            address: string;
+            /**
+             * @description Whether a person approves each new server. When left out, a server that already accepts others keeps what it has, and another one gets true.
+             * @example true
+             */
+            ask_first?: boolean;
+            /**
+             * @description auto signs a certificate with this server's own authority. files takes the ones in tls_files. off encrypts nothing. When left out, the link keeps the encryption it has, and a link that neither accepts nor joins gets auto.
+             * @example auto
+             * @enum {string}
+             */
+            tls?: "auto" | "files" | "off";
+            /** @description The certificate files, required when tls is files and refused otherwise. */
+            tls_files?: components["schemas"]["LinkTLSFilePaths"];
+        };
+        LinkAccess: {
+            /** @description The printers the server above may control, by id. Required when parent_access is selected and refused otherwise. */
+            devices?: string[] | null;
+            /**
+             * @description What the server above may do with the printers of this one: view only shows them, all controls every one including those added later, and selected controls the ones in devices.
+             * @example selected
+             * @enum {string}
+             */
+            parent_access: "view" | "all" | "selected";
+        };
         LinkCounters: {
             /** @description How many messages of each kind the link threw away for each reason. A pair that counted nothing is left out. */
             drops: components["schemas"]["LinkDropCount"][] | null;
@@ -5741,6 +5867,20 @@ export interface components {
              */
             reason: string;
         };
+        LinkInstall: {
+            /**
+             * @description The module path of the release this server offers.
+             * @example github.com/prusa3d/fractal-link
+             */
+            module: string;
+            /** @description What the release asks for, as the plan of an install answers it. listen holds the ports the module asks this server for. The ports a server below has to reach are in procedure.ports. */
+            requests: components["schemas"]["ModuleRequests"];
+            /**
+             * @description The version of that release.
+             * @example 1.0.0
+             */
+            version: string;
+        };
         LinkInstance: {
             /** @description Whether this site takes other sites under it. */
             accepting: boolean;
@@ -5751,6 +5891,11 @@ export interface components {
             address?: string;
             /** @description What this link has handled since it started. Absent for a link that counts nothing, and absent while the link is not running. The counts start at zero again every time the link starts. */
             counters?: components["schemas"]["LinkCounters"];
+            /**
+             * @description The configuration file of this server that declares the link. accept-link, join-link, leave-link and set-link-access answer LINK_DECLARED_IN_FILE for such a link, because the API never writes that file. Only the link fractal has it, and only for a caller with the rights those operations need.
+             * @example /srv/prusa-connect/config/config.yaml
+             */
+            declared_in_file?: string;
             /** @description Whether the supervisor starts this link. */
             enabled: boolean;
             /**
@@ -5771,6 +5916,11 @@ export interface components {
              */
             mode?: string;
             /**
+             * @description The version of the module release installed for this link. Present while the link does not run too. Absent for a link that is not an installed module.
+             * @example 1.0.0
+             */
+            module_version?: string;
+            /**
              * @description The operator-chosen name, unique within the kind.
              * @example parent
              */
@@ -5787,6 +5937,8 @@ export interface components {
             node_path?: string;
             /** @description Every site below this one, ordered by id. */
             nodes: components["schemas"]["LinkNode"][] | null;
+            /** @description Where this link stands between accept-link, join-link, leave-link and set-link-access. Only the link those operations set up has it, so only fractal. */
+            procedure?: components["schemas"]["LinkProcedure"];
             /** @description This site's public identity key as text. The private half is on no path that reaches this value. */
             public_key?: string;
             /** @description Whether the link is serving right now. Everything below is absent while it is not. */
@@ -5798,6 +5950,55 @@ export interface components {
             type: string;
             /** @description The site above this one, and absent on a site that names none. */
             uplink?: components["schemas"]["LinkUplink"];
+        };
+        LinkJoin: {
+            /** @description Has to be true when tls is off: anybody on the network between the servers can then read and change everything they send. */
+            accept_cleartext?: boolean;
+            /**
+             * @description The host name or the IP address of the server above, with a port when it is not 4222.
+             * @example hq.example.com
+             */
+            address: string;
+            /** @description The printers the server above may control, by id. Required when parent_access is selected and refused otherwise. */
+            devices?: string[] | null;
+            /**
+             * Format: int64
+             * @description The port files of the server above, for the check of a dry run. 8443 when left out. The real call does not use it either.
+             * @example 8443
+             */
+            files_port?: number;
+            /**
+             * @description The fingerprint a dry run answered as parent_fingerprint, after a person compared it with the one the server above shows. Required when tls is auto, and this server trusts no other authority.
+             * @example B7:1D:44:E9:80:36:5A:CF:12:6B:F8:93:0E:A5:7C:21:D6:4F:88:3B:C0:59:E2:17:6A:9D:34:FB:05:78:AE:62
+             */
+            fingerprint?: string;
+            /**
+             * Format: int64
+             * @description The port messages of the server above, for the check of a dry run. 7422 when left out. The server above names the port itself once this one has joined, so the real call does not use it.
+             * @example 7422
+             */
+            messages_port?: number;
+            /**
+             * @description The name of this server in the network, unique under the server above. Letters, digits, underscores and hyphens, not starting with a hyphen.
+             * @example workshop
+             */
+            name: string;
+            /**
+             * @description What the server above may do with the printers of this one: view only shows them, all controls every one including those added later, and selected controls the ones in devices. When left out, a join of the same address again keeps what was decided for it, and any other join gets view.
+             * @example view
+             * @enum {string}
+             */
+            parent_access?: "view" | "all" | "selected";
+            /** @description Gives up the place this server has in a network and takes the new one. Without it such a server is refused. */
+            replace_place?: boolean;
+            /**
+             * @description auto signs a certificate with this server's own authority. files takes the ones in tls_files. off encrypts nothing. When left out, the link keeps the encryption it has, and a link that neither accepts nor joins gets auto.
+             * @example auto
+             * @enum {string}
+             */
+            tls?: "auto" | "files" | "off";
+            /** @description The certificate files, required when tls is files and refused otherwise. */
+            tls_files?: components["schemas"]["LinkTLSFilePaths"];
         };
         LinkListener: {
             /**
@@ -5854,10 +6055,21 @@ export interface components {
             /** @description Whether the connection to the node is open right now. */
             alive: boolean;
             /**
+             * Format: date-time
+             * @description When the request of a pending node is removed from the list, unless the node asks again before. A node that still wants to join asks again by itself, and each time moves this. Absent on any other admission, and on a link that does not report when the node last asked.
+             */
+            expires_at?: string;
+            /**
              * @description The node's identity in the network.
              * @example 6f1c0a2d5b8e4711
              */
             id: string;
+            /**
+             * @description Whether the node is another server or a printer connected to this one, which has a node of its own in the network. The id does not say it, because a person may name a server like a printer. Absent when this server could not read which printers it has.
+             * @example server
+             * @enum {string}
+             */
+            kind?: "server" | "printer";
             /**
              * Format: date-time
              * @description When something last arrived from the node. Absent until something has.
@@ -5881,6 +6093,108 @@ export interface components {
              * @enum {string}
              */
             role: "parent" | "child";
+        };
+        LinkPort: {
+            /**
+             * @description What the port is, for a page to key its own words by.
+             * @example join
+             * @enum {string}
+             */
+            name: "join" | "messages" | "files";
+            /**
+             * Format: int64
+             * @description The port number.
+             * @example 4222
+             */
+            port: number;
+            /**
+             * @description The transport protocol.
+             * @example tcp
+             */
+            protocol: string;
+            /**
+             * @description What a server below needs the port for.
+             * @example a server below asks to join here
+             */
+            purpose: string;
+        };
+        LinkProcedure: {
+            /**
+             * @description What to enter as the address on a server that joins this one. Absent while this server accepts none.
+             * @example hq.example.com
+             */
+            address?: string;
+            /**
+             * @description The SHA-256 fingerprint of the certificate authority this server signs its link certificate with. A person compares it with what a joining server shows. Absent before the first accept or join.
+             * @example 3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F
+             */
+            authority_fingerprint?: string;
+            /** @description Whether this server runs in a container, so the ports have to be published on the machine it runs on. */
+            container: boolean;
+            /** @description The printers the server above may control while parent_access is selected, by id, for a client to change the list and send it back. It leaves out a printer the caller does not administer and one this server no longer has. Absent when none is left. */
+            devices?: string[] | null;
+            /** @description The module the real call would install, with everything it asks for. The real call grants all of it. Only a dry run of accept or join answers it, and only when the module is missing or was installed without an approval. */
+            install?: components["schemas"]["LinkInstall"];
+            /**
+             * @description Whether the caller has the rights accept-link, join-link, leave-link and set-link-access need. An operation can still refuse a request for another reason, such as a link declared in the configuration file.
+             * @example true
+             */
+            may_configure: boolean;
+            /**
+             * @description What this server allows the server above to do with its printers. Absent when no join-link or set-link-access decided it for the server above.
+             * @example view
+             * @enum {string}
+             */
+            parent_access?: "view" | "all" | "selected";
+            /**
+             * @description The same fingerprint as the server above presents it. Only a dry run of join answers it, and join takes it back as fingerprint.
+             * @example B7:1D:44:E9:80:36:5A:CF:12:6B:F8:93:0E:A5:7C:21:D6:4F:88:3B:C0:59:E2:17:6A:9D:34:FB:05:78:AE:62
+             */
+            parent_fingerprint?: string;
+            /** @description The ports a server below has to reach on this one. Absent while this server accepts none. This server does not test them from outside. */
+            ports?: components["schemas"]["LinkPort"][] | null;
+            /**
+             * @description Why the link is at this step, for a person to read. Absent when there is nothing to add.
+             * @example the server waits for an administrator to approve it
+             */
+            reason?: string;
+            /**
+             * @description What the server above answered while uplink.state is denied: waiting for an administrator to approve this server, removed when it revoked this one, collision when another server has the name, credential when it did not accept join.credential, unavailable when it can take no server now, and other. Absent while nothing is refused.
+             * @example waiting
+             * @enum {string}
+             */
+            refusal?: "waiting" | "removed" | "credential" | "collision" | "unavailable" | "other";
+            /** @description The settings of the link the real call would remove, by name, because they would undo what it decides. command_principal is the only one: with another value than node, a command from the server above has the rights of the module, and parent_access does not limit it. Only a dry run of join or set-link-access answers it. */
+            resets?: string[] | null;
+            /**
+             * @description Where this server is on its way under the server above. not_configured is a server that names none, so a server at the top of the network reads it too.
+             * @example waiting_for_approval
+             * @enum {string}
+             */
+            step: "not_configured" | "joining" | "waiting_for_approval" | "connected" | "unreachable" | "refused";
+            /**
+             * @description How the link encrypts its connections: auto with a certificate of this server's own authority, files with certificate files a person named, off not at all. accept and join keep it when the request leaves tls out. The answer never names the files. Absent while this server neither accepts nor joins.
+             * @example auto
+             * @enum {string}
+             */
+            tls?: "auto" | "files" | "off";
+        };
+        LinkTLSFilePaths: {
+            /**
+             * @description The absolute path of the certificate authority that signed the certificates of both servers, in PEM.
+             * @example /etc/prusa/ca.crt
+             */
+            authority: string;
+            /**
+             * @description The absolute path of the certificate this server presents, in PEM. It also has to cover the address the link listens on, because the link connects to itself there: 0.0.0.0 on a server that accepts others, and 127.0.0.1 on one that does not.
+             * @example /etc/prusa/link.crt
+             */
+            certificate: string;
+            /**
+             * @description The absolute path of its private key, in PEM.
+             * @example /etc/prusa/link.key
+             */
+            key: string;
         };
         LinkUplink: {
             /**
@@ -18598,6 +18912,7 @@ export interface operations {
                      *             }
                      *           ],
                      *           "mode": "parent",
+                     *           "module_version": "1.0.0",
                      *           "name": "parent",
                      *           "node_id": "6f1c0a2d5b8e4711",
                      *           "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -18614,6 +18929,35 @@ export interface operations {
                      *               "role": "child"
                      *             }
                      *           ],
+                     *           "procedure": {
+                     *             "address": "workshop.example",
+                     *             "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                     *             "container": true,
+                     *             "may_configure": true,
+                     *             "parent_access": "all",
+                     *             "ports": [
+                     *               {
+                     *                 "name": "join",
+                     *                 "port": 4222,
+                     *                 "protocol": "tcp",
+                     *                 "purpose": "a server below asks to join here"
+                     *               },
+                     *               {
+                     *                 "name": "messages",
+                     *                 "port": 7422,
+                     *                 "protocol": "tcp",
+                     *                 "purpose": "a server below keeps its connection open here"
+                     *               },
+                     *               {
+                     *                 "name": "files",
+                     *                 "port": 8443,
+                     *                 "protocol": "tcp",
+                     *                 "purpose": "a server below fetches the files of a print here"
+                     *               }
+                     *             ],
+                     *             "step": "connected",
+                     *             "tls": "auto"
+                     *           },
                      *           "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
                      *           "running": true,
                      *           "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -18691,6 +19035,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "mode": "parent",
+                     *       "module_version": "1.0.0",
                      *       "name": "parent",
                      *       "node_id": "6f1c0a2d5b8e4711",
                      *       "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -18707,6 +19052,35 @@ export interface operations {
                      *           "role": "child"
                      *         }
                      *       ],
+                     *       "procedure": {
+                     *         "address": "workshop.example",
+                     *         "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                     *         "container": true,
+                     *         "may_configure": true,
+                     *         "parent_access": "all",
+                     *         "ports": [
+                     *           {
+                     *             "name": "join",
+                     *             "port": 4222,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below asks to join here"
+                     *           },
+                     *           {
+                     *             "name": "messages",
+                     *             "port": 7422,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below keeps its connection open here"
+                     *           },
+                     *           {
+                     *             "name": "files",
+                     *             "port": 8443,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below fetches the files of a print here"
+                     *           }
+                     *         ],
+                     *         "step": "connected",
+                     *         "tls": "auto"
+                     *       },
                      *       "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
                      *       "running": true,
                      *       "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -18740,6 +19114,554 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "accept-link": {
+        parameters: {
+            query?: {
+                /** @description Make every check and answer the link with what would change, without writing anything. */
+                dry_run?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The operator-chosen name of the link. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "address": "workshop.example",
+                 *       "ask_first": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["LinkAccept"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "accepting": true,
+                     *       "address": "0.0.0.0",
+                     *       "enabled": true,
+                     *       "enrolment": "inherit",
+                     *       "kind": "link",
+                     *       "listeners": [
+                     *         {
+                     *           "address": "0.0.0.0",
+                     *           "port": 4222,
+                     *           "protocol": "nats"
+                     *         }
+                     *       ],
+                     *       "mode": "parent",
+                     *       "module_version": "1.0.0",
+                     *       "name": "parent",
+                     *       "node_id": "6f1c0a2d5b8e4711",
+                     *       "node_path": "root.workshop.6f1c0a2d5b8e4711",
+                     *       "nodes": [
+                     *         {
+                     *           "address": "172.22.0.3:35394",
+                     *           "admission": "admitted",
+                     *           "alive": true,
+                     *           "id": "26c70f1f054e7fdb",
+                     *           "last_heartbeat": "2026-09-11T09:41:12Z",
+                     *           "latency_ms": 0.84,
+                     *           "path": "root.workshop.6f1c0a2d5b8e4711.26c70f1f054e7fdb",
+                     *           "public_key": "1f2e3d4c5b6a79880f1e2d3c4b5a69780e1d2c3b4a596877f0e1d2c3b4a59687",
+                     *           "role": "child"
+                     *         }
+                     *       ],
+                     *       "procedure": {
+                     *         "address": "workshop.example",
+                     *         "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                     *         "container": true,
+                     *         "may_configure": true,
+                     *         "parent_access": "all",
+                     *         "ports": [
+                     *           {
+                     *             "name": "join",
+                     *             "port": 4222,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below asks to join here"
+                     *           },
+                     *           {
+                     *             "name": "messages",
+                     *             "port": 7422,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below keeps its connection open here"
+                     *           },
+                     *           {
+                     *             "name": "files",
+                     *             "port": 8443,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below fetches the files of a print here"
+                     *           }
+                     *         ],
+                     *         "step": "connected",
+                     *         "tls": "auto"
+                     *       },
+                     *       "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
+                     *       "running": true,
+                     *       "type": "com.github.aux.prusa3d.fractal/fractal",
+                     *       "uplink": {
+                     *         "address": "nats://parent.workshop.example:4222",
+                     *         "connected_at": "2026-09-11T09:41:12Z",
+                     *         "state": "connected"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["LinkInstance"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "set-link-access": {
+        parameters: {
+            query?: {
+                /** @description Make every check and answer the link with what would change, without writing anything. */
+                dry_run?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The operator-chosen name of the link. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "parent_access": "all"
+                 *     }
+                 */
+                "application/json": components["schemas"]["LinkAccess"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "accepting": true,
+                     *       "address": "0.0.0.0",
+                     *       "enabled": true,
+                     *       "enrolment": "inherit",
+                     *       "kind": "link",
+                     *       "listeners": [
+                     *         {
+                     *           "address": "0.0.0.0",
+                     *           "port": 4222,
+                     *           "protocol": "nats"
+                     *         }
+                     *       ],
+                     *       "mode": "parent",
+                     *       "module_version": "1.0.0",
+                     *       "name": "parent",
+                     *       "node_id": "6f1c0a2d5b8e4711",
+                     *       "node_path": "root.workshop.6f1c0a2d5b8e4711",
+                     *       "nodes": [
+                     *         {
+                     *           "address": "172.22.0.3:35394",
+                     *           "admission": "admitted",
+                     *           "alive": true,
+                     *           "id": "26c70f1f054e7fdb",
+                     *           "last_heartbeat": "2026-09-11T09:41:12Z",
+                     *           "latency_ms": 0.84,
+                     *           "path": "root.workshop.6f1c0a2d5b8e4711.26c70f1f054e7fdb",
+                     *           "public_key": "1f2e3d4c5b6a79880f1e2d3c4b5a69780e1d2c3b4a596877f0e1d2c3b4a59687",
+                     *           "role": "child"
+                     *         }
+                     *       ],
+                     *       "procedure": {
+                     *         "address": "workshop.example",
+                     *         "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                     *         "container": true,
+                     *         "may_configure": true,
+                     *         "parent_access": "all",
+                     *         "ports": [
+                     *           {
+                     *             "name": "join",
+                     *             "port": 4222,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below asks to join here"
+                     *           },
+                     *           {
+                     *             "name": "messages",
+                     *             "port": 7422,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below keeps its connection open here"
+                     *           },
+                     *           {
+                     *             "name": "files",
+                     *             "port": 8443,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below fetches the files of a print here"
+                     *           }
+                     *         ],
+                     *         "step": "connected",
+                     *         "tls": "auto"
+                     *       },
+                     *       "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
+                     *       "running": true,
+                     *       "type": "com.github.aux.prusa3d.fractal/fractal",
+                     *       "uplink": {
+                     *         "address": "nats://parent.workshop.example:4222",
+                     *         "connected_at": "2026-09-11T09:41:12Z",
+                     *         "state": "connected"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["LinkInstance"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "join-link": {
+        parameters: {
+            query?: {
+                /** @description Make every check, connect to the server above and answer the fingerprint of its authority, without writing anything. */
+                dry_run?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The operator-chosen name of the link. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "address": "parent.workshop.example",
+                 *       "fingerprint": "B7:1D:44:E9:80:36:5A:CF:12:6B:F8:93:0E:A5:7C:21:D6:4F:88:3B:C0:59:E2:17:6A:9D:34:FB:05:78:AE:62",
+                 *       "name": "6f1c0a2d5b8e4711",
+                 *       "parent_access": "all"
+                 *     }
+                 */
+                "application/json": components["schemas"]["LinkJoin"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "accepting": false,
+                     *       "address": "tls://parent.workshop.example:4222",
+                     *       "enabled": true,
+                     *       "kind": "link",
+                     *       "listeners": [],
+                     *       "mode": "child",
+                     *       "module_version": "1.0.0",
+                     *       "name": "parent",
+                     *       "node_id": "6f1c0a2d5b8e4711",
+                     *       "nodes": [],
+                     *       "procedure": {
+                     *         "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                     *         "container": false,
+                     *         "may_configure": true,
+                     *         "parent_access": "all",
+                     *         "reason": "this server waits for an operator to approve it",
+                     *         "step": "waiting_for_approval",
+                     *         "tls": "auto"
+                     *       },
+                     *       "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
+                     *       "running": true,
+                     *       "type": "com.github.aux.prusa3d.fractal/fractal",
+                     *       "uplink": {
+                     *         "address": "tls://parent.workshop.example:4222",
+                     *         "code": 8241,
+                     *         "fault_code": "com.prusa.fractal/JOIN_DENIED",
+                     *         "reason": "this server waits for an operator to approve it",
+                     *         "state": "denied"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["LinkInstance"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "leave-link": {
+        parameters: {
+            query?: {
+                /** @description Make every check without writing anything. */
+                dry_run?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The operator-chosen name of the link. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "accepting": false,
+                     *       "enabled": true,
+                     *       "kind": "link",
+                     *       "listeners": [],
+                     *       "mode": "child",
+                     *       "module_version": "1.0.0",
+                     *       "name": "parent",
+                     *       "node_id": "6f1c0a2d5b8e4711",
+                     *       "nodes": [],
+                     *       "procedure": {
+                     *         "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                     *         "container": false,
+                     *         "may_configure": true,
+                     *         "step": "not_configured"
+                     *       },
+                     *       "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
+                     *       "running": true,
+                     *       "type": "com.github.aux.prusa3d.fractal/fractal"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["LinkInstance"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18802,6 +19724,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "mode": "parent",
+                     *       "module_version": "1.0.0",
                      *       "name": "parent",
                      *       "node_id": "6f1c0a2d5b8e4711",
                      *       "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -18818,6 +19741,35 @@ export interface operations {
                      *           "role": "child"
                      *         }
                      *       ],
+                     *       "procedure": {
+                     *         "address": "workshop.example",
+                     *         "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                     *         "container": true,
+                     *         "may_configure": true,
+                     *         "parent_access": "all",
+                     *         "ports": [
+                     *           {
+                     *             "name": "join",
+                     *             "port": 4222,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below asks to join here"
+                     *           },
+                     *           {
+                     *             "name": "messages",
+                     *             "port": 7422,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below keeps its connection open here"
+                     *           },
+                     *           {
+                     *             "name": "files",
+                     *             "port": 8443,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below fetches the files of a print here"
+                     *           }
+                     *         ],
+                     *         "step": "connected",
+                     *         "tls": "auto"
+                     *       },
                      *       "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
                      *       "running": true,
                      *       "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -18913,6 +19865,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "mode": "parent",
+                     *       "module_version": "1.0.0",
                      *       "name": "parent",
                      *       "node_id": "6f1c0a2d5b8e4711",
                      *       "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -18929,6 +19882,35 @@ export interface operations {
                      *           "role": "child"
                      *         }
                      *       ],
+                     *       "procedure": {
+                     *         "address": "workshop.example",
+                     *         "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                     *         "container": true,
+                     *         "may_configure": true,
+                     *         "parent_access": "all",
+                     *         "ports": [
+                     *           {
+                     *             "name": "join",
+                     *             "port": 4222,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below asks to join here"
+                     *           },
+                     *           {
+                     *             "name": "messages",
+                     *             "port": 7422,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below keeps its connection open here"
+                     *           },
+                     *           {
+                     *             "name": "files",
+                     *             "port": 8443,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below fetches the files of a print here"
+                     *           }
+                     *         ],
+                     *         "step": "connected",
+                     *         "tls": "auto"
+                     *       },
                      *       "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
                      *       "running": true,
                      *       "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -19024,6 +20006,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "mode": "parent",
+                     *       "module_version": "1.0.0",
                      *       "name": "parent",
                      *       "node_id": "6f1c0a2d5b8e4711",
                      *       "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -19040,6 +20023,35 @@ export interface operations {
                      *           "role": "child"
                      *         }
                      *       ],
+                     *       "procedure": {
+                     *         "address": "workshop.example",
+                     *         "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                     *         "container": true,
+                     *         "may_configure": true,
+                     *         "parent_access": "all",
+                     *         "ports": [
+                     *           {
+                     *             "name": "join",
+                     *             "port": 4222,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below asks to join here"
+                     *           },
+                     *           {
+                     *             "name": "messages",
+                     *             "port": 7422,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below keeps its connection open here"
+                     *           },
+                     *           {
+                     *             "name": "files",
+                     *             "port": 8443,
+                     *             "protocol": "tcp",
+                     *             "purpose": "a server below fetches the files of a print here"
+                     *           }
+                     *         ],
+                     *         "step": "connected",
+                     *         "tls": "auto"
+                     *       },
                      *       "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
                      *       "running": true,
                      *       "type": "com.github.aux.prusa3d.fractal/fractal",

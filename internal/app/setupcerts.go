@@ -170,7 +170,7 @@ func writeCertificates(folder string, hosts []string, now time.Time) (httpapi.Se
 		{webCertFile, webKeyFile},
 		{printerCertFile, printerKeyFile},
 	} {
-		certPEM, leafKeyPEM, leafErr := newLeaf(caCert, caKey, hosts, now)
+		certPEM, leafKeyPEM, leafErr := newLeaf(caCert, caKey, hosts, now, now.Add(leafLifetime))
 		if leafErr != nil {
 			return httpapi.SetupCertificates{}, leafErr
 		}
@@ -253,7 +253,7 @@ func newAuthority(now time.Time) (*ecdsa.PrivateKey, *x509.Certificate, []byte, 
 // in the printer's firmware matches an address hostname against DNS names
 // only.
 func newLeaf(
-	caCert *x509.Certificate, caKey *ecdsa.PrivateKey, hosts []string, now time.Time,
+	caCert *x509.Certificate, caKey *ecdsa.PrivateKey, hosts []string, now, expires time.Time,
 ) ([]byte, []byte, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -269,7 +269,7 @@ func newLeaf(
 		SerialNumber:          serial,
 		Subject:               pkix.Name{Organization: []string{"Prusa Connect"}, CommonName: hosts[0]},
 		NotBefore:             now.Add(-backdate),
-		NotAfter:              now.Add(leafLifetime),
+		NotAfter:              expires,
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,

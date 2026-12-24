@@ -27,6 +27,23 @@ type instanceReader interface {
 	Supervising(ref.Kind) map[ref.Ref]*supervisor.Instance[any]
 }
 
+// answeringLink is what one running link reports, and false while it does not
+// answer. A module answers with an empty status until its transport reports,
+// and every report of the transport names this server.
+func answeringLink(ctx context.Context, host instanceReader, instance ref.Ref) (linkapi.Status, bool) {
+	runner, supervised := host.Supervising(ref.KindLink)[instance]
+	if !supervised {
+		return linkapi.Status{}, false
+	}
+
+	reading, err := readLink(ctx, runner)
+	if err != nil || reading.NodeID == "" {
+		return linkapi.Status{}, false
+	}
+
+	return reading, true
+}
+
 // linkResources is the configured inventory as the links surface reads it: the
 // resource store narrowed to the two reads, because the links surface writes no
 // declaration. Authorization is already resolved inside both calls, so a link
@@ -64,6 +81,10 @@ type linkStore struct {
 	// event hub requires. Two people deciding about two servers under one link
 	// at the same moment reach this from two request goroutines.
 	publish *sync.Mutex
+
+	// setup runs accept, join, leave and access. Nil is a caller with no
+	// installer, which is a test, and the four operations then find no link.
+	setup *linkSetup
 }
 
 var _ httpapi.LinkStore = linkStore{}
@@ -93,7 +114,7 @@ func (s linkStore) ListLinks(ctx context.Context, principal string) (httpapi.Lin
 
 	items := make([]httpapi.LinkInstance, 0, len(listing.Items))
 	for _, declared := range listing.Items {
-		items = append(items, projectLink(ctx, declared, running))
+		items = append(items, s.project(ctx, principal, declared, running))
 	}
 
 	slices.SortFunc(items, func(a, b httpapi.LinkInstance) int {
@@ -114,10 +135,79 @@ func (s linkStore) GetLink(ctx context.Context, principal, name string) (httpapi
 
 	declared, err := s.resources.Get(ctx, principal, instance)
 	if err != nil {
+		if absent, offered := s.setup.absent(ctx, principal, instance, err); offered {
+			return absent, nil
+		}
+
 		return httpapi.LinkInstance{}, err
 	}
 
-	return projectLink(ctx, declared, s.host.Supervising(ref.KindLink)), nil
+	return s.project(ctx, principal, declared, s.host.Supervising(ref.KindLink)), nil
+}
+
+// AcceptLinks sets this server up to take other servers under it.
+func (s linkStore) AcceptLinks(
+	ctx context.Context, principal, name string, request httpapi.LinkAccept, dryRun bool,
+) (httpapi.LinkInstance, error) {
+	return s.arrange(ctx, principal, name, dryRun, func() (linkPlan, error) {
+		return s.setup.accept(ctx, principal, request, dryRun)
+	})
+}
+
+// JoinLink puts this server under another one.
+func (s linkStore) JoinLink(
+	ctx context.Context, principal, name string, request httpapi.LinkJoin, dryRun bool,
+) (httpapi.LinkInstance, error) {
+	return s.arrange(ctx, principal, name, dryRun, func() (linkPlan, error) {
+		return s.setup.join(ctx, principal, request, dryRun)
+	})
+}
+
+// LeaveLink takes this server out of the network it is in.
+func (s linkStore) LeaveLink(
+	ctx context.Context, principal, name string, dryRun bool,
+) (httpapi.LinkInstance, error) {
+	return s.arrange(ctx, principal, name, dryRun, func() (linkPlan, error) {
+		return s.setup.leave(ctx, principal, dryRun)
+	})
+}
+
+// SetLinkAccess changes what the server above may do with the printers of this
+// one.
+func (s linkStore) SetLinkAccess(
+	ctx context.Context, principal, name string, request httpapi.LinkAccess, dryRun bool,
+) (httpapi.LinkInstance, error) {
+	return s.arrange(ctx, principal, name, dryRun, func() (linkPlan, error) {
+		return s.setup.access(ctx, principal, request, dryRun)
+	})
+}
+
+// arrange runs one of the four operations and answers the link as get-link
+// does. A dry run changed nothing, so its answer is the link as it stands with
+// what the real call would add to the procedure.
+func (s linkStore) arrange(
+	ctx context.Context, principal, name string, dryRun bool, operate func() (linkPlan, error),
+) (httpapi.LinkInstance, error) {
+	instance, err := linkRef(name)
+	if err != nil {
+		return httpapi.LinkInstance{}, err
+	}
+
+	if s.setup == nil || instance != s.setup.instance {
+		return httpapi.LinkInstance{}, httpfault.ResourceNotFound(instance.String())
+	}
+
+	plan, err := operate()
+	if err != nil {
+		return httpapi.LinkInstance{}, err
+	}
+
+	link, err := s.GetLink(ctx, principal, name)
+	if err == nil && dryRun {
+		s.setup.preview(link.Procedure, plan)
+	}
+
+	return link, err
 }
 
 // linkRef names one link. A name the naming rule refuses is answered the way a
@@ -224,7 +314,7 @@ func (s linkStore) decide(
 
 	s.record(ctx, instance, decided, principal, node)
 
-	return projectLink(ctx, declared, running), nil
+	return s.project(ctx, principal, declared, running), nil
 }
 
 // record publishes the decision a person made about one server.
@@ -316,7 +406,7 @@ func linkFailed(instance ref.Ref, err error) error {
 	return httpfault.LinkNotAnswering(instance.String(), reason, reason)
 }
 
-// projectLink builds the API body of one link from its declaration and, when
+// project builds the API body of one link from its declaration and, when
 // the link runs, from its status. A link that is disabled, that is
 // restarting, or whose target answers no call gets the fields of the
 // declaration alone. The status fields are then absent from the JSON and not
@@ -326,8 +416,9 @@ func linkFailed(instance ref.Ref, err error) error {
 // and no listeners, and the call returns no error. A listing reads every link
 // the caller may see, and one link that does not answer must not fail the
 // whole listing.
-func projectLink(
+func (s linkStore) project(
 	ctx context.Context,
+	principal string,
 	declared httpapi.ResourceInstance,
 	running map[ref.Ref]*supervisor.Instance[any],
 ) httpapi.LinkInstance {
@@ -340,6 +431,10 @@ func projectLink(
 		Listeners: []httpapi.LinkListener{},
 	}
 
+	if declared.Module != nil {
+		out.ModuleVersion = declared.Module.Version
+	}
+
 	instance, err := ref.New(ref.KindLink, declared.Name)
 	if err != nil {
 		return out
@@ -347,10 +442,30 @@ func projectLink(
 
 	runner, supervised := running[instance]
 	if !supervised {
+		s.setup.describe(ctx, principal, declared, nil, &out)
+
 		return out
 	}
 
-	reading, err := supervisor.Call(ctx, runner, "status",
+	reading, err := readLink(ctx, runner)
+	if err != nil {
+		out.Running = !errors.Is(err, errNotAReadableLink)
+		s.setup.describe(ctx, principal, declared, nil, &out)
+
+		return out
+	}
+
+	out.Running = true
+	out = fillLink(out, reading)
+	s.setup.tellKinds(ctx, out.Nodes)
+	s.setup.describe(ctx, principal, declared, &reading, &out)
+
+	return out
+}
+
+// readLink asks a running link for its status.
+func readLink(ctx context.Context, runner *supervisor.Instance[any]) (linkapi.Status, error) {
+	return supervisor.Call(ctx, runner, "status",
 		func(callCtx context.Context, target any) (linkapi.Status, error) {
 			link, ok := readableLinkOf(target)
 			if !ok {
@@ -359,15 +474,6 @@ func projectLink(
 
 			return link.Status(callCtx)
 		})
-	if err != nil {
-		out.Running = !errors.Is(err, errNotAReadableLink)
-
-		return out
-	}
-
-	out.Running = true
-
-	return fillLink(out, reading)
 }
 
 // errNotAReadableLink reports a running link whose target has no Call method,

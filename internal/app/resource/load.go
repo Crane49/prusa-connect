@@ -106,6 +106,9 @@ type overlayFile struct {
 	// API is the browser origins a person added in the web app. It is absent
 	// until somebody stores a list.
 	API *overlayAPI `json:"api,omitempty"`
+	// LinkParent is what a join allowed the server above to do. It is absent
+	// on a server no join set up.
+	LinkParent *LinkParent `json:"link_parent,omitempty"`
 	// Databases are the modules' own databases that no declaration grants. A
 	// removal leaves one, and so does an update that moved the module's data
 	// to another place. They stay until the operator purges them.

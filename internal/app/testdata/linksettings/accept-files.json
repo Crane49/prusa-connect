@@ -1,0 +1,27 @@
+{
+  "accept": {
+    "advertise": "tls://hq.example:7422",
+    "ask_first": true,
+    "client_listen": "0.0.0.0:4222",
+    "leaf_listen": "0.0.0.0:7422",
+    "verification": "tofu"
+  },
+  "data_dir": "/config/config.d/module-data/fractal",
+  "files": {
+    "allow_cleartext_parent": false,
+    "base_url": "https://hq.example:8443"
+  },
+  "node_id": "hq",
+  "shadow": {
+    "patterns": [
+      "*"
+    ]
+  },
+  "tls": {
+    "ca_files": [
+      "/etc/prusa/ca.crt"
+    ],
+    "cert_file": "/etc/prusa/link.crt",
+    "key_file": "/etc/prusa/link.key"
+  }
+}

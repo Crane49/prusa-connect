@@ -38,6 +38,9 @@ regexes = [
   # and the part of it generic-api-key captures when gitleaks splits a file there
   '''^01K4C9YF2PS9V4YQF1N5KGH8ZB$''',
   '''^01K4C9YF2PS9V4YQF1$''',
+  # the public key of the link in the OpenAPI example (exampleslinks.go), copied
+  # into every generated file
+  '''^6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60$''',
   # the app pairing access_token of the OpenAPI example (examplescredentials.go),
   # copied into every generated file, the part of it generic-api-key captures,
   # and its header segment on a line of its own

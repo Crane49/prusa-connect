@@ -37,7 +37,11 @@ func exampleDataServer(t *testing.T) *Server {
 	cfg.Version = health["version"].(string)        //nolint:forcetypeassert // the sample's own literal
 	cfg.InstanceID = health["instance_id"].(string) //nolint:forcetypeassert // the sample's own literal
 	cfg.Endpoints = exampleEndpoints{items: sampled[[]ConnectorEndpoint](t, "list-connector-endpoints", "items")}
-	cfg.Links = &exampleLinks{items: sampled[[]LinkInstance](t, "list-links", "items")}
+	cfg.Links = &exampleLinks{
+		items:  sampled[[]LinkInstance](t, "list-links", "items"),
+		joined: exampleJoiningLink(),
+		left:   exampleLinkAlone(),
+	}
 	cfg.Discovery = &fakeDiscovery{
 		hidden: true, nearby: sampled[[]NearbyPrinter](t, "list-nearby-printers", "items"),
 		described: hiddenWorkshopServer(),

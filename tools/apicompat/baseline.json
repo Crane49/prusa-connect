@@ -465,7 +465,7 @@
             "type": "boolean"
           },
           "max_upload_bytes": {
-            "description": "The largest file, in bytes, this server's storages take in one upload. It is core.api.max_upload_size, so a page can refuse a larger file before sending it.",
+            "description": "The largest file, in bytes, this server takes in one upload, to a storage or straight to a printer. It is core.api.max_upload_size, so a page can refuse a larger file before sending it.",
             "format": "int64",
             "readOnly": true,
             "type": "integer"
@@ -1272,6 +1272,17 @@
           "name": {
             "description": "The name the camera was added under, which is its device id.",
             "type": "string"
+          },
+          "rotation": {
+            "description": "How far clockwise to turn the camera's picture when it is drawn, in degrees. The frames themselves are not turned. Absent is 0.",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "format": "int64",
+            "type": "integer"
           },
           "serving": {
             "description": "Whether the camera is ready right now. A camera that is not serving is listed and answers no frame.",
@@ -2682,6 +2693,10 @@
             "description": "The serial number it reported. A printer that reported none is rendered under its unit_uid instead, because a blank field names no machine and the unit id is what such a printer is told apart by. Read unit_uid beside it to see which of the two this is.",
             "type": "string"
           },
+          "source": {
+            "$ref": "#/components/schemas/DeviceSource",
+            "description": "Present on a printer that another server holds and a link module shows here. Absent on a printer connected to this server."
+          },
           "state": {
             "additionalProperties": true,
             "description": "The addressable state tree, keyed by path.",
@@ -3059,7 +3074,8 @@
               "state",
               "model",
               "severity",
-              "tag"
+              "tag",
+              "source"
             ],
             "type": "string"
           },
@@ -3290,13 +3306,18 @@
             "type": "string"
           },
           "path": {
-            "description": "The file on the machine's own storage, as the machine spells it.",
+            "description": "The file on the machine's own storage, as the machine's driver names it for a print start. A Buddy printer reports a file on a FAT drive by its short file name (for example /usb/PART~1.GCO), and another file can take that name later. So its driver ends the path in the file's long name. It keeps the short name when the long name is not a plain file name, or when the long path is over the 103 bytes the printer takes. A row keeps the path it was written with.",
             "type": "string"
           },
           "progress": {
             "description": "How far the print had got when this row was last written, in whole percent. A print that finished reads 100 and one that was interrupted keeps the figure it was interrupted at.",
             "format": "double",
             "type": "number"
+          },
+          "size": {
+            "description": "The file's length in bytes, as the machine reported it with the path. With the shown name it names the file: a page passes it to the picture and to the print start, so a file of another length at the path is not shown and not started. Absent for a machine that reports none and for a print recorded before this server kept it.",
+            "format": "int64",
+            "type": "integer"
           },
           "started": {
             "description": "When this server first saw the print.",
@@ -3388,7 +3409,7 @@
             ]
           },
           "path": {
-            "description": "The file on the machine's own storage, as the machine spells it. It is empty until the machine has said what it is printing.",
+            "description": "The file on the machine's own storage, as the machine's driver names it for a print start, the same path the jobs route reports. It is empty until the machine has said what it is printing.",
             "type": "string"
           },
           "progress": {
@@ -3749,7 +3770,7 @@
             "type": "boolean"
           },
           "path": {
-            "description": "The file on the printer, storage-prefixed and relative, such as usb/bracket.bgcode. With a storage it is where the file lands; without one it is the file that is printed.",
+            "description": "The file on the printer, storage-prefixed and relative, such as usb/bracket.bgcode. With a storage it is where the file lands; without one it is the file that is printed. Where a file lands, a path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused.",
             "maxLength": 1024,
             "type": "string"
           },
@@ -3757,10 +3778,23 @@
             "description": "With a storage, delete the file the printer holds at path before sending this one. Without it any file there other than this server's unchanged copy of the same stored file is refused with core.printer/FILE_NAME_TAKEN, so a page can ask the person first.",
             "type": "boolean"
           },
+          "size": {
+            "description": "Without a storage, the length in bytes the printer's file must have, such as the size a print's record carries. A file of another length and a file the printer reports as not found are refused with core.storage/FILE_NOT_FOUND and not started. Any other refusal from the printer is answered as the printer gave it. Refused together with storage.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "source": {
             "description": "The file's path inside that storage, relative to its root. Required with storage and refused without it. A temporary copy is deleted as it is for a send.",
             "maxLength": 1024,
             "type": "string"
+          },
+          "start_args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Further arguments of the start command, as text, beside the path this server names itself. They are the arguments send-device-command takes for core.command.start_print, and the printer's capabilities say which it takes: an argument named x is listed as core.command.start_print#x. One the printer does not list is refused with core.validation/ARGUMENT_UNKNOWN before anything is sent, and a value its driver refuses, such as a tool_mapping out of shape, with core.validation/ARGUMENT_MALFORMED. What a value means is the printer's driver's, and the driver's protocol page describes it: the Prusa xBuddy protocol page describes tool_mapping. Absent or empty, the printer starts the file as it does from its screen.",
+            "type": "object"
           },
           "storage": {
             "description": "The storage resource holding the file, by the name it is declared under in the resources block. Absent prints a file the machine already holds.",
@@ -3834,7 +3868,8 @@
               "state",
               "last_seen",
               "id",
-              "camera"
+              "camera",
+              "source"
             ],
             "type": "string"
           }
@@ -3842,6 +3877,30 @@
         "required": [
           "field",
           "default_order"
+        ],
+        "type": "object"
+      },
+      "DeviceSource": {
+        "additionalProperties": false,
+        "properties": {
+          "module": {
+            "description": "The link module instance that shows the printer here.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The server that holds the printer, as the names of the servers from this one down to it. On hq a printer of zabovresky below brno has the path brno, zabovresky. This server's own name is not in it.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "module",
+          "path"
         ],
         "type": "object"
       },
@@ -4230,7 +4289,7 @@
             "type": "string"
           },
           "source": {
-            "description": "The file's path inside that storage.",
+            "description": "The file's path inside that storage. Empty for a file an upload to the printer carried.",
             "type": "string"
           },
           "started_at": {
@@ -4243,7 +4302,7 @@
             "type": "string"
           },
           "storage": {
-            "description": "The storage resource the file came from.",
+            "description": "The storage resource the file came from. Empty for a file an upload to the printer carried.",
             "type": "string"
           },
           "transfer_id": {
@@ -4275,7 +4334,7 @@
             "type": "boolean"
           },
           "path": {
-            "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode.",
+            "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused.",
             "maxLength": 1024,
             "type": "string"
           },
@@ -5551,6 +5610,83 @@
         ],
         "type": "object"
       },
+      "LinkAccept": {
+        "additionalProperties": false,
+        "properties": {
+          "accept_cleartext": {
+            "description": "Has to be true when tls is off: anybody on the network between the servers can then read and change everything they send.",
+            "type": "boolean"
+          },
+          "address": {
+            "description": "The host name or the IP address the servers below reach this server at, with no port.",
+            "examples": [
+              "hq.example.com"
+            ],
+            "maxLength": 253,
+            "minLength": 1,
+            "type": "string"
+          },
+          "ask_first": {
+            "description": "Whether a person approves each new server. When left out, a server that already accepts others keeps what it has, and another one gets true.",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "tls": {
+            "description": "auto signs a certificate with this server's own authority. files takes the ones in tls_files. off encrypts nothing. When left out, the link keeps the encryption it has, and a link that neither accepts nor joins gets auto.",
+            "enum": [
+              "auto",
+              "files",
+              "off"
+            ],
+            "examples": [
+              "auto"
+            ],
+            "type": "string"
+          },
+          "tls_files": {
+            "$ref": "#/components/schemas/LinkTLSFilePaths",
+            "description": "The certificate files, required when tls is files and refused otherwise."
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
+      "LinkAccess": {
+        "additionalProperties": false,
+        "properties": {
+          "devices": {
+            "description": "The printers the server above may control, by id. Required when parent_access is selected and refused otherwise.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "parent_access": {
+            "description": "What the server above may do with the printers of this one: view only shows them, all controls every one including those added later, and selected controls the ones in devices.",
+            "enum": [
+              "view",
+              "all",
+              "selected"
+            ],
+            "examples": [
+              "selected"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent_access"
+        ],
+        "type": "object"
+      },
       "LinkCounters": {
         "additionalProperties": false,
         "properties": {
@@ -5615,6 +5751,35 @@
         ],
         "type": "object"
       },
+      "LinkInstall": {
+        "additionalProperties": false,
+        "properties": {
+          "module": {
+            "description": "The module path of the release this server offers.",
+            "examples": [
+              "github.com/prusa3d/fractal-link"
+            ],
+            "type": "string"
+          },
+          "requests": {
+            "$ref": "#/components/schemas/ModuleRequests",
+            "description": "What the release asks for, as the plan of an install answers it. listen holds the ports the module asks this server for. The ports a server below has to reach are in procedure.ports."
+          },
+          "version": {
+            "description": "The version of that release.",
+            "examples": [
+              "1.0.0"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "module",
+          "version",
+          "requests"
+        ],
+        "type": "object"
+      },
       "LinkInstance": {
         "additionalProperties": false,
         "properties": {
@@ -5632,6 +5797,13 @@
           "counters": {
             "$ref": "#/components/schemas/LinkCounters",
             "description": "What this link has handled since it started. Absent for a link that counts nothing, and absent while the link is not running. The counts start at zero again every time the link starts."
+          },
+          "declared_in_file": {
+            "description": "The configuration file of this server that declares the link. accept-link, join-link, leave-link and set-link-access answer LINK_DECLARED_IN_FILE for such a link, because the API never writes that file. Only the link fractal has it, and only for a caller with the rights those operations need.",
+            "examples": [
+              "/srv/prusa-connect/config/config.yaml"
+            ],
+            "type": "string"
           },
           "enabled": {
             "description": "Whether the supervisor starts this link.",
@@ -5668,6 +5840,13 @@
             ],
             "type": "string"
           },
+          "module_version": {
+            "description": "The version of the module release installed for this link. Present while the link does not run too. Absent for a link that is not an installed module.",
+            "examples": [
+              "1.0.0"
+            ],
+            "type": "string"
+          },
           "name": {
             "description": "The operator-chosen name, unique within the kind.",
             "examples": [
@@ -5699,6 +5878,10 @@
               "null"
             ]
           },
+          "procedure": {
+            "$ref": "#/components/schemas/LinkProcedure",
+            "description": "Where this link stands between accept-link, join-link, leave-link and set-link-access. Only the link those operations set up has it, so only fractal."
+          },
           "public_key": {
             "description": "This site's public identity key as text. The private half is on no path that reaches this value.",
             "type": "string"
@@ -5728,6 +5911,110 @@
           "accepting",
           "listeners",
           "nodes"
+        ],
+        "type": "object"
+      },
+      "LinkJoin": {
+        "additionalProperties": false,
+        "properties": {
+          "accept_cleartext": {
+            "description": "Has to be true when tls is off: anybody on the network between the servers can then read and change everything they send.",
+            "type": "boolean"
+          },
+          "address": {
+            "description": "The host name or the IP address of the server above, with a port when it is not 4222.",
+            "examples": [
+              "hq.example.com"
+            ],
+            "maxLength": 260,
+            "minLength": 1,
+            "type": "string"
+          },
+          "devices": {
+            "description": "The printers the server above may control, by id. Required when parent_access is selected and refused otherwise.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "files_port": {
+            "description": "The port files of the server above, for the check of a dry run. 8443 when left out. The real call does not use it either.",
+            "examples": [
+              8443
+            ],
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "fingerprint": {
+            "description": "The fingerprint a dry run answered as parent_fingerprint, after a person compared it with the one the server above shows. Required when tls is auto, and this server trusts no other authority.",
+            "examples": [
+              "B7:1D:44:E9:80:36:5A:CF:12:6B:F8:93:0E:A5:7C:21:D6:4F:88:3B:C0:59:E2:17:6A:9D:34:FB:05:78:AE:62"
+            ],
+            "maxLength": 128,
+            "type": "string"
+          },
+          "messages_port": {
+            "description": "The port messages of the server above, for the check of a dry run. 7422 when left out. The server above names the port itself once this one has joined, so the real call does not use it.",
+            "examples": [
+              7422
+            ],
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "The name of this server in the network, unique under the server above. Letters, digits, underscores and hyphens, not starting with a hyphen.",
+            "examples": [
+              "workshop"
+            ],
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
+            "type": "string"
+          },
+          "parent_access": {
+            "description": "What the server above may do with the printers of this one: view only shows them, all controls every one including those added later, and selected controls the ones in devices. When left out, a join of the same address again keeps what was decided for it, and any other join gets view.",
+            "enum": [
+              "view",
+              "all",
+              "selected"
+            ],
+            "examples": [
+              "view"
+            ],
+            "type": "string"
+          },
+          "replace_place": {
+            "description": "Gives up the place this server has in a network and takes the new one. Without it such a server is refused.",
+            "type": "boolean"
+          },
+          "tls": {
+            "description": "auto signs a certificate with this server's own authority. files takes the ones in tls_files. off encrypts nothing. When left out, the link keeps the encryption it has, and a link that neither accepts nor joins gets auto.",
+            "enum": [
+              "auto",
+              "files",
+              "off"
+            ],
+            "examples": [
+              "auto"
+            ],
+            "type": "string"
+          },
+          "tls_files": {
+            "$ref": "#/components/schemas/LinkTLSFilePaths",
+            "description": "The certificate files, required when tls is files and refused otherwise."
+          }
+        },
+        "required": [
+          "address",
+          "name"
         ],
         "type": "object"
       },
@@ -5842,10 +6129,26 @@
             "description": "Whether the connection to the node is open right now.",
             "type": "boolean"
           },
+          "expires_at": {
+            "description": "When the request of a pending node is removed from the list, unless the node asks again before. A node that still wants to join asks again by itself, and each time moves this. Absent on any other admission, and on a link that does not report when the node last asked.",
+            "format": "date-time",
+            "type": "string"
+          },
           "id": {
             "description": "The node's identity in the network.",
             "examples": [
               "6f1c0a2d5b8e4711"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "description": "Whether the node is another server or a printer connected to this one, which has a node of its own in the network. The id does not say it, because a person may name a server like a printer. Absent when this server could not read which printers it has.",
+            "enum": [
+              "server",
+              "printer"
+            ],
+            "examples": [
+              "server"
             ],
             "type": "string"
           },
@@ -5887,6 +6190,229 @@
           "role",
           "admission",
           "alive"
+        ],
+        "type": "object"
+      },
+      "LinkPort": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "What the port is, for a page to key its own words by.",
+            "enum": [
+              "join",
+              "messages",
+              "files"
+            ],
+            "examples": [
+              "join"
+            ],
+            "type": "string"
+          },
+          "port": {
+            "description": "The port number.",
+            "examples": [
+              4222
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "protocol": {
+            "description": "The transport protocol.",
+            "examples": [
+              "tcp"
+            ],
+            "type": "string"
+          },
+          "purpose": {
+            "description": "What a server below needs the port for.",
+            "examples": [
+              "a server below asks to join here"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "protocol",
+          "port",
+          "purpose"
+        ],
+        "type": "object"
+      },
+      "LinkProcedure": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "What to enter as the address on a server that joins this one. Absent while this server accepts none.",
+            "examples": [
+              "hq.example.com"
+            ],
+            "type": "string"
+          },
+          "authority_fingerprint": {
+            "description": "The SHA-256 fingerprint of the certificate authority this server signs its link certificate with. A person compares it with what a joining server shows. Absent before the first accept or join.",
+            "examples": [
+              "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F"
+            ],
+            "type": "string"
+          },
+          "container": {
+            "description": "Whether this server runs in a container, so the ports have to be published on the machine it runs on.",
+            "type": "boolean"
+          },
+          "devices": {
+            "description": "The printers the server above may control while parent_access is selected, by id, for a client to change the list and send it back. It leaves out a printer the caller does not administer and one this server no longer has. Absent when none is left.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "install": {
+            "$ref": "#/components/schemas/LinkInstall",
+            "description": "The module the real call would install, with everything it asks for. The real call grants all of it. Only a dry run of accept or join answers it, and only when the module is missing or was installed without an approval."
+          },
+          "may_configure": {
+            "description": "Whether the caller has the rights accept-link, join-link, leave-link and set-link-access need. An operation can still refuse a request for another reason, such as a link declared in the configuration file.",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "parent_access": {
+            "description": "What this server allows the server above to do with its printers. Absent when no join-link or set-link-access decided it for the server above.",
+            "enum": [
+              "view",
+              "all",
+              "selected"
+            ],
+            "examples": [
+              "view"
+            ],
+            "type": "string"
+          },
+          "parent_fingerprint": {
+            "description": "The same fingerprint as the server above presents it. Only a dry run of join answers it, and join takes it back as fingerprint.",
+            "examples": [
+              "B7:1D:44:E9:80:36:5A:CF:12:6B:F8:93:0E:A5:7C:21:D6:4F:88:3B:C0:59:E2:17:6A:9D:34:FB:05:78:AE:62"
+            ],
+            "type": "string"
+          },
+          "ports": {
+            "description": "The ports a server below has to reach on this one. Absent while this server accepts none. This server does not test them from outside.",
+            "items": {
+              "$ref": "#/components/schemas/LinkPort"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Why the link is at this step, for a person to read. Absent when there is nothing to add.",
+            "examples": [
+              "the server waits for an administrator to approve it"
+            ],
+            "type": "string"
+          },
+          "refusal": {
+            "description": "What the server above answered while uplink.state is denied: waiting for an administrator to approve this server, removed when it revoked this one, collision when another server has the name, credential when it did not accept join.credential, unavailable when it can take no server now, and other. Absent while nothing is refused.",
+            "enum": [
+              "waiting",
+              "removed",
+              "credential",
+              "collision",
+              "unavailable",
+              "other"
+            ],
+            "examples": [
+              "waiting"
+            ],
+            "type": "string"
+          },
+          "resets": {
+            "description": "The settings of the link the real call would remove, by name, because they would undo what it decides. command_principal is the only one: with another value than node, a command from the server above has the rights of the module, and parent_access does not limit it. Only a dry run of join or set-link-access answers it.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "step": {
+            "description": "Where this server is on its way under the server above. not_configured is a server that names none, so a server at the top of the network reads it too.",
+            "enum": [
+              "not_configured",
+              "joining",
+              "waiting_for_approval",
+              "connected",
+              "unreachable",
+              "refused"
+            ],
+            "examples": [
+              "waiting_for_approval"
+            ],
+            "type": "string"
+          },
+          "tls": {
+            "description": "How the link encrypts its connections: auto with a certificate of this server's own authority, files with certificate files a person named, off not at all. accept and join keep it when the request leaves tls out. The answer never names the files. Absent while this server neither accepts nor joins.",
+            "enum": [
+              "auto",
+              "files",
+              "off"
+            ],
+            "examples": [
+              "auto"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "may_configure",
+          "container"
+        ],
+        "type": "object"
+      },
+      "LinkTLSFilePaths": {
+        "additionalProperties": false,
+        "properties": {
+          "authority": {
+            "description": "The absolute path of the certificate authority that signed the certificates of both servers, in PEM.",
+            "examples": [
+              "/etc/prusa/ca.crt"
+            ],
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "certificate": {
+            "description": "The absolute path of the certificate this server presents, in PEM. It also has to cover the address the link listens on, because the link connects to itself there: 0.0.0.0 on a server that accepts others, and 127.0.0.1 on one that does not.",
+            "examples": [
+              "/etc/prusa/link.crt"
+            ],
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "key": {
+            "description": "The absolute path of its private key, in PEM.",
+            "examples": [
+              "/etc/prusa/link.key"
+            ],
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "certificate",
+          "key",
+          "authority"
         ],
         "type": "object"
       },
@@ -6834,7 +7360,7 @@
             "type": "string"
           },
           "withheld": {
-            "description": "What an install made with approve could not give the module: each permission no grant was written for, one per line. That is a permission the organization cannot confer on a module. The module cannot take it as itself, and may still ask access.check whether a person holds it. Write that grant on a printer by hand, or leave the module without it. Empty without approve.",
+            "description": "What an install made with approve could not give the module: each permission no grant was written for and nothing else authorizes, one per line. That is a permission the organization cannot confer on a module. The module cannot take it as itself, and may still ask access.check whether a person holds it. An administrator may write that grant on a printer, or leave the module without it. A module offering a camera type is not withheld operate, because a camera of its own type authorizes it with no grant. Empty without approve.",
             "items": {
               "type": "string"
             },
@@ -7199,7 +7725,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Where that release's bytes are, which an install passes back as from.",
+            "description": "Where that release's bytes are. An install takes the address from this row by module and version, and from, when a request sends it, must equal this value.",
             "type": "string"
           },
           "staged_routes": {
@@ -7597,7 +8123,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Where that release's bytes are, which an install passes back as from.",
+            "description": "Where that release's bytes are. An install takes the address from this row by module and version, and from, when a request sends it, must equal this value.",
             "type": "string"
           },
           "staged_routes": {
@@ -7706,6 +8232,10 @@
       "ModuleRelease": {
         "additionalProperties": false,
         "properties": {
+          "allow_downgrade": {
+            "description": "Whether to replace an installed module with an older release. Without it an install of a release older than the installed one is refused with MODULE_DOWNGRADE_REFUSED.",
+            "type": "boolean"
+          },
           "approve": {
             "description": "Whether to write the permissions and the events the manifest asks for and switch the instance on. Without it the module is installed, switched off, and the answer says what it asked for.",
             "type": "boolean"
@@ -7733,7 +8263,7 @@
             "description": "With approve, the requests the page showed the operator before they approved, usually copied from the index row. An install whose manifest asks for anything beyond them is refused with MODULE_REQUESTS_CHANGED and nothing is written. Omitted, only a marketplace install is held, to what the marketplace lists for the release."
           },
           "from": {
-            "description": "Where the bytes are: an https URL of the release archive, which takes sha256, or a directory or .tar.gz on this server's own filesystem. Omitted, the release is the one the configured marketplace offers for this module and version, fetched from where it says and checked against its digest. Fetching a release from a repository by tag is not in this build.",
+            "description": "The address of the release as the catalogue lists it, which is the source of the module's row in the index. Optional: this server takes the address from its own catalogue, the local index and core.modules_local first and then the marketplace, by module and version. A request that names another address is refused with MODULE_SOURCE_NOT_LISTED.",
             "maxLength": 2048,
             "minLength": 1,
             "type": "string"
@@ -7774,13 +8304,13 @@
             "type": "object"
           },
           "sha256": {
-            "description": "The SHA-256 of the .tar.gz, as 64 hex digits. Required when from is a URL: a fetched release whose bytes hash to anything else is refused before it is unpacked. Ignored for a path on this server, whose checksums.txt is verified instead.",
+            "description": "The SHA-256 of the .tar.gz as the catalogue lists it, as 64 hex digits. Optional: this server takes the digest from its own catalogue. A digest that differs from the row's is refused with MODULE_SOURCE_NOT_LISTED. A row that lists none leaves nothing to compare, so the digest in the request is not used.",
             "maxLength": 64,
             "pattern": "^[0-9a-fA-F]{64}$",
             "type": "string"
           },
           "version": {
-            "description": "The release to accept, in the range grammar a module author already writes: 1.2.3 names one release, ^1.2.0 names a set, * takes whatever the manifest says. The manifest is held to it.",
+            "description": "The release to accept, in the range grammar a module author already writes: 1.2.3 names one release, ^1.2.0 names a set, * takes whatever the manifest says. The manifest is held to it. A row of the local index that states a version matches it exactly, so a range applies only to an index.json row that states none. A core.modules_local release always has the version its manifest states.",
             "maxLength": 128,
             "minLength": 1,
             "type": "string"
@@ -8126,6 +8656,10 @@
             "description": "The entry to move, relative to the storage root.",
             "maxLength": 1024,
             "type": "string"
+          },
+          "replace": {
+            "description": "Replace the file already at to. Without it, a target that holds a file is refused with 409 core.storage/FILE_NAME_TAKEN. A folder is never replaced: a target that holds one is refused with 409 core.storage/FOLDER_NAME_TAKEN, replace or not.",
+            "type": "boolean"
           },
           "to": {
             "description": "Where it should be, relative to the same storage root.",
@@ -8861,6 +9395,83 @@
         ],
         "type": "object"
       },
+      "PrinterAddressHost": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "An IPv4 address of this machine.",
+            "examples": [
+              "192.168.1.10"
+            ],
+            "type": "string"
+          },
+          "interface": {
+            "description": "The name the operating system gives the network interface that holds the address.",
+            "examples": [
+              "eth0"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "description": "What the interface is: network for a LAN or Wi-Fi adapter a printer may be on, virtual for a host-only network of a container or a virtual machine, tunnel for a VPN or an overlay.",
+            "enum": [
+              "network",
+              "virtual",
+              "tunnel"
+            ],
+            "type": "string"
+          },
+          "origin": {
+            "description": "The origin a printer dials at this address: the scheme and port of the listener printers use, which is their own when they have one and the API's otherwise. Absent when that listener does not answer at this address: it is bound to another address or to loopback, or its port is not fixed.",
+            "examples": [
+              "http://192.168.1.10:8080"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "interface",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "PrinterAddressState": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The origin printers dial, such as http://192.168.1.50:8080. Absent when none is stored, and the page then uses the address it was opened at or the first of hosts.",
+            "type": "string"
+          },
+          "contained": {
+            "description": "True when this server runs in a container whose addresses are its own, so none of its addresses is one a printer can reach and hosts is empty.",
+            "type": "boolean"
+          },
+          "hosts": {
+            "description": "The IPv4 addresses of this machine on the networks it is up on, best first, each with the interface that holds it. Read at every request. Empty when the server runs in a container.",
+            "items": {
+              "$ref": "#/components/schemas/PrinterAddressHost"
+            },
+            "type": "array"
+          },
+          "source": {
+            "description": "Where address comes from: operator_file for core.frontend.printer_address in the configuration file, settings for the value stored through this API, setup for the file the setup wizard wrote, and automatic when none is stored. Only settings and automatic can be changed through this API.",
+            "enum": [
+              "operator_file",
+              "settings",
+              "setup",
+              "automatic"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "hosts",
+          "contained"
+        ],
+        "type": "object"
+      },
       "PrinterCommand": {
         "additionalProperties": false,
         "properties": {
@@ -8870,6 +9481,13 @@
             },
             "description": "Argument values as text, checked against the capability descriptor before sending.",
             "type": "object"
+          },
+          "await_end_ms": {
+            "description": "Answer when the printer reports that the command ended, waiting at most this many milliseconds once the printer accepted it. Absent or 0 answers when the printer accepts the command, as before. A printer that ends a G-code command later than it accepts it is then answered by that end: a success is ok true, a failure is a problem document with core.printer/COMMAND_FAILED. A wait that runs out, or one this server's request timeout cuts short, answers ok true and running true: the printer may still be carrying the command out, so do not send it again; read the printer's state instead. A printer whose driver cannot say when a command ends refuses with core.printer/COMMAND_END_NOT_REPORTED, and nothing is sent.",
+            "format": "int64",
+            "maximum": 60000,
+            "minimum": 0,
+            "type": "integer"
           },
           "key": {
             "description": "The caller's idempotency key, scoped to this printer. While a command sent under this key is still running, a second request carrying it is not sent to the printer again: it is answered with the first one's command_id and duplicate true. An empty key is not deduplicated. It is not remembered across a restart of this server, and it is not a queue: a command that must survive an outage is desired state, reconciled when the printer reconnects.",
@@ -8892,7 +9510,7 @@
         "additionalProperties": false,
         "properties": {
           "completed": {
-            "description": "How many lines the printer accepted, counting from the first.",
+            "description": "How many lines the printer accepted, counting from the first. With await_end_ms, how many it reported finished.",
             "format": "int64",
             "type": "integer"
           },
@@ -8921,6 +9539,13 @@
       "PrinterGCodeRequest": {
         "additionalProperties": false,
         "properties": {
+          "await_end_ms": {
+            "description": "Wait for the printer to report that each line ended before sending the next, at most this many milliseconds per line once the printer accepted it. Absent or 0 moves on when the printer accepts a line, as before. With it, accepted means the printer reported the line finished, a line the printer took and could not finish is refused with core.printer/COMMAND_FAILED, and a line whose end was not reported in time is running and stops the run: the printer may still be carrying it out, so do not send it again. This server's request timeout bounds the whole run. A printer whose driver cannot say when a command ends refuses the first line with core.printer/COMMAND_END_NOT_REPORTED, and nothing is sent.",
+            "format": "int64",
+            "maximum": 60000,
+            "minimum": 0,
+            "type": "integer"
+          },
           "force": {
             "description": "Run each command out of band, ahead of the print queue.",
             "type": "boolean"
@@ -8967,11 +9592,12 @@
             "type": "string"
           },
           "status": {
-            "description": "accepted, refused, or not_attempted for a line after the one that stopped the run.",
+            "description": "accepted, refused, not_attempted for a line after the one that stopped the run, or running for a line whose end the request waited for and did not hear in time.",
             "enum": [
               "accepted",
               "refused",
-              "not_attempted"
+              "not_attempted",
+              "running"
             ],
             "type": "string"
           }
@@ -9017,6 +9643,14 @@
           },
           "ok": {
             "description": "Whether the printer accepted the command.",
+            "type": "boolean"
+          },
+          "pending": {
+            "description": "True when the printer took the command and is still carrying it out, such as a filament load that waits for a person at the printer. ok is true, and how the command ended is in its record, read under command_id, once its status is set.",
+            "type": "boolean"
+          },
+          "running": {
+            "description": "True when the request asked to wait for the command's end (await_end_ms) and the wait ran out before the printer reported it. The printer accepted the command and may still be carrying it out, so do not send it again: read the printer's state to learn when it is done.",
             "type": "boolean"
           },
           "substituted": {
@@ -9774,7 +10408,7 @@
             ]
           },
           "device_upload_action": {
-            "description": "A choice in the question a file dropped on a printer's page asks. The action runs once the copy is on its way.",
+            "description": "A choice for a file dropped on a printer's page. It runs once a copy is on its way, or once a file sent straight lands.",
             "items": {
               "$ref": "#/components/schemas/ResourceAction"
             },
@@ -11151,7 +11785,7 @@
             "type": "string"
           },
           "source": {
-            "description": "The file's path inside that storage.",
+            "description": "The file's path inside that storage. Empty for a file an upload to the printer carried.",
             "type": "string"
           },
           "started_at": {
@@ -11168,7 +11802,7 @@
             "type": "string"
           },
           "storage": {
-            "description": "The storage resource the file came from.",
+            "description": "The storage resource the file came from. Empty for a file an upload to the printer carried.",
             "type": "string"
           },
           "transfer_id": {
@@ -11455,6 +12089,46 @@
         ],
         "type": "object"
       },
+      "SetNodeControlInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "description": "Whether that server may control this printer.",
+            "type": "boolean"
+          },
+          "node": {
+            "description": "The server above, as the node principal node:\u003cid\u003e.",
+            "examples": [
+              "node:hq"
+            ],
+            "maxLength": 191,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "allowed"
+        ],
+        "type": "object"
+      },
+      "SetPrinterAddressInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The origin printers dial: an http or https scheme, a host and an optional port, with no path. Empty stores that the address follows the server, and replaces a value from the setup wizard's file.",
+            "examples": [
+              "http://192.168.1.50:8080"
+            ],
+            "maxLength": 253,
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
       "SetTagsInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -11683,6 +12357,10 @@
             "$ref": "#/components/schemas/SetupFile",
             "description": "The operator's file. A key it sets wins over the wizard."
           },
+          "contained": {
+            "description": "Whether this server runs in a container whose addresses are its own, such as a bridge network's. No entry of hosts is then an address a printer can reach. Absent means false.",
+            "type": "boolean"
+          },
           "hosts": {
             "description": "The names and addresses this machine answers on, which a certificate the wizard makes is likely to need.",
             "items": {
@@ -11892,6 +12570,10 @@
             "maxLength": 1024,
             "type": "string"
           },
+          "read_printers": {
+            "description": "Whether the person allowed the sink to read every printer, which is what lets it send their state. Without it the sink is declared and is granted nothing.",
+            "type": "boolean"
+          },
           "url": {
             "description": "The broker, such as tcp://broker.local:1883. ssl:// or mqtts:// connects over TLS.",
             "maxLength": 2048,
@@ -11965,11 +12647,11 @@
         "properties": {
           "client": {
             "$ref": "#/components/schemas/SetupOIDCStep",
-            "description": "Whether the token endpoint accepts the client id and secret. It is sent a code nobody issued, so a provider that took the client refuses the code instead."
+            "description": "Whether the token endpoint accepts the client id and secret. It is sent a code nobody issued, so a provider that took the client refuses the code instead. Microsoft Entra ID reads the code first, so it is also asked for a client credentials token for a resource that does not exist."
           },
           "discovery": {
             "$ref": "#/components/schemas/SetupOIDCStep",
-            "description": "Whether the discovery document was read and offers what a sign-in needs: the same issuer, the endpoints and S256 PKCE."
+            "description": "Whether the discovery document was read and offers what a sign-in needs: the same issuer, the endpoints, and S256 PKCE or, with a client secret, no PKCE methods listed."
           },
           "issuer": {
             "description": "The issuer the provider's discovery document names, when it was read.",
@@ -11977,7 +12659,7 @@
           },
           "redirect": {
             "$ref": "#/components/schemas/SetupOIDCStep",
-            "description": "Whether the authorization endpoint takes the client id and redirect address. A pass is likely but not proof: a provider may refuse on a page it answers 200 with."
+            "description": "Whether the authorization endpoint takes the client id and redirect address. A pass is likely but not proof: a provider may refuse on a page it answers 200 with. Microsoft Entra ID answers 200 for any address, so it is also asked for a silent sign-in, which it sends back to a registered address only."
           }
         },
         "required": [
@@ -13216,7 +13898,7 @@
     },
     "/api/v1/auth/accounts": {
       "get": {
-        "description": "Returns every account this server holds a password for, without the hashes. Each row carries the org role that account holds and every org relation behind it, so a user management page says what each person may do without a request per person. An account with no role can log in and do nothing. Change a role with set-account-role. It takes configure_resource on the auth resource kind, which is what administering this server's identity means in the graph. Any credential that carries the grant will do, an api credential included.",
+        "description": "Returns every local account, without the password hashes. With an OpenID Connect issuer it returns everyone who has signed in there, named by what the issuer last sent. Each row carries the org role that account holds and every org relation behind it, so a user management page says what each person may do without a request per person. An account with no role can log in and do nothing. Change a role with set-account-role. It takes configure_resource on the auth resource kind, which is what administering this server's identity means in the graph. Any credential that carries the grant will do, an api credential included.",
         "operationId": "list-accounts",
         "responses": {
           "200": {
@@ -13287,7 +13969,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "List the local accounts",
+        "summary": "List the people on this server",
         "tags": [
           "auth"
         ]
@@ -17749,12 +18431,12 @@
             }
           },
           {
-            "description": "Return only the devices reporting one of these machine states, comma separated. The values are the machine's own words, from the vocabulary the device kind declares, and the match ignores case. A device reporting none of them is left out.",
+            "description": "Return only the devices reporting one of these machine states, comma separated. The values are the machine's own words, from the vocabulary the device kind declares, plus OFFLINE, which matches every device that is not connected, and the match ignores case. A device that is not connected does not match the last state it reported. A device reporting none of them is left out.",
             "explode": false,
             "in": "query",
             "name": "state",
             "schema": {
-              "description": "Return only the devices reporting one of these machine states, comma separated. The values are the machine's own words, from the vocabulary the device kind declares, and the match ignores case. A device reporting none of them is left out.",
+              "description": "Return only the devices reporting one of these machine states, comma separated. The values are the machine's own words, from the vocabulary the device kind declares, plus OFFLINE, which matches every device that is not connected, and the match ignores case. A device that is not connected does not match the last state it reported. A device reporting none of them is left out.",
               "examples": [
                 [
                   "PRINTING",
@@ -17827,6 +18509,29 @@
             }
           },
           {
+            "description": "Return only the printers from one of these places, comma separated. local is the printers connected to this server. A server path such as brno or brno/zabovresky is the printers of that server below this one and of every server below it. The match ignores case. It narrows items and total and never the issues rollup.",
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "description": "Return only the printers from one of these places, comma separated. local is the printers connected to this server. A server path such as brno or brno/zabovresky is the printers of that server below this one and of every server below it. The match ignores case. It narrows items and total and never the issues rollup.",
+              "examples": [
+                [
+                  "local",
+                  "brno"
+                ]
+              ],
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 16,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Return only the devices carrying an issue of one of these severities, comma separated: error, warning, info. It narrows items and total and never the issues rollup.",
             "explode": false,
             "in": "query",
@@ -17850,12 +18555,12 @@
             }
           },
           {
-            "description": "Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. The order is applied before the page is cut, so paging through a sorted fleet walks it once.",
+            "description": "Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. source orders by the path of the server that holds a printer, with the printers connected here first. The order is applied before the page is cut, so paging through a sorted fleet walks it once.",
             "explode": false,
             "in": "query",
             "name": "sort",
             "schema": {
-              "description": "Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. The order is applied before the page is cut, so paging through a sorted fleet walks it once.",
+              "description": "Order the answer by this field. Omitted is urgency: errors first, then printers waiting for a person, then silent ones, then the rest; ties are broken by device id. camera puts first the printers that have a camera the caller may see, and orders each group by name and then by device id. With desc the printers without a camera come first, and the names stay in ascending order. source orders by the path of the server that holds a printer, with the printers connected here first. The order is applied before the page is cut, so paging through a sorted fleet walks it once.",
               "enum": [
                 "urgency",
                 "name",
@@ -17863,7 +18568,8 @@
                 "state",
                 "last_seen",
                 "id",
-                "camera"
+                "camera",
+                "source"
               ],
               "examples": [
                 "name"
@@ -18165,6 +18871,7 @@
                         "core.command.beep",
                         "core.command.cancel_object",
                         "core.command.cancel_printer_ready",
+                        "core.command.change_filament",
                         "core.command.create_folder",
                         "core.command.delete_file",
                         "core.command.delete_folder",
@@ -18395,6 +19102,7 @@
                         "core.command.beep",
                         "core.command.cancel_object",
                         "core.command.cancel_printer_ready",
+                        "core.command.change_filament",
                         "core.command.create_folder",
                         "core.command.delete_file",
                         "core.command.delete_folder",
@@ -18547,7 +19255,7 @@
     },
     "/api/v1/devices/{device_id}": {
       "delete": {
-        "description": "Marks the device id as no longer naming a machine, for an operator who has taken the printer away. It leaves the fleet listing, because that listing is what is here now, and it is read back with `?retired=include` or `?retired=only`.\n\nNothing is deleted. The record, the prints, the command log and every grant written on the id stay exactly where they are, so last month's prints are still readable under the id they were filed on, and `GET /api/v1/devices/{device_id}` still answers. That is the whole difference between retiring and deleting. The cameras that watch the printer are the exception: the first retirement removes them, so none keeps running with no printer page to be seen on.\n\nThe printer loses its access. The connector takes back the token and the approved fingerprint it issued the printer, so the printer is refused with 401 when it dials again. To come back it has to be added again: Add Printer to Connect on the printer, and an approval where a person approves new printers. A connector that admits every printer checks no credential, so there the printer joins again by itself.\n\nThe session is closed where one is open, and the identity this server bound to the machine is released, so a printer admitted again is given a new device id rather than reviving this record. Nothing restores a retired record, and adding the printer again never gives back the old credential. A retirement carries a reason, and this one is `removed_by_operator`; `ownership_changed` is the other, written when a machine that changed hands is registered again.\n\nRetiring twice is the same answer as retiring once, and the second call takes the credential back again in case the first one failed partway. It takes administer on the device, which the manager role confers.\n\nA printer that runs this server has `resident: true` on its record, and its retirement is refused with DEVICE_RESIDENT. Its driver would connect again at once, and the machine would come back under a new id.",
+        "description": "Marks the device id as no longer naming a machine, for an operator who has taken the printer away. It leaves the fleet listing, because that listing is what is here now, and it is read back with `?retired=include` or `?retired=only`.\n\nNothing is deleted. The record, the prints, the command log and every grant written on the id stay exactly where they are, so last month's prints are still readable under the id they were filed on, and `GET /api/v1/devices/{device_id}` still answers. That is the whole difference between retiring and deleting. The cameras that watch the printer are the exception: the first retirement removes them, so none keeps running with no printer page to be seen on.\n\nThe printer loses its access. The connector takes back the token and the approved fingerprint it issued the printer, so the printer is refused with 401 when it dials again. To come back it has to be added again: Add Printer to Connect on the printer, and an approval where a person approves new printers. A connector that admits every printer checks no credential, so there the printer joins again by itself.\n\nThe session is closed where one is open, and the identity this server bound to the machine is released, so a printer admitted again is given a new device id rather than reviving this record. Nothing restores a retired record, and adding the printer again never gives back the old credential. A retirement carries a reason, and this one is `removed_by_operator`; `ownership_changed` is the other, written when a machine that changed hands is registered again.\n\nRetiring twice is the same answer as retiring once, and the second call takes the credential back again in case the first one failed partway. It takes administer on the device, which the manager role confers.\n\nA printer that runs this server has `resident: true` on its record, and its retirement is refused with DEVICE_RESIDENT. Its driver would connect again at once, and the machine would come back under a new id.\n\nA printer another server holds has `source` on its record, and its retirement is refused with DEVICE_SOURCED while it reports. It is removed on the server that holds it, and this server retires it with the reason `removed_at_source` when that server says it is gone. One that does not report, because `departed` is set on its record, is retired here with the reason `removed_by_operator`, for a printer that server removed without this server hearing of it. That server keeps it, and a printer it announces again arrives here as a new device.",
         "operationId": "retire-device",
         "parameters": [
           {
@@ -18854,6 +19562,7 @@
                     "core.command.beep",
                     "core.command.cancel_object",
                     "core.command.cancel_printer_ready",
+                    "core.command.change_filament",
                     "core.command.create_folder",
                     "core.command.delete_file",
                     "core.command.delete_folder",
@@ -19698,7 +20407,7 @@
         "x-sample-query": "path=usb/models"
       },
       "post": {
-        "description": "Sends a file held by one of this deployment's storage resources to the printer, which fetches it over its own connection. It returns when the printer reports the file arrived, so it takes as long as the transfer does. A client that stops waiting does not stop the transfer: it runs until the file arrives, the stop route ends it, or core.api.stream_timeout passes. A file the printer already holds at `path` is refused with core.printer/FILE_NAME_TAKEN, and the request sent again with `replace` true deletes it and sends this one. A path carrying a .. segment is refused here and never reaches the printer, on the source as well as on the destination. It takes operate on the printer, because it writes to the machine, and read_storage on the storage kind, because the source is a storage's contents.",
+        "description": "Sends a file held by one of this deployment's storage resources to the printer, which fetches it over its own connection. It returns when the printer reports the file arrived, so it takes as long as the transfer does. A client that stops waiting does not stop the transfer: it runs until the file arrives, the stop route ends it, or core.api.stream_timeout passes. A file the printer already holds at `path` is refused with core.printer/FILE_NAME_TAKEN, and the request sent again with `replace` true deletes it and sends this one. A path carrying a .. segment is refused here and never reaches the printer, on the source as well as on the destination. A `path` named .gcode, .bgcode, .gco or .g whose source has no such name and does not start like G-code is refused with 400 core.storage/NOT_A_PRINT_FILE before the printer is asked anything. It takes operate on the printer, because it writes to the machine, and read_storage on the storage kind, because the source is a storage's contents.",
         "operationId": "send-device-file",
         "parameters": [
           {
@@ -19834,6 +20543,205 @@
         "x-long-running": true
       }
     },
+    "/api/v1/devices/{device_id}/files/content": {
+      "put": {
+        "description": "Sends the request body to the printer as a file, and stores no copy on this server. Only a printer whose capabilities carry core.feature.file_upload and core.feature.file_upload_sequential takes it: its driver reads the file once, from its first byte. Any other printer is refused with core.printer/CAPABILITY_NOT_SUPPORTED before the body is read. The request states the file's length in Content-Length. A request without it is refused with core.validation/LENGTH_REQUIRED, and a length over core.api.max_upload_size with core.validation/UPLOAD_TOO_LARGE, both before the body is read. The first 4 KiB of a file whose `path` has a print extension (.gcode, .bgcode, .gco, .g) are checked. If they are not G-code, the file is refused with 400 core.storage/NOT_A_PRINT_FILE before the printer is asked anything. A file the printer already holds at `path` is refused with core.printer/FILE_NAME_TAKEN, and `replace` and `keep_both` answer it as they do on send-device-file. A printer with no room for the file refuses it with core.printer/TRANSFER_REFUSED. These three refusals come before more of the body is read than those first 4 KiB. After any of them, the rest of the body is read for at most 10 seconds, and the connection is closed after the answer. It returns when the printer reports the file arrived. A client that goes away before the last byte ends the transfer. The stop route ends it at once, also while the server waits for the client's next bytes, and over HTTP/1.1 the connection is then closed after the answer. The transfer is listed with an empty storage and source. It takes operate on the printer, and write_storage on the storage kind, which a new file also needs on its way through a storage.",
+        "operationId": "upload-device-file",
+        "parameters": [
+          {
+            "description": "The device's identity, as the listing reports it.",
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "description": "The device's identity, as the listing reports it.",
+              "examples": [
+                "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused.",
+              "examples": [
+                "usb/bracket.bgcode"
+              ],
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN.",
+            "explode": false,
+            "in": "query",
+            "name": "replace",
+            "schema": {
+              "description": "Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN.",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace.",
+            "explode": false,
+            "in": "query",
+            "name": "keep_both",
+            "schema": {
+              "description": "Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "example": "M104 S215\nM140 S60\nG28\n",
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The file's bytes, streamed. Nothing on this path holds the file.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "path": "usb/models/warmup.gcode",
+                  "transfer": {
+                    "bytes_sent": 23,
+                    "bytes_total": 23,
+                    "ended_at": "2025-08-26T09:15:12Z",
+                    "path": "usb/models/warmup.gcode",
+                    "source": "",
+                    "started_at": "2025-08-26T09:14:05Z",
+                    "state": "done",
+                    "storage": "",
+                    "transfer_id": "01M1GRZD931RAKEXTQ7V15GC1K"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SendFileOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "411": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Length Required"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Upload a file straight to a printer",
+        "tags": [
+          "devices"
+        ],
+        "x-long-running": true,
+        "x-sample-query": "path=usb/models/warmup.gcode"
+      }
+    },
     "/api/v1/devices/{device_id}/files/thumbnail": {
       "get": {
         "description": "Serves the thumbnail the printer reads out of a .gcode or .bgcode file on its own storage, as image/png or image/jpeg. The printer is asked for it unless the request names the version of the file with size and modified and this server already holds the picture for that version. After a listing comes from the printer, and unless core.device_thumbnail_prefetch is off, this server asks it for the picture of each listed print file, one file at a time and only while the printer is idle, so such a request usually finds the picture held. A version that carries no picture is remembered as well. Unless core.device_thumbnail_disk is off, both are kept on disk too, so a restart does not ask the printer again. It carries an ETag taken from the file's size and modification time, and a client that sends it back in If-None-Match is answered 304 with no body. Cache-Control is private, no-cache. A file that carries no picture, and a folder, answer 404 with core.storage/NO_THUMBNAIL. It takes operate on the printer, because answering it can put a frame on the wire.",
@@ -19869,12 +20777,12 @@
             }
           },
           {
-            "description": "The file's size as the listing reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Absent or zero always asks.",
+            "description": "The file's size as the listing or a print's record reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Without modified, the time comes from the held listing of the folder. A file of another size is not served and answers core.storage/NO_THUMBNAIL. Absent or zero takes the held listing's version and checks no size.",
             "explode": false,
             "in": "query",
             "name": "size",
             "schema": {
-              "description": "The file's size as the listing reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Absent or zero always asks.",
+              "description": "The file's size as the listing or a print's record reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Without modified, the time comes from the held listing of the folder. A file of another size is not served and answers core.storage/NO_THUMBNAIL. Absent or zero takes the held listing's version and checks no size.",
               "examples": [
                 4096
               ],
@@ -21367,7 +22275,7 @@
     },
     "/api/v1/devices/{device_id}/name": {
       "put": {
-        "description": "Writes what an operator calls this device. It is the name every listing and every device read then shows, instead of the model and the serial this server composes one from.\n\nA name is not a tag. A device carries many tags, and nothing in a list of tags says which of them a screen puts at the top of a card. The name is the one value that answers what the machine is called.\n\nThe name survives the machine reconnecting, because it is kept on the device record and written by this operation alone. Sending an empty name takes it off, and the device reads under the model and the serial it reported again. The answer is what the device is called after the write, so a client renders it without a second read.\n\nIt takes administer on the device, which is what replacing the tags takes: naming a machine is an administrative fact about it rather than something the machine did. A rename is published on the event stream as com.prusa.connect.device.record.changed with name among its changed fields.",
+        "description": "Writes what an operator calls this device. It is the name every listing and every device read then shows, instead of the model and the serial this server composes one from.\n\nA name is not a tag. A device carries many tags, and nothing in a list of tags says which of them a screen puts at the top of a card. The name is the one value that answers what the machine is called.\n\nThe name survives the machine reconnecting, because it is kept on the device record and written by this operation alone. Sending an empty name takes it off, and the device reads under the model and the serial it reported again. The answer is what the device is called after the write, so a client renders it without a second read.\n\nIt takes administer on the device, which is what replacing the tags takes: naming a machine is an administrative fact about it rather than something the machine did. A rename is published on the event stream as com.prusa.connect.device.record.changed with name among its changed fields.\n\nA device another server holds is renamed on that server, which decides whether it is allowed. It answers 409 when its session has ended or its server takes no rename, and 503 LINK_NOT_ANSWERING when the link module did not take the rename.",
         "operationId": "set-device-name",
         "parameters": [
           {
@@ -21452,6 +22360,117 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Name a device",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/{device_id}/node-control": {
+      "put": {
+        "description": "Lets the server above, named by its node principal, control this printer, or stops it. Allowed writes operator on the printer and viewer on the storage resource kind, because a print sent from above reads its file through the storage. Not allowed withdraws the operator, and withdraws the storage viewer only when the node holds operator on no printer at all. The server decides that from every printer, not only those the caller administers, and makes both changes in one transaction.\n\nIt takes administer on the printer, and both grants are decided as write-grant and withdraw-grant decide them, so a caller who may not confer the storage viewer may not allow control. A caller who may not withdraw the storage viewer still stops control, and the storage viewer stays. It answers 204 whether or not anything changed.",
+        "operationId": "set-node-control",
+        "parameters": [
+          {
+            "description": "The device's identity, as the listing reports it.",
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "description": "The device's identity, as the listing reports it.",
+              "examples": [
+                "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetNodeControlInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -21473,15 +22492,16 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Name a device",
+        "summary": "Let a server above control one printer",
         "tags": [
-          "devices"
-        ]
+          "grants"
+        ],
+        "x-sample-excuse": "204. The grants are what the caller asked for, and the grant listing of the printer is where a page reads them back"
       }
     },
     "/api/v1/devices/{device_id}/print": {
       "post": {
-        "description": "Starts a print in one call. Name `path` alone to print a file the machine already holds. Name `storage` and `source` as well to print a file one of this deployment's storages holds: the file is relayed to the machine first and `path` is where it lands, so a page that has just uploaded a file prints it without calling send-device-file and send-device-command itself.\n\nA printer refuses a file sent to a name it already holds. When this server sent that same version of the stored file there since it started, and the printer's copy has not changed since, that copy is printed and nothing is sent. Any other file there is refused with core.printer/FILE_NAME_TAKEN, and the request sent again with `replace` true deletes it and sends this one.\n\nIt returns when the printer has answered the start command, so with a storage it takes as long as the transfer does. A client that stops waiting stops neither the transfer nor the start command that follows it. A printer that refuses the command answers 200 with `command.ok` false, the way send-device-command does, and the transfer that already happened is reported beside it. A path carrying a .. segment is refused here and never reaches the printer.\n\nIt takes operate on the printer, and read_storage on the storage kind when a storage is named.",
+        "description": "Starts a print in one call. Name `path` alone to print a file the machine already holds. Name `storage` and `source` as well to print a file one of this deployment's storages holds: the file is relayed to the machine first and `path` is where it lands, so a page that has just uploaded a file prints it without calling send-device-file and send-device-command itself.\n\nA printer refuses a file sent to a name it already holds. When this server sent that same version of the stored file there since it started, and the printer's copy has not changed since, that copy is printed and nothing is sent. Any other file there is refused with core.printer/FILE_NAME_TAKEN, and the request sent again with `replace` true deletes it and sends this one.\n\nIt returns when the printer has answered the start command, so with a storage it takes as long as the transfer does. A client that stops waiting stops neither the transfer nor the start command that follows it. A transfer a person stopped never starts its print, even when the file arrived. The start command is sent only to a printer that is connected at that moment. For a printer that is away it is refused at once with core.printer/SESSION_ENDED, and it never waits for the printer to come back. A printer that is not ready to print refuses the start itself. A printer that refuses the command answers 200 with `command.ok` false, the way send-device-command does, and the transfer that already happened is reported beside it. A path carrying a .. segment is refused here and never reaches the printer. A stored `source` with no print extension that does not start like G-code, relayed to a `path` named .gcode, .bgcode, .gco or .g, is refused with 400 core.storage/NOT_A_PRINT_FILE before the printer is asked anything.\n\nIt takes operate on the printer, and read_storage on the storage kind when a storage is named.",
         "operationId": "print-device-file",
         "parameters": [
           {
@@ -23503,7 +24523,7 @@
         ]
       },
       "put": {
-        "description": "Writes the row that reaches a dangerous verb. Two rules decide it, and they are the rules a tuple grant is under: the caller administers the device, and the caller already reaches that verb there. There is no level to fall back on, because no level confers a dangerous verb, so what makes a first grant possible is ownership: the owner of a machine reaches every dangerous verb of its kind, computed and not stored, and is therefore who hands them out. A verb the device's kind does not declare is refused, and so is a verb nothing marked dangerous: that one is already conferred by its class, and a second path to one permission is a second revocation story for it.",
+        "description": "Writes the row that reaches a dangerous verb. Two rules decide it, and they are the rules a tuple grant is under: the caller administers the device, and the caller already reaches that verb there. There is no level to fall back on, because no level confers a dangerous verb, so what makes a first grant possible is ownership: the owner of a machine reaches every dangerous verb of its kind, computed and not stored, and is therefore who hands them out. A verb the device's kind does not declare is refused, and so is a verb nothing marked dangerous: that one is already conferred by its class, and a second path to one permission is a second revocation story for it. A module instance (a sink or history subject) is never given a dangerous verb: the write is refused with 422 MODULE_GRANT_TOO_WIDE.",
         "operationId": "write-device-verb-grant",
         "parameters": [
           {
@@ -23852,6 +24872,7 @@
                         "core.command.beep",
                         "core.command.cancel_object",
                         "core.command.cancel_printer_ready",
+                        "core.command.change_filament",
                         "core.command.create_folder",
                         "core.command.delete_file",
                         "core.command.delete_folder",
@@ -24311,7 +25332,7 @@
         ]
       },
       "post": {
-        "description": "Adds one tuple to the authorization graph. It answers 201 when the graph did not already hold it, which is also when the permissions epoch moved and every live event subscription re-scoped, and 200 when it did. Two rules decide it: the caller administers the object, and the grant confers nothing the caller does not already hold there. The second is what stops a caller granting themselves more than they have. On an org both rules read wider. Administering an org is holding the admin role on it, and an org tuple lands on every printer and every resource kind the org holds, so it is refused unless it confers nothing the caller lacks on each of them. One org tuple is how a fleet-wide grant is written, and org:\u003corg\u003e#viewer@sink:\u003cname\u003e is the whole of what feeds an event sink a fleet, including a printer admitted afterwards. The admin role itself cannot be conferred here: an org's first administrator is written at bootstrap.",
+        "description": "Adds one tuple to the authorization graph. It answers 201 when the graph did not already hold it, which is also when the permissions epoch moved and every live event subscription re-scoped, and 200 when it did. Two rules decide it: the caller administers the object, and the grant confers nothing the caller does not already hold there. The second is what stops a caller granting themselves more than they have. A third applies to a module instance (a sink or history subject): manager or owner on a device and manager on a resource kind are refused with 422 MODULE_GRANT_TOO_WIDE. On an org the first two rules read wider. Administering an org is holding the admin role on it, and an org tuple lands on every printer and every resource kind the org holds, so it is refused unless it confers nothing the caller lacks on each of them. One org tuple is how a fleet-wide grant is written, and org:\u003corg\u003e#viewer@sink:\u003cname\u003e is the whole of what feeds an event sink a fleet, including a printer admitted afterwards. The admin role itself cannot be conferred here: an org's first administrator is written at bootstrap.",
         "operationId": "write-grant",
         "parameters": [
           {
@@ -25259,6 +26280,7 @@
                         }
                       ],
                       "mode": "parent",
+                      "module_version": "1.0.0",
                       "name": "parent",
                       "node_id": "6f1c0a2d5b8e4711",
                       "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -25275,6 +26297,35 @@
                           "role": "child"
                         }
                       ],
+                      "procedure": {
+                        "address": "workshop.example",
+                        "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                        "container": true,
+                        "may_configure": true,
+                        "parent_access": "all",
+                        "ports": [
+                          {
+                            "name": "join",
+                            "port": 4222,
+                            "protocol": "tcp",
+                            "purpose": "a server below asks to join here"
+                          },
+                          {
+                            "name": "messages",
+                            "port": 7422,
+                            "protocol": "tcp",
+                            "purpose": "a server below keeps its connection open here"
+                          },
+                          {
+                            "name": "files",
+                            "port": 8443,
+                            "protocol": "tcp",
+                            "purpose": "a server below fetches the files of a print here"
+                          }
+                        ],
+                        "step": "connected",
+                        "tls": "auto"
+                      },
                       "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
                       "running": true,
                       "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -25332,7 +26383,7 @@
     },
     "/api/v1/links/{name}": {
       "get": {
-        "description": "One link by the name the operator gave it, which takes view_resource on that instance. A name no link carries, and a link the caller holds no grant on, answer the same refusal.",
+        "description": "One link by the name the operator gave it, which takes view_resource on that instance. A name no link carries, and a link the caller holds no grant on, answer the same refusal. fractal is the exception: with no Fractal module installed, a caller who may install one reads it with procedure.step not_configured.",
         "operationId": "get-link",
         "parameters": [
           {
@@ -25368,6 +26419,7 @@
                     }
                   ],
                   "mode": "parent",
+                  "module_version": "1.0.0",
                   "name": "parent",
                   "node_id": "6f1c0a2d5b8e4711",
                   "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -25384,6 +26436,35 @@
                       "role": "child"
                     }
                   ],
+                  "procedure": {
+                    "address": "workshop.example",
+                    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                    "container": true,
+                    "may_configure": true,
+                    "parent_access": "all",
+                    "ports": [
+                      {
+                        "name": "join",
+                        "port": 4222,
+                        "protocol": "tcp",
+                        "purpose": "a server below asks to join here"
+                      },
+                      {
+                        "name": "messages",
+                        "port": 7422,
+                        "protocol": "tcp",
+                        "purpose": "a server below keeps its connection open here"
+                      },
+                      {
+                        "name": "files",
+                        "port": 8443,
+                        "protocol": "tcp",
+                        "purpose": "a server below fetches the files of a print here"
+                      }
+                    ],
+                    "step": "connected",
+                    "tls": "auto"
+                  },
                   "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
                   "running": true,
                   "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -25457,6 +26538,685 @@
         ]
       }
     },
+    "/api/v1/links/{name}/accept": {
+      "post": {
+        "description": "Installs the Fractal module when this server has none, makes a certificate for the address, writes the settings and starts the module. The answer is the link, and its procedure member lists the ports a server below has to reach. A dry run that would install the module lists what it asks for in procedure.install. The name is fractal, whether or not the module is installed. Calling it again with another address or another ask_first changes only that: what the request leaves out stays as it is. A change of the encryption is refused while servers are below this one.\n\nIt takes the admin role on the organization and configure_resource on the kind link, as an install of a module does.",
+        "operationId": "accept-link",
+        "parameters": [
+          {
+            "description": "The operator-chosen name of the link.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The operator-chosen name of the link.",
+              "examples": [
+                "parent"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Make every check and answer the link with what would change, without writing anything.",
+            "explode": false,
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "description": "Make every check and answer the link with what would change, without writing anything.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "address": "workshop.example",
+                "ask_first": true
+              },
+              "schema": {
+                "$ref": "#/components/schemas/LinkAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "accepting": true,
+                  "address": "0.0.0.0",
+                  "enabled": true,
+                  "enrolment": "inherit",
+                  "kind": "link",
+                  "listeners": [
+                    {
+                      "address": "0.0.0.0",
+                      "port": 4222,
+                      "protocol": "nats"
+                    }
+                  ],
+                  "mode": "parent",
+                  "module_version": "1.0.0",
+                  "name": "parent",
+                  "node_id": "6f1c0a2d5b8e4711",
+                  "node_path": "root.workshop.6f1c0a2d5b8e4711",
+                  "nodes": [
+                    {
+                      "address": "172.22.0.3:35394",
+                      "admission": "admitted",
+                      "alive": true,
+                      "id": "26c70f1f054e7fdb",
+                      "last_heartbeat": "2026-09-11T09:41:12Z",
+                      "latency_ms": 0.84,
+                      "path": "root.workshop.6f1c0a2d5b8e4711.26c70f1f054e7fdb",
+                      "public_key": "1f2e3d4c5b6a79880f1e2d3c4b5a69780e1d2c3b4a596877f0e1d2c3b4a59687",
+                      "role": "child"
+                    }
+                  ],
+                  "procedure": {
+                    "address": "workshop.example",
+                    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                    "container": true,
+                    "may_configure": true,
+                    "parent_access": "all",
+                    "ports": [
+                      {
+                        "name": "join",
+                        "port": 4222,
+                        "protocol": "tcp",
+                        "purpose": "a server below asks to join here"
+                      },
+                      {
+                        "name": "messages",
+                        "port": 7422,
+                        "protocol": "tcp",
+                        "purpose": "a server below keeps its connection open here"
+                      },
+                      {
+                        "name": "files",
+                        "port": 8443,
+                        "protocol": "tcp",
+                        "purpose": "a server below fetches the files of a print here"
+                      }
+                    ],
+                    "step": "connected",
+                    "tls": "auto"
+                  },
+                  "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
+                  "running": true,
+                  "type": "com.github.aux.prusa3d.fractal/fractal",
+                  "uplink": {
+                    "address": "nats://parent.workshop.example:4222",
+                    "connected_at": "2026-09-11T09:41:12Z",
+                    "state": "connected"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/LinkInstance"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Let other servers join under this one",
+        "tags": [
+          "resources"
+        ],
+        "x-long-running": true
+      }
+    },
+    "/api/v1/links/{name}/access": {
+      "post": {
+        "description": "Replaces what join-link decided about the printers of this server. The control of every printer the choice does not cover is taken back at once, also where somebody switched it on with set-node-control. The control of a printer it covers is given at once when the server above is connected, and otherwise when it connects. The module does not start again, unless its settings hold a command_principal other than node. The call removes that one, because parent_access would not limit the server above otherwise. A server with no server above it is refused.\n\nA printer that devices names is switched on again when somebody had switched it off. all switches on no printer that somebody switched off while the choice before it covered that printer. Sending the same all again therefore switches nothing on.\n\nIt takes the admin role on the organization and configure_resource on the kind link, as an install of a module does.",
+        "operationId": "set-link-access",
+        "parameters": [
+          {
+            "description": "The operator-chosen name of the link.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The operator-chosen name of the link.",
+              "examples": [
+                "parent"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Make every check and answer the link with what would change, without writing anything.",
+            "explode": false,
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "description": "Make every check and answer the link with what would change, without writing anything.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "parent_access": "all"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/LinkAccess"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "accepting": true,
+                  "address": "0.0.0.0",
+                  "enabled": true,
+                  "enrolment": "inherit",
+                  "kind": "link",
+                  "listeners": [
+                    {
+                      "address": "0.0.0.0",
+                      "port": 4222,
+                      "protocol": "nats"
+                    }
+                  ],
+                  "mode": "parent",
+                  "module_version": "1.0.0",
+                  "name": "parent",
+                  "node_id": "6f1c0a2d5b8e4711",
+                  "node_path": "root.workshop.6f1c0a2d5b8e4711",
+                  "nodes": [
+                    {
+                      "address": "172.22.0.3:35394",
+                      "admission": "admitted",
+                      "alive": true,
+                      "id": "26c70f1f054e7fdb",
+                      "last_heartbeat": "2026-09-11T09:41:12Z",
+                      "latency_ms": 0.84,
+                      "path": "root.workshop.6f1c0a2d5b8e4711.26c70f1f054e7fdb",
+                      "public_key": "1f2e3d4c5b6a79880f1e2d3c4b5a69780e1d2c3b4a596877f0e1d2c3b4a59687",
+                      "role": "child"
+                    }
+                  ],
+                  "procedure": {
+                    "address": "workshop.example",
+                    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                    "container": true,
+                    "may_configure": true,
+                    "parent_access": "all",
+                    "ports": [
+                      {
+                        "name": "join",
+                        "port": 4222,
+                        "protocol": "tcp",
+                        "purpose": "a server below asks to join here"
+                      },
+                      {
+                        "name": "messages",
+                        "port": 7422,
+                        "protocol": "tcp",
+                        "purpose": "a server below keeps its connection open here"
+                      },
+                      {
+                        "name": "files",
+                        "port": 8443,
+                        "protocol": "tcp",
+                        "purpose": "a server below fetches the files of a print here"
+                      }
+                    ],
+                    "step": "connected",
+                    "tls": "auto"
+                  },
+                  "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
+                  "running": true,
+                  "type": "com.github.aux.prusa3d.fractal/fractal",
+                  "uplink": {
+                    "address": "nats://parent.workshop.example:4222",
+                    "connected_at": "2026-09-11T09:41:12Z",
+                    "state": "connected"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/LinkInstance"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Change what the server above may do",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/links/{name}/join": {
+      "post": {
+        "description": "Installs the Fractal module when this server has none, writes the settings and joins the server at the address. Call it with dry_run first: it connects to the address, answers one error for each way that fails, and answers the fingerprint of the certificate authority there as procedure.parent_fingerprint. A person compares it with the one the server above shows, and the real call takes it back.\n\nA dry run also checks the ports messages and files of the server above, and LINK_PORT_UNREACHABLE names the one that fails. The real call checks only the address. A dry run that would install the module lists what it asks for in procedure.install.\n\nThe call answers before the server above has decided. Read get-link until procedure.step is connected. A server that already has a place in a network is refused unless replace_place is true, and a server with servers below it is always refused. The call removes a command_principal other than node from the settings, because parent_access would not limit the server above otherwise.\n\nIt takes the admin role on the organization and configure_resource on the kind link, as an install of a module does.",
+        "operationId": "join-link",
+        "parameters": [
+          {
+            "description": "The operator-chosen name of the link.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The operator-chosen name of the link.",
+              "examples": [
+                "parent"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Make every check, connect to the server above and answer the fingerprint of its authority, without writing anything.",
+            "explode": false,
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "description": "Make every check, connect to the server above and answer the fingerprint of its authority, without writing anything.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "address": "parent.workshop.example",
+                "fingerprint": "B7:1D:44:E9:80:36:5A:CF:12:6B:F8:93:0E:A5:7C:21:D6:4F:88:3B:C0:59:E2:17:6A:9D:34:FB:05:78:AE:62",
+                "name": "6f1c0a2d5b8e4711",
+                "parent_access": "all"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/LinkJoin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "accepting": false,
+                  "address": "tls://parent.workshop.example:4222",
+                  "enabled": true,
+                  "kind": "link",
+                  "listeners": [],
+                  "mode": "child",
+                  "module_version": "1.0.0",
+                  "name": "parent",
+                  "node_id": "6f1c0a2d5b8e4711",
+                  "nodes": [],
+                  "procedure": {
+                    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                    "container": false,
+                    "may_configure": true,
+                    "parent_access": "all",
+                    "reason": "this server waits for an operator to approve it",
+                    "step": "waiting_for_approval",
+                    "tls": "auto"
+                  },
+                  "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
+                  "running": true,
+                  "type": "com.github.aux.prusa3d.fractal/fractal",
+                  "uplink": {
+                    "address": "tls://parent.workshop.example:4222",
+                    "code": 8241,
+                    "fault_code": "com.prusa.fractal/JOIN_DENIED",
+                    "reason": "this server waits for an operator to approve it",
+                    "state": "denied"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/LinkInstance"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Put this server under another one",
+        "tags": [
+          "resources"
+        ],
+        "x-long-running": true
+      }
+    },
+    "/api/v1/links/{name}/leave": {
+      "post": {
+        "description": "Removes the server above from the settings, gives up the place of this server and starts the module again. Every printer of this server leaves the control of the server above. The server keeps its key, so it can join the same server again under the same name. The server above is told nothing: an administrator there removes this server with revoke-link-node. A server with servers below it is refused. Leaving when there is no server above changes nothing and answers the same body, so a retried request is safe.\n\nIt takes the admin role on the organization and configure_resource on the kind link, as an install of a module does.",
+        "operationId": "leave-link",
+        "parameters": [
+          {
+            "description": "The operator-chosen name of the link.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The operator-chosen name of the link.",
+              "examples": [
+                "parent"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Make every check without writing anything.",
+            "explode": false,
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "description": "Make every check without writing anything.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "accepting": false,
+                  "enabled": true,
+                  "kind": "link",
+                  "listeners": [],
+                  "mode": "child",
+                  "module_version": "1.0.0",
+                  "name": "parent",
+                  "node_id": "6f1c0a2d5b8e4711",
+                  "nodes": [],
+                  "procedure": {
+                    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                    "container": false,
+                    "may_configure": true,
+                    "step": "not_configured"
+                  },
+                  "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
+                  "running": true,
+                  "type": "com.github.aux.prusa3d.fractal/fractal"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/LinkInstance"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Take this server out of the network it is in",
+        "tags": [
+          "resources"
+        ],
+        "x-long-running": true
+      }
+    },
     "/api/v1/links/{name}/nodes/{id}/approve": {
       "post": {
         "description": "Admits a node a link under explicit enrolment is holding pending, and answers the link as it stands afterwards. It takes operate_resource on the link instance. Approving a node that is already admitted changes nothing and answers the same body, so a retried request is safe.",
@@ -25509,6 +27269,7 @@
                     }
                   ],
                   "mode": "parent",
+                  "module_version": "1.0.0",
                   "name": "parent",
                   "node_id": "6f1c0a2d5b8e4711",
                   "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -25525,6 +27286,35 @@
                       "role": "child"
                     }
                   ],
+                  "procedure": {
+                    "address": "workshop.example",
+                    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                    "container": true,
+                    "may_configure": true,
+                    "parent_access": "all",
+                    "ports": [
+                      {
+                        "name": "join",
+                        "port": 4222,
+                        "protocol": "tcp",
+                        "purpose": "a server below asks to join here"
+                      },
+                      {
+                        "name": "messages",
+                        "port": 7422,
+                        "protocol": "tcp",
+                        "purpose": "a server below keeps its connection open here"
+                      },
+                      {
+                        "name": "files",
+                        "port": 8443,
+                        "protocol": "tcp",
+                        "purpose": "a server below fetches the files of a print here"
+                      }
+                    ],
+                    "step": "connected",
+                    "tls": "auto"
+                  },
                   "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
                   "running": true,
                   "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -25650,6 +27440,7 @@
                     }
                   ],
                   "mode": "parent",
+                  "module_version": "1.0.0",
                   "name": "parent",
                   "node_id": "6f1c0a2d5b8e4711",
                   "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -25666,6 +27457,35 @@
                       "role": "child"
                     }
                   ],
+                  "procedure": {
+                    "address": "workshop.example",
+                    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                    "container": true,
+                    "may_configure": true,
+                    "parent_access": "all",
+                    "ports": [
+                      {
+                        "name": "join",
+                        "port": 4222,
+                        "protocol": "tcp",
+                        "purpose": "a server below asks to join here"
+                      },
+                      {
+                        "name": "messages",
+                        "port": 7422,
+                        "protocol": "tcp",
+                        "purpose": "a server below keeps its connection open here"
+                      },
+                      {
+                        "name": "files",
+                        "port": 8443,
+                        "protocol": "tcp",
+                        "purpose": "a server below fetches the files of a print here"
+                      }
+                    ],
+                    "step": "connected",
+                    "tls": "auto"
+                  },
                   "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
                   "running": true,
                   "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -25791,6 +27611,7 @@
                     }
                   ],
                   "mode": "parent",
+                  "module_version": "1.0.0",
                   "name": "parent",
                   "node_id": "6f1c0a2d5b8e4711",
                   "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -25807,6 +27628,35 @@
                       "role": "child"
                     }
                   ],
+                  "procedure": {
+                    "address": "workshop.example",
+                    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+                    "container": true,
+                    "may_configure": true,
+                    "parent_access": "all",
+                    "ports": [
+                      {
+                        "name": "join",
+                        "port": 4222,
+                        "protocol": "tcp",
+                        "purpose": "a server below asks to join here"
+                      },
+                      {
+                        "name": "messages",
+                        "port": 7422,
+                        "protocol": "tcp",
+                        "purpose": "a server below keeps its connection open here"
+                      },
+                      {
+                        "name": "files",
+                        "port": 8443,
+                        "protocol": "tcp",
+                        "purpose": "a server below fetches the files of a print here"
+                      }
+                    ],
+                    "step": "connected",
+                    "tls": "auto"
+                  },
                   "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
                   "running": true,
                   "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -25882,15 +27732,14 @@
     },
     "/api/v1/modules": {
       "post": {
-        "description": "Stages a release, reads its manifest, holds the version to the range that was asked for, checks this core is one the module runs on, verifies the digests and writes the declaration into the machine-owned overlay. It is the `module add` command over HTTP, through the same functions and with the same refusals, so a page can install without shell access.\n\nNothing is written until every check has passed, so a refusal leaves the deployment exactly as it was. Without `approve` the module is installed and switched off, and the answer lists the permissions and the events the manifest asks for: read them, then install again with `approve` or switch the instance on with put-resource. A module the operator declared in their own configuration file is refused, because this server never writes that file.\n\nThe install takes effect at once. This server reads the declaration it has just written and converges on it: a module that was switched on starts here, its routes and its bundle are served, and list-resources carries the new instance with its `ui` object, so a page that reads the listing again draws the module's sidebar entry without anybody restarting anything. The answer waits a few seconds for the module to start. `state` says what it reached: `ready` when it is serving, `failed` with the cause in `reason` when it did not start, and `starting` when the start was still going when the wait ended. A module whose settings are missing or refused is `failed`, and the install itself still succeeded: write the settings with put-resource, which starts the module again. `running` is true only when the module is serving, and `restart` is true only when this server still has to be restarted to pick the declaration up.\n\nWith no `from`, the release is the one the configured marketplace offers for `module` at exactly `version`, and its digest is the marketplace's. Every fetched release is hashed while it is written and refused with MODULE_DIGEST_MISMATCH when it differs from the stated digest, before anything is unpacked. A `from` URL takes `sha256`. A download is https, and so is every redirect it follows. It never connects to this machine or the local network, except to the port of a marketplace configured on loopback for local development. A download that fails answers MODULE_DOWNLOAD_FAILED, with the same detail whatever the address answered.\n\nWith `approve`, the manifest is held to what the operator was shown: what the marketplace lists for the release, and `expect` when the request carries it. A manifest asking for anything beyond either is refused with MODULE_REQUESTS_CHANGED. A release whose name another module already holds is refused with MODULE_NAME_TAKEN.\n\nWhile the operator's core.modules_enabled is false, every install and every update is refused with MODULES_DISABLED, and in safe mode SAFE_MODE, before anything is read or downloaded.\n\nWith `approve`, the install writes the module's grants into the authorization graph, the same grants `module add -approve` writes. A module that asks for observe gets the viewer role on the organization, so it reads every printer. The grants are written as the caller, so the caller needs the admin role on the organization, and an install the graph would refuse writes nothing. The same role is needed whenever `approve` records what the module may do as itself, even a permission no grant answers, `check_absent_people` and `list_people`. `approved` lists what was written and `withheld` what was not.\n\nA reinstall takes back each grant the old declaration justified and the new manifest no longer asks for, and it is refused before anything is written when the caller could not take one back. The graph does not record who wrote a grant, so a grant an administrator wrote by hand that is the same as one of those is taken back too. Installs and removals of modules run one at a time.\n\nInstalling over an installed module is the update: the running process is stopped before its files are replaced. With `approve`, an update keeps what the operator decided: a permission or an event they took away stays away, a records room they set is kept unless `records_mib` names another, and `added` lists what the release asks for that the one before did not.\n\nAn update is kept only when the new release starts. The release it replaces is kept aside until then, and the answer waits up to a minute, because a module may migrate a database of its own before it reports ready. A new release that fails to start, such as one whose migration failed or one older than its database allows, is taken back: the old files, declaration and grants return, the old release runs again, and the answer is MODULE_UPDATE_ROLLED_BACK with the cause in reason. A migration that fails is undone whole, so the database is as it was. `schema_version` and `migrations` say what a start that succeeded did to the module's own database.\n\nIt takes the admin role on this server's organization, because a module is code this server runs as itself, and configure_resource on the resource kind the manifest declares.",
+        "description": "Stages a release, reads its manifest, holds the version to the range that was asked for, checks this core is one the module runs on, verifies the digests and writes the declaration into the machine-owned overlay. It is the `module add` command over HTTP, through the same functions and with the same refusals, so a page can install without shell access.\n\nNothing is written until every check has passed, so a refusal leaves the deployment exactly as it was. Without `approve` the module is installed and switched off, and the answer lists the permissions and the events the manifest asks for: read them, then install again with `approve` or switch the instance on with put-resource. A module the operator declared in their own configuration file is refused, because this server never writes that file.\n\nThe install takes effect at once. This server reads the declaration it has just written and converges on it: a module that was switched on starts here, its routes and its bundle are served, and list-resources carries the new instance with its `ui` object, so a page that reads the listing again draws the module's sidebar entry without anybody restarting anything. The answer waits a few seconds for the module to start. `state` says what it reached: `ready` when it is serving, `failed` with the cause in `reason` when it did not start, and `starting` when the start was still going when the wait ended. A module whose settings are missing or refused is `failed`, and the install itself still succeeded: write the settings with put-resource, which starts the module again. `running` is true only when the module is serving, and `restart` is true only when this server still has to be restarted to pick the declaration up.\n\nThe release is the one this server's own catalogue names for `module` and `version`: the local index file and core.modules_local first, then the configured marketplace, which is asked for exactly `version`. The address and the digest come from that row. `from` and `sha256` are optional claims, and a request whose values differ from the row's is refused with MODULE_SOURCE_NOT_LISTED before anything is read or downloaded. A row this server cannot install from is refused with MODULE_NOT_OFFERED, and an index file that cannot be read fails the install as it fails the listing. A local archive is refused with MODULE_DIGEST_MISMATCH when the row lists a digest and the archive has another. Every fetched release is hashed while it is written and refused with MODULE_DIGEST_MISMATCH when it differs from the row's digest, before anything is unpacked. A download is https, and so is every redirect it follows. It never connects to this machine or the local network, except to the port of a marketplace configured on loopback for local development. A download that fails answers MODULE_DOWNLOAD_FAILED, with the same detail whatever the address answered.\n\nWith `approve`, the manifest is held to what the operator was shown: what the marketplace lists for the release, and `expect` when the request carries it. A manifest asking for anything beyond either is refused with MODULE_REQUESTS_CHANGED. A release whose name another module already holds is refused with MODULE_NAME_TAKEN.\n\nWhile the operator's core.modules_enabled is false, every install and every update is refused with MODULES_DISABLED, and in safe mode SAFE_MODE, before anything is read or downloaded.\n\nWith `approve`, the install writes the module's grants into the authorization graph, the same grants `module add -approve` writes. A module that asks for observe gets the viewer role on the organization, so it reads every printer. The grants are written as the caller, so the caller needs the admin role on the organization, and an install the graph would refuse writes nothing. The same role is needed whenever `approve` records what the module may do as itself, even a permission no grant answers, `check_absent_people` and `list_people`. `approved` lists what was written and `withheld` what was not.\n\nA reinstall takes back each grant the old declaration justified and the new manifest no longer asks for, and it is refused before anything is written when the caller could not take one back. The graph does not record who wrote a grant, so a grant an administrator wrote by hand that is the same as one of those is taken back too. Installs and removals of modules run one at a time.\n\nInstalling over an installed module is the update: the running process is stopped before its files are replaced. A release older than the installed one is refused with MODULE_DOWNGRADE_REFUSED unless the request carries `allow_downgrade`; the same release again is not a downgrade. With `approve`, an update keeps what the operator decided: a permission or an event they took away stays away, a records room they set is kept unless `records_mib` names another, and `added` lists what the release asks for that the one before did not.\n\nAn update is kept only when the new release starts. The release it replaces is kept aside until then, and the answer waits up to a minute, because a module may migrate a database of its own before it reports ready. A new release that fails to start, such as one whose migration failed or one older than its database allows, is taken back: the old files, declaration and grants return, the old release runs again, and the answer is MODULE_UPDATE_ROLLED_BACK with the cause in reason. A migration that fails is undone whole, so the database is as it was. `schema_version` and `migrations` say what a start that succeeded did to the module's own database.\n\nIt takes the admin role on this server's organization, because a module is code this server runs as itself, and configure_resource on the resource kind the manifest declares.",
         "operationId": "install-module",
         "requestBody": {
           "content": {
             "application/json": {
               "example": {
-                "from": "https://github.com/acme/spools/releases/download/v1.4.0/spools-1.4.0.tar.gz",
                 "module": "github.com/acme/spools",
-                "version": "^1.4.0"
+                "version": "1.4.0"
               },
               "schema": {
                 "$ref": "#/components/schemas/ModuleRelease"
@@ -26265,7 +28114,7 @@
     },
     "/api/v1/modules/index": {
       "get": {
-        "description": "One row per module an operator can install: what it is called, what it does, the release on offer, where that release's bytes are, and whether this deployment already has it. `source` is what install-module takes as `from`, so a card installs what it shows. When `requests_known` is true, `permissions`, `events`, `check_absent_people`, `list_people` and `records_mib` are every request of the release, and a page sends them back as `expect`; when it is false, a page installs without `approve` first and reads the answer's `requests`.\n\nThe rows come from the index file in the modules directory and then from the marketplace core.marketplace.url names, for this build's version and platform. The marketplace is read in the background of a request and kept for a few minutes, so a page that opens this list does not wait on it each time; a marketplace that does not answer leaves its last copy, or no rows, and the local rows are still served. `marketplace` says which. A deployment pointing at neither answers an empty list, which is the honest answer for a server with nothing to offer rather than an error a page has to handle. It takes configure_resource on a resource kind, because reading what can be installed is part of administering what is installed. While the operator's core.modules_enabled is false it answers MODULES_DISABLED and reads nothing. In safe mode it answers SAFE_MODE.",
+        "description": "One row per module an operator can install: what it is called, what it does, the release on offer, where that release's bytes are, and whether this deployment already has it. install-module takes the release's address from this row by module and version, and a `from` in the request must equal `source`. When `requests_known` is true, `permissions`, `events`, `check_absent_people`, `list_people` and `records_mib` are every request of the release, and a page sends them back as `expect`; when it is false, a page installs without `approve` first and reads the answer's `requests`.\n\nThe rows come from the index file in the modules directory and then from the marketplace core.marketplace.url names, for this build's version and platform. The marketplace is read in the background of a request and kept for a few minutes, so a page that opens this list does not wait on it each time; a marketplace that does not answer leaves its last copy, or no rows, and the local rows are still served. `marketplace` says which. A deployment pointing at neither answers an empty list, which is the honest answer for a server with nothing to offer rather than an error a page has to handle. It takes configure_resource on a resource kind, because reading what can be installed is part of administering what is installed. While the operator's core.modules_enabled is false it answers MODULES_DISABLED and reads nothing. In safe mode it answers SAFE_MODE.",
         "operationId": "list-module-index",
         "responses": {
           "200": {
@@ -28129,6 +29978,177 @@
         ]
       }
     },
+    "/api/v1/printer-address": {
+      "get": {
+        "description": "Reports the origin the add-printer page writes into a printer's settings file, where it comes from, and this machine's own addresses, best first. The addresses are read at every request, so a change of the machine's address shows with no restart. Unlike get-ui-settings it takes a credential, because the addresses are not for a caller who can only reach the port. It takes view_resource on the link resource kind, which every org viewer holds.",
+        "operationId": "get-printer-address",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "address": "http://192.168.1.10:8080",
+                  "contained": false,
+                  "hosts": [
+                    {
+                      "address": "192.168.1.10",
+                      "interface": "eth0",
+                      "kind": "network",
+                      "origin": "http://192.168.1.10:8080"
+                    }
+                  ],
+                  "source": "settings"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PrinterAddressState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The address printers dial and the addresses of this server",
+        "tags": [
+          "discovery"
+        ]
+      },
+      "put": {
+        "description": "Stores the origin in the machine-owned file and applies it at once, with no restart: get-ui-settings and the add-printer page answer it from the next request. An empty address stores that the address follows the server, and replaces a value from the setup wizard's file. The server refuses the write with RESOURCE_NOT_WRITABLE while the configuration file sets core.frontend.printer_address, because that file wins. It takes configure_resource on the link resource kind, which every org administrator holds. A build older than this one refuses to start while the machine-owned file holds printer_address; remove the member to start it.",
+        "operationId": "set-printer-address",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "address": "http://192.168.1.10:8080"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/SetPrinterAddressInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "address": "http://192.168.1.10:8080",
+                  "contained": false,
+                  "hosts": [
+                    {
+                      "address": "192.168.1.10",
+                      "interface": "eth0",
+                      "kind": "network",
+                      "origin": "http://192.168.1.10:8080"
+                    }
+                  ],
+                  "source": "settings"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PrinterAddressState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Store the address printers dial",
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
     "/api/v1/printer-authority": {
       "get": {
         "description": "The DER file a printer loads from its USB drive as connect.der, so it trusts the certificate this server shows. It answers 404 when printers are not set up to trust this server's own authority, or when the wizard has not made one. It takes admit_device on the driver resource kind.",
@@ -29688,7 +31708,7 @@
         ]
       },
       "post": {
-        "description": "Creates and verifies a consistent server snapshot. External PostgreSQL protection requires explicit operator confirmation. It returns not found while core.upgrade.enabled is off.",
+        "description": "Creates and verifies a consistent server snapshot. External PostgreSQL protection requires explicit operator confirmation. A large print history takes minutes to copy, and the backup goes on when the request ends. `GET /api/v1/server/backups` lists it when it is done. A second create while one runs waits for the same backup, and one that names another `to_version` returns a conflict. It returns not found while core.upgrade.enabled is off.",
         "operationId": "create-server-backup",
         "parameters": [
           {
@@ -29802,6 +31822,7 @@
         "tags": [
           "system"
         ],
+        "x-long-running": true,
         "x-sample-query": "to_version=1.3.0"
       }
     },
@@ -30561,7 +32582,7 @@
         ]
       },
       "post": {
-        "description": "Checks platform, capacity, activity, configuration and migrations. Resolve any reported conflict before retrying or applying the prepared transaction. It returns not found while core.upgrade.enabled is off.",
+        "description": "Checks platform, capacity, activity, configuration and migrations. Resolve any reported conflict before retrying or applying the prepared transaction. The migration rehearsal can take minutes, and it goes on when the request ends. The transaction then stays `preflighted` until the rehearsal ends, and a second prepare waits for the same rehearsal. It returns not found while core.upgrade.enabled is off.",
         "operationId": "prepare-server-upgrade",
         "responses": {
           "200": {
@@ -30649,7 +32670,8 @@
         "summary": "Preflight and rehearse the staged release",
         "tags": [
           "system"
-        ]
+        ],
+        "x-long-running": true
       }
     },
     "/api/v1/server/upgrade/apply": {
@@ -31724,7 +33746,7 @@
     },
     "/api/v1/setup/oidc": {
       "post": {
-        "description": "Tries an OpenID Connect provider before the wizard is confirmed, without signing anybody in. It reads the discovery document, sends the token endpoint an authorization code nobody issued to learn whether the client id and secret are taken, and opens the authorization endpoint without following its redirect to learn whether the redirect address is. Every step answers 200 with its verdict; a refusal is a failed step, not an error. It takes the one-time setup code in `X-Setup-Code` and answers 409 once the first run is done.",
+        "description": "Tries an OpenID Connect provider before the wizard is confirmed, without signing anybody in. It reads the discovery document, sends the token endpoint an authorization code nobody issued to learn whether the client id and secret are taken, and opens the authorization endpoint without following its redirect to learn whether the redirect address is. Microsoft Entra ID is asked once more for each: a client credentials token for a resource that does not exist, and a silent sign-in. Every step answers 200 with its verdict; a refusal is a failed step, not an error. It takes the one-time setup code in `X-Setup-Code` and answers 409 once the first run is done.",
         "operationId": "check-setup-oidc",
         "parameters": [
           {
@@ -32288,7 +34310,7 @@
         "x-sample-excuse": "the file's own bytes. A worked example of a file is the file, and it does not belong in a contract document"
       },
       "post": {
-        "description": "Writes the request body into the storage at the given path, creating parent directories and replacing any file already there. The storage's type decides what extensions it accepts. The file is streamed: nothing here holds it. The answer carries the SHA-256 the storage took of the bytes it wrote, so a client that hashed what it sent can check the two agree. The same upload is published under PUT and under POST. It takes write_storage.",
+        "description": "Writes the request body into the storage at the given path, creating parent directories. A path that already holds a file is refused with 409 core.storage/FILE_NAME_TAKEN unless replace is true, and a path that holds a folder with 409 core.storage/FOLDER_NAME_TAKEN always. A file named .gcode, .bgcode, .gco or .g whose first 4 KiB are neither binary G-code nor G-code text is refused with 400 core.storage/NOT_A_PRINT_FILE, temporary or not. After a taken name or a file that is not a print, the rest of the body is read for at most 10 seconds and the connection is closed after the answer. The storage's type decides what extensions it accepts. The file is streamed: nothing here holds it. The answer carries the SHA-256 the storage took of the bytes it wrote, so a client that hashed what it sent can check the two agree. The same upload is published under PUT and under POST. It takes write_storage.",
         "operationId": "post-storage-object",
         "parameters": [
           {
@@ -32327,6 +34349,19 @@
             "name": "temporary",
             "schema": {
               "description": "Write the file as a temporary copy: a file on its way to a printer that is not kept. The server puts it in a folder of its own and answers where, and only the last part of path, the file's name, is used. A file uploaded without it is never deleted by the server.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Replace the file already at path. Without it, a path that holds a file is refused with 409 core.storage/FILE_NAME_TAKEN. A folder is never replaced: a path that holds one is refused with 409 core.storage/FOLDER_NAME_TAKEN, replace or not. It applies to a kept file only: a temporary copy always lands in a folder of its own, so the server ignores it with temporary=true.",
+            "explode": false,
+            "in": "query",
+            "name": "replace",
+            "schema": {
+              "description": "Replace the file already at path. Without it, a path that holds a file is refused with 409 core.storage/FILE_NAME_TAKEN. A folder is never replaced: a path that holds one is refused with 409 core.storage/FOLDER_NAME_TAKEN, replace or not. It applies to a kept file only: a temporary copy always lands in a folder of its own, so the server ignores it with temporary=true.",
               "examples": [
                 true
               ],
@@ -32453,7 +34488,7 @@
         "x-sample-query": "path=models/warmup.gcode"
       },
       "put": {
-        "description": "Writes the request body into the storage at the given path, creating parent directories and replacing any file already there. The storage's type decides what extensions it accepts. The file is streamed: nothing here holds it. The answer carries the SHA-256 the storage took of the bytes it wrote, so a client that hashed what it sent can check the two agree. The same upload is published under PUT and under POST. It takes write_storage.",
+        "description": "Writes the request body into the storage at the given path, creating parent directories. A path that already holds a file is refused with 409 core.storage/FILE_NAME_TAKEN unless replace is true, and a path that holds a folder with 409 core.storage/FOLDER_NAME_TAKEN always. A file named .gcode, .bgcode, .gco or .g whose first 4 KiB are neither binary G-code nor G-code text is refused with 400 core.storage/NOT_A_PRINT_FILE, temporary or not. After a taken name or a file that is not a print, the rest of the body is read for at most 10 seconds and the connection is closed after the answer. The storage's type decides what extensions it accepts. The file is streamed: nothing here holds it. The answer carries the SHA-256 the storage took of the bytes it wrote, so a client that hashed what it sent can check the two agree. The same upload is published under PUT and under POST. It takes write_storage.",
         "operationId": "upload-storage-object",
         "parameters": [
           {
@@ -32492,6 +34527,19 @@
             "name": "temporary",
             "schema": {
               "description": "Write the file as a temporary copy: a file on its way to a printer that is not kept. The server puts it in a folder of its own and answers where, and only the last part of path, the file's name, is used. A file uploaded without it is never deleted by the server.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Replace the file already at path. Without it, a path that holds a file is refused with 409 core.storage/FILE_NAME_TAKEN. A folder is never replaced: a path that holds one is refused with 409 core.storage/FOLDER_NAME_TAKEN, replace or not. It applies to a kept file only: a temporary copy always lands in a folder of its own, so the server ignores it with temporary=true.",
+            "explode": false,
+            "in": "query",
+            "name": "replace",
+            "schema": {
+              "description": "Replace the file already at path. Without it, a path that holds a file is refused with 409 core.storage/FILE_NAME_TAKEN. A folder is never replaced: a path that holds one is refused with 409 core.storage/FOLDER_NAME_TAKEN, replace or not. It applies to a kept file only: a temporary copy always lands in a folder of its own, so the server ignores it with temporary=true.",
               "examples": [
                 true
               ],
@@ -33153,7 +35201,7 @@
     },
     "/api/v1/storages/{storage}/moves": {
       "post": {
-        "description": "Moves an entry to another path inside the same storage. It does not cross storages: two storages share no namespace and no atomic step between them, so moving between them is a download and an upload. It takes write_storage.",
+        "description": "Moves an entry to another path inside the same storage. It does not cross storages: two storages share no namespace and no atomic step between them, so moving between them is a download and an upload. A target that holds a file is refused with 409 core.storage/FILE_NAME_TAKEN unless replace is true, and a target that holds a folder with 409 core.storage/FOLDER_NAME_TAKEN always, as is a folder moved onto a file. A move that gives a file the extension .gcode, .bgcode, .gco or .g reads the file's first 4 KiB, and a file that is neither binary G-code nor G-code text is refused with 400 core.storage/NOT_A_PRINT_FILE. It takes write_storage.",
         "operationId": "move-storage-entry",
         "parameters": [
           {
@@ -33815,6 +35863,7 @@
                   "enabled": true,
                   "max_upload_bytes": 209715200,
                   "modules": true,
+                  "printer_address": "http://192.168.1.10:8080",
                   "printer_admission": "approval",
                   "printer_custom_ca": false,
                   "theme": "system",
