@@ -14,6 +14,7 @@
 - `accept` and `join` answer `LINK_OTHER_EXISTS` while the server declares a link of another name, on or off. The Fractal page shows the link `fractal` only.
 - `join`, `leave` and a change of `tls` answer `LINK_NOT_ANSWERING` on a server that accepts others while its link has just started and does not say which servers are below it. Try again after a few seconds.
 - `accept` takes another `tls` while the certificate files of a link that does not run are missing or not valid. The servers below then have to join again.
+- A backup holds the certificates this server uses towards other servers, and a restore puts them back. Without them every server that joined this one has to join again.
 - `module_version` in `GET /api/v1/links` and `GET /api/v1/links/fractal` names the installed version of the Fractal extension. It is there while the link is switched off too.
 - `declared_in_file` in `GET /api/v1/links/fractal` names the configuration file when the link is declared there. The API cannot change such a link. Only a caller with the rights to change the link gets it.
 - `POST /api/v1/links/{name}/nodes/{id}/approve` takes `public_key` and answers `LINK_REQUEST_CHANGED` when the server that waits has another key. The Fractal page sends the key you compared.

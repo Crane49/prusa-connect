@@ -251,6 +251,9 @@ func backupPlan(
 			// upgrade that rolls the overlay back rolls the lock back with it.
 			{Name: "modules-lock", Path: moduledeps.LockPath(core.Overlay)},
 			{Name: "modules", Path: core.Modules, Directory: true},
+			// Every server that joined trusts this authority, and nothing can
+			// make its key again.
+			{Name: "link-certificates", Path: linkCertsPath(core.Overlay), Directory: true},
 		},
 	}
 

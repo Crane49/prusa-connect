@@ -58,6 +58,10 @@ checks every database, hashes every file and records the schema ledger in a
 private manifest. `backup list` and `backup restore <id>` inspect and restore
 those snapshots. Stop the server before restore.
 
+A backup holds the configuration file, the settings you changed in the app and
+the databases. It also holds the installed extensions with their data, and the
+certificates in `certs/link`, which the servers that joined this one trust.
+
 A history store or a module may declare a database whose file does not exist
 yet. The backup holds no copy of it and `backup create` names it. A restore
 of that backup removes a database created at that path since.
