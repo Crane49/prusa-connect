@@ -6,11 +6,19 @@
   import Badge from '../badge/badge.svelte';
   import RadioGroup from '../radio-group/radio-group.svelte';
   import RadioGroupItem from '../radio-group/radio-group-item.svelte';
-  import type { ChoiceCardsProps } from './types';
+  import type { ChoiceCardsProps, ChoiceOption } from './types';
 
   let { label, value, options, onchange }: ChoiceCardsProps<Value> = $props();
 
   const id = $props.id();
+
+  const describedBy = (option: ChoiceOption<Value>): string | undefined => {
+    const parts = (['badge', 'note'] as const)
+      .filter((part) => option[part] !== undefined)
+      .map((part) => `${id}-${option.value}-${part}`);
+
+    return parts.length === 0 ? undefined : parts.join(' ');
+  };
 </script>
 
 <RadioGroup
@@ -38,6 +46,8 @@
       <RadioGroupItem
         value={option.value}
         id={`${id}-${option.value}`}
+        aria-labelledby={`${id}-${option.value}-title`}
+        aria-describedby={describedBy(option)}
         class="mt-1"
       />
       {#if option.icon !== undefined}
@@ -55,13 +65,20 @@
       {/if}
       <span class="flex min-w-0 flex-col gap-1">
         <span class="flex flex-wrap items-center gap-2 font-medium">
-          {option.title}
+          <span id={`${id}-${option.value}-title`}>{option.title}</span>
           {#if option.badge !== undefined}
-            <Badge variant="secondary">{option.badge}</Badge>
+            <Badge id={`${id}-${option.value}-badge`} variant="secondary">
+              {option.badge}
+            </Badge>
           {/if}
         </span>
         {#if option.note !== undefined}
-          <span class="text-sm text-muted-foreground">{option.note}</span>
+          <span
+            id={`${id}-${option.value}-note`}
+            class="text-sm text-muted-foreground"
+          >
+            {option.note}
+          </span>
         {/if}
       </span>
     </label>
