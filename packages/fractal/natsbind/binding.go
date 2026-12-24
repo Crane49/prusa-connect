@@ -601,7 +601,7 @@ func (b *Binding) Status() Status {
 		NodeID:    b.cfg.NodeID,
 		NodePath:  b.path,
 		Identity:  b.ident,
-		Accepting: b.cfg.AcceptsChildren,
+		Accepting: b.cfg.AcceptsChildren && !b.cfg.LocalOnly,
 		AsksFirst: b.cfg.AskFirst,
 		Mode:      b.cfg.Verification,
 		Uplink:    b.uplink,

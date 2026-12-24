@@ -120,7 +120,9 @@ type Status struct {
 	// Identity is the public key of this node's identity key pair. Status
 	// never has the private seed.
 	Identity fractal.Identity
-	// Accepting is Config.AcceptsChildren: this node answers join requests.
+	// Accepting says that this node answers join requests from other machines.
+	// It is false on a node with Config.LocalOnly, which takes only nodes on
+	// its own machine.
 	Accepting bool
 	// AsksFirst is Config.AskFirst: a join request from an unknown public key
 	// waits for an operator.
