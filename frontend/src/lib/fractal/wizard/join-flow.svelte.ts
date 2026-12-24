@@ -79,6 +79,8 @@ export class JoinFlow {
   #request = $state.raw<LinkJoinRequest | undefined>(undefined);
   // What the dry run said it would install.
   #install = $state.raw<LinkProcedure['install']>(undefined);
+  // The settings the dry run said the join removes.
+  #resets = $state.raw<readonly string[]>([]);
   #sent = $state(false);
   // The link right before the real call.
   #before = $state.raw<LinkInstance | undefined>(undefined);
@@ -185,6 +187,11 @@ export class JoinFlow {
   /** The extension the operation installs, with everything it asks for. */
   get install(): LinkProcedure['install'] {
     return this.#install;
+  }
+
+  /** The settings of the link the join removes, by name. */
+  get resets(): readonly string[] {
+    return this.#resets;
   }
 
   /** Whether the operation also installs the extension. */
@@ -401,6 +408,7 @@ export class JoinFlow {
 
     this.#fingerprint = answer.procedure?.parent_fingerprint;
     this.#install = answer.procedure?.install;
+    this.#resets = answer.procedure?.resets ?? [];
     this.#step = 'fingerprint';
   }
 

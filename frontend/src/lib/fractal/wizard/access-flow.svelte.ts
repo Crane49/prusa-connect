@@ -15,6 +15,8 @@ export class AccessFlow {
   readonly draft: AccessDraft;
   /** What the server above may do now. */
   readonly before: ParentAccess;
+  // The settings the last check said the change removes.
+  #resets = $state.raw<readonly string[]>([]);
 
   constructor(setup: LinkSetup) {
     this.setup = setup;
@@ -33,18 +35,30 @@ export class AccessFlow {
     return this.setup.link?.uplink?.state === 'connected';
   }
 
+  /** The settings of the link the change removes, by name. */
+  get resets(): readonly string[] {
+    return this.#resets;
+  }
+
   get canSave(): boolean {
     return !this.setup.busy && accessReady(this.draft);
   }
 
-  /** Checks the choice, then sends the body it checked. True once it holds. */
+  /**
+   * Checks the choice, then sends the body it checked. True once it holds.
+   * A check that names a setting the change removes ends there, so the person
+   * reads it and saves again (ADR-20261222-34r rule 35).
+   */
   async save(): Promise<boolean> {
     if (!this.canSave) return false;
 
     const body = accessOf(this.draft);
-    if ((await this.setup.check({ kind: 'access', body })) === undefined) {
-      return false;
-    }
+    const checked = await this.setup.check({ kind: 'access', body });
+    if (checked === undefined) return false;
+
+    const shown = this.#resets;
+    this.#resets = checked.procedure?.resets ?? [];
+    if (this.#resets.some((name) => !shown.includes(name))) return false;
 
     const before = this.setup.link;
     const answer = await this.setup.run({ kind: 'access', body });

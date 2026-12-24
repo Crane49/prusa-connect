@@ -214,6 +214,21 @@
   />
 </Story>
 
+<!-- The settings hold a command_principal the join removes. -->
+<Story name="Access Removes A Setting" asChild>
+  <WizardStory
+    act="join"
+    answer={json(
+      200,
+      setupLinkOf({
+        parent_fingerprint: ABOVE_FINGERPRINT,
+        resets: ['command_principal'],
+      }),
+    )}
+    walk={toAccess()}
+  />
+</Story>
+
 <Story name="Selected Printers" asChild>
   <WizardStory
     act="join"

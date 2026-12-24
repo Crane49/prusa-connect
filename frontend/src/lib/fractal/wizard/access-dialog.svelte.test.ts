@@ -95,6 +95,7 @@ const selected = page.getByRole('radio', { name: /control selected ones/ });
 const again = page.getByText(/this switches it on again/);
 const kept = page.getByText(/printer you allowed before, it stays off/);
 const later = page.getByText(/gets control of the printers once they connect/);
+const removes = page.getByText(/removes the setting command_principal/);
 
 // ADR-20261222-ayn rule 20.
 describe('the dialog that changes what the server above may do', () => {
@@ -124,6 +125,37 @@ describe('the dialog that changes what the server above may do', () => {
       { dry: false, body },
     ]);
     expect(links.current?.procedure?.parent_access).toBe('all');
+    await expect.element(removes).not.toBeInTheDocument();
+  });
+
+  // ADR-20261222-34r rule 35.
+  it('names the setting the change removes, and sends it after a second press', async () => {
+    const { onclose, sent } = await draw(joined('view'), ({ query }) =>
+      json(
+        200,
+        query === 'dry_run=true'
+          ? setupLinkOf({
+              step: 'connected',
+              parent_access: 'all',
+              resets: ['command_principal'],
+            })
+          : joined('all'),
+      ),
+    );
+    await all.click();
+    await expect.element(removes).not.toBeInTheDocument();
+    await save.click();
+
+    await expect.element(removes).toBeVisible();
+    await expect
+      .element(page.getByText(/The Fractal extension then starts again/))
+      .toBeVisible();
+    expect(sent().map(({ dry }) => dry)).toEqual([true]);
+    expect(onclose).not.toHaveBeenCalled();
+
+    await save.click();
+    await expect.poll(() => onclose.mock.calls.length).toBe(1);
+    expect(sent().map(({ dry }) => dry)).toEqual([true, true, false]);
   });
 
   it('starts with the selected printers ticked, and sends them with the change', async () => {

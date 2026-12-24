@@ -211,6 +211,33 @@ describe('the wizard to join a server', () => {
     expect(sent().every(({ dry }) => dry)).toBe(true);
   });
 
+  // ADR-20261222-34r rule 35.
+  it.each([
+    ['names', ['command_principal'], true],
+    ['names no', undefined, false],
+  ] as const)(
+    '%s setting the join removes before it sends the request',
+    async (_, resets, told) => {
+      const { sent } = await draw(
+        json(
+          200,
+          setupLinkOf({
+            parent_fingerprint: ABOVE_FINGERPRINT,
+            ...(resets === undefined ? {} : { resets: [...resets] }),
+          }),
+        ),
+      );
+      await toAccess();
+      await expect.element(connect).toBeEnabled();
+
+      const note = page.getByText(/removes the setting command_principal/);
+      await (told
+        ? expect.element(note).toBeVisible()
+        : expect.element(note).not.toBeInTheDocument());
+      expect(sent().every(({ dry }) => dry)).toBe(true);
+    },
+  );
+
   it('goes no further when the fingerprints differ', async () => {
     await draw();
     await look();

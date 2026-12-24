@@ -82,6 +82,23 @@
   />
 </Story>
 
+<!-- The settings hold a command_principal the change removes. -->
+<Story name="Removes A Setting" asChild>
+  <WizardStory
+    act="access"
+    link={joined('view')}
+    answer={json(
+      200,
+      setupLinkOf({
+        step: 'connected',
+        parent_access: 'all',
+        resets: ['command_principal'],
+      }),
+    )}
+    walk={saveAll}
+  />
+</Story>
+
 <Story name="Not Joined" asChild>
   <WizardStory
     act="access"

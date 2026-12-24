@@ -321,7 +321,8 @@ A call of `access` has these effects:
 - The connection stays, and the module does not start again. With another
   `command_principal` than `node` in the settings of the link it does. `access`
   and `join` remove that setting, because a command from above would have the
-  rights of the module. A dry run names it in `procedure.resets`.
+  rights of the module. A dry run names it in `procedure.resets`. The page
+  then names the setting and asks for **Save** once more.
 - Control of every printer the new choice does not cover ends at once.
 - New control starts at once when the servers are connected, and otherwise when
   they connect.

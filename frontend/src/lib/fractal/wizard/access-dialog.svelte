@@ -1,13 +1,14 @@
 <!--
   Changes what the server above may do with the printers of this one
-  (ADR-20261222-ayn rule 20, ADR-20261222-34r rule 30).
+  (ADR-20261222-ayn rule 20, ADR-20261222-34r rules 30 and 35).
 -->
 <script lang="ts">
   import type { Fleet } from '@prusa/connect-ui/data';
-  import { translateFor } from '@prusa/connect-ui/i18n';
+  import { formatList, translateFor } from '@prusa/connect-ui/i18n';
   import {
     Alert,
     AlertDescription,
+    AlertTitle,
     ConfirmDialog,
     toast,
   } from '@prusa/connect-ui/primitives';
@@ -76,6 +77,16 @@
         <AlertDescription>{t(`${KEY}.later`)}</AlertDescription>
       </Alert>
     {/if}
+  {/if}
+  {#if flow.resets.length > 0}
+    <Alert variant="warning">
+      <AlertTitle>{t('app.fractal.network.wizard.resets.title')}</AlertTitle>
+      <AlertDescription>
+        {t(`${KEY}.resets.note`, {
+          settings: formatList(flow.resets, 'conjunction'),
+        })}
+      </AlertDescription>
+    </Alert>
   {/if}
   <SetupState
     setup={flow.setup}

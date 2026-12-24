@@ -2,6 +2,7 @@
 
 - The shipped `config.yaml` names the Fractal release of the server image in `core.modules_local`. To use `accept` and `join` with a configuration of your own, add `github.com/prusa3d/fractal-link: /opt/modules/fractal` there.
 - The shipped `config.yaml` no longer declares the link `fractal`. When your own file still has the block `link: fractal:`, neither the Fractal page nor the API can change it. Remove the block, restart the server and connect the servers on the Fractal page.
+- The store `Link` of `@prusa/connect-ui` reads the link `fractal`. `current` was the first link of the server while none was selected, `declared` was true for any link, and `select('')` went back to the first one. A page that shows another link has to select it by name.
 - A value with a copy button does not say `Read-only` under it. The space is there only for the outcome of the copy.
 
 ### Added
@@ -34,6 +35,7 @@
 - When your server has no Fractal extension to install, the wizards on the Fractal page say so and tell you where to name one.
 - `make demo` builds the Fractal extension and offers it, so you can try the wizards of the Fractal page there.
 - The Fractal page changes what the server above may do with your printers after you connected. Choose whether it only sees them, controls all of them or controls the ones you select. The page says whether a printer where someone switched control off stays off.
+- The Fractal page tells you before it removes the setting `command_principal` of the Fractal extension. The wizard to connect to a server says so at the step Access. The dialog that changes the access says so after the first **Save** and waits for a second one.
 - `module_version` in `GET /api/v1/links` and `GET /api/v1/links/fractal` names the installed version of the Fractal extension. It is there while the link is switched off too.
 - `declared_in_file` in `GET /api/v1/links/fractal` names the configuration file when the link is declared there. The API cannot change such a link. Only a caller with the rights to change the link gets it.
 - `POST /api/v1/links/{name}/nodes/{id}/approve` takes `public_key` and answers `LINK_REQUEST_CHANGED` when the server that waits has another key. The Fractal page sends the key you compared.
