@@ -10,7 +10,7 @@ export const operationTable = {
   "accept-link": { id: "accept-link", method: "POST", path: "/api/v1/links/{name}/accept", body: "application/json", response: "json", anonymous: false, longRunning: true },
   "apply-server-upgrade": { id: "apply-server-upgrade", method: "POST", path: "/api/v1/server/upgrade/apply", body: "application/json", response: "json", anonymous: false },
   "approve-app-pairing": { id: "approve-app-pairing", method: "POST", path: "/api/v1/auth/app-pairings/{user_code}/approve", body: "application/json", response: "none", anonymous: false },
-  "approve-link-node": { id: "approve-link-node", method: "POST", path: "/api/v1/links/{name}/nodes/{id}/approve", response: "json", anonymous: false },
+  "approve-link-node": { id: "approve-link-node", method: "POST", path: "/api/v1/links/{name}/nodes/{id}/approve", body: "application/json", response: "json", anonymous: false },
   "approve-registration": { id: "approve-registration", method: "POST", path: "/api/v1/registrations/{code}/approve", response: "json", anonymous: false },
   "begin-login": { id: "begin-login", method: "GET", path: "/api/v1/auth/login", response: "none", anonymous: true },
   "cancel-server-upgrade": { id: "cancel-server-upgrade", method: "DELETE", path: "/api/v1/server/upgrade", response: "none", anonymous: false },
@@ -266,6 +266,7 @@ export interface Operations {
   approveLinkNode(
     request: {
       path: operations["approve-link-node"]["parameters"]["path"];
+      body?: NonNullable<operations["approve-link-node"]["requestBody"]>["content"]["application/json"];
     },
     signal?: AbortSignal,
   ): Promise<operations["approve-link-node"]["responses"][200]["content"]["application/json"]>;

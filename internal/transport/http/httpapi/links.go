@@ -34,8 +34,9 @@ type LinkStore interface {
 	GetLink(ctx context.Context, principal, name string) (LinkInstance, error)
 
 	// ApproveLinkNode admits a node the link is holding pending, and returns
-	// the link as it stands afterwards.
-	ApproveLinkNode(ctx context.Context, principal, name, node string) (LinkInstance, error)
+	// the link as it stands afterwards. publicKey is the key the person
+	// compared, and a node with another key is refused. Empty checks no key.
+	ApproveLinkNode(ctx context.Context, principal, name, node, publicKey string) (LinkInstance, error)
 
 	// RejectLinkNode removes a node the link is holding pending, and returns
 	// the link as it stands afterwards.
@@ -200,8 +201,15 @@ type getLinkOutput struct {
 	Body LinkInstance
 }
 
+type approveLinkNodeBody struct {
+	PublicKey string `json:"public_key,omitempty" doc:"The public_key of the node, as the person compared it. The node is admitted only while it has this key. Left out, whichever node asks under this id is admitted." maxLength:"256"`
+}
+
 type approveLinkNodeInput struct {
 	LinkNodeRef
+
+	// Body is optional. Left out, no key is checked.
+	Body *approveLinkNodeBody
 }
 
 type approveLinkNodeOutput struct {
@@ -323,15 +331,22 @@ func registerApproveLinkNode(api huma.API, store LinkStore) {
 		Description: "Admits a node a link under explicit enrolment is holding pending, and " +
 			"answers the link as it stands afterwards. It takes operate_resource on the link " +
 			"instance. Approving a node that is already admitted changes nothing and answers " +
-			"the same body, so a retried request is safe.",
+			"the same body, so a retried request is safe. With public_key in the body, a node that " +
+			"has another key now, or is gone, answers LINK_REQUEST_CHANGED. The link takes the id " +
+			"only, so a request replaced in the moment between that check and the approval is not seen.",
 		Tags:   []string{"resources"},
-		Errors: linkErrors,
+		Errors: append([]int{http.StatusConflict}, linkErrors...),
 	}, func(ctx context.Context, in *approveLinkNodeInput) (*approveLinkNodeOutput, error) {
 		if store == nil {
 			return nil, unknownLink(in.Name)
 		}
 
-		link, err := store.ApproveLinkNode(ctx, principalFrom(ctx), in.Name, in.ID)
+		publicKey := ""
+		if in.Body != nil {
+			publicKey = in.Body.PublicKey
+		}
+
+		link, err := store.ApproveLinkNode(ctx, principalFrom(ctx), in.Name, in.ID, publicKey)
 		if err != nil {
 			return nil, err
 		}

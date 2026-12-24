@@ -584,6 +584,17 @@
         },
         "type": "object"
       },
+      "ApproveLinkNodeBody": {
+        "additionalProperties": false,
+        "properties": {
+          "public_key": {
+            "description": "The public_key of the node, as the person compared it. The node is admitted only while it has this key. Left out, whichever node asks under this id is admitted.",
+            "maxLength": 256,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Asset": {
         "additionalProperties": false,
         "properties": {
@@ -27219,7 +27230,7 @@
     },
     "/api/v1/links/{name}/nodes/{id}/approve": {
       "post": {
-        "description": "Admits a node a link under explicit enrolment is holding pending, and answers the link as it stands afterwards. It takes operate_resource on the link instance. Approving a node that is already admitted changes nothing and answers the same body, so a retried request is safe.",
+        "description": "Admits a node a link under explicit enrolment is holding pending, and answers the link as it stands afterwards. It takes operate_resource on the link instance. Approving a node that is already admitted changes nothing and answers the same body, so a retried request is safe. With public_key in the body, a node that has another key now, or is gone, answers LINK_REQUEST_CHANGED. The link takes the id only, so a request replaced in the moment between that check and the approval is not seen.",
         "operationId": "approve-link-node",
         "parameters": [
           {
@@ -27251,6 +27262,18 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "public_key": "1f2e3d4c5b6a79880f1e2d3c4b5a69780e1d2c3b4a596877f0e1d2c3b4a59687"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ApproveLinkNodeBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -27360,6 +27383,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {

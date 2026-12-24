@@ -1727,6 +1727,18 @@
       ]
     },
     {
+      "code": "core.resource/LINK_REQUEST_CHANGED",
+      "status": 409,
+      "summary": "No server with the fingerprint you compared waits under this name now",
+      "action": "Read the link with get-link. When a request under this name is still there, compare its public_key with the server that asks, then approve that key.",
+      "retryable": false,
+      "redacted": false,
+      "params": [
+        "resource",
+        "name"
+      ]
+    },
+    {
       "code": "core.resource/LINK_REVOCATIONS_NOT_KEPT",
       "status": 409,
       "summary": "This server revoked others below it, and the installed Fractal module would forget that",

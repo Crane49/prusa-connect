@@ -16,6 +16,7 @@
 - `accept` takes another `tls` while the certificate files of a link that does not run are missing or not valid. The servers below then have to join again.
 - `module_version` in `GET /api/v1/links` and `GET /api/v1/links/fractal` names the installed version of the Fractal extension. It is there while the link is switched off too.
 - `declared_in_file` in `GET /api/v1/links/fractal` names the configuration file when the link is declared there. The API cannot change such a link. Only a caller with the rights to change the link gets it.
+- `POST /api/v1/links/{name}/nodes/{id}/approve` takes `public_key` and answers `LINK_REQUEST_CHANGED` when the server that waits has another key. The Fractal page sends the key you compared.
 - `kind` on each node in `GET /api/v1/links` says whether the node is a server or a printer connected to this server. The events about a node that joined, was lost or returned carry it too, so a server may have a UUID as its name.
 - `expires_at` on a server that waits for approval in `GET /api/v1/links/fractal` says when its request leaves the list. It moves each time the server asks again, and `last_heartbeat` is the time it last asked.
 - `procedure.refusal` in `GET /api/v1/links/fractal` says what the server above refused: `waiting`, `removed`, `collision`, `credential`, `unavailable` or `other`. It is there while the state of the uplink is `denied`.

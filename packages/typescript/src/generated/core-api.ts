@@ -1907,7 +1907,7 @@ export interface paths {
         put?: never;
         /**
          * Admit a node this link is holding
-         * @description Admits a node a link under explicit enrolment is holding pending, and answers the link as it stands afterwards. It takes operate_resource on the link instance. Approving a node that is already admitted changes nothing and answers the same body, so a retried request is safe.
+         * @description Admits a node a link under explicit enrolment is holding pending, and answers the link as it stands afterwards. It takes operate_resource on the link instance. Approving a node that is already admitted changes nothing and answers the same body, so a retried request is safe. With public_key in the body, a node that has another key now, or is gone, answers LINK_REQUEST_CHANGED. The link takes the id only, so a request replaced in the moment between that check and the approval is not seen.
          */
         post: operations["approve-link-node"];
         delete?: never;
@@ -3767,6 +3767,10 @@ export interface components {
         ApproveAppPairingBody: {
             /** @description The scopes to approve: the ones the app asked for or fewer. Empty approves what it asked for. */
             scopes?: ("read" | "operate" | "administer")[];
+        };
+        ApproveLinkNodeBody: {
+            /** @description The public_key of the node, as the person compared it. The node is admitted only while it has this key. Left out, whichever node asks under this id is admitted. */
+            public_key?: string;
         };
         Asset: {
             /** @description The release asset filename. */
@@ -19701,7 +19705,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "public_key": "1f2e3d4c5b6a79880f1e2d3c4b5a69780e1d2c3b4a596877f0e1d2c3b4a59687"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApproveLinkNodeBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -19803,6 +19816,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

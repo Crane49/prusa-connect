@@ -1518,6 +1518,16 @@ The join port of the server above answers, and another port a join needs does no
 - **parameters** `port`, `address`
 - **what to do** port names it: messages or files. Open that port in every firewall between the two servers, and publish it if the server above runs in a container. The Fractal page there lists the number of each port. If it is not the one in address, send it as messages_port or files_port.
 
+### `core.resource/LINK_REQUEST_CHANGED` {#core-resource-link-request-changed}
+
+No server with the fingerprint you compared waits under this name now.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`, `name`
+- **what to do** Read the link with get-link. When a request under this name is still there, compare its public_key with the server that asks, then approve that key.
+
 ### `core.resource/LINK_REVOCATIONS_NOT_KEPT` {#core-resource-link-revocations-not-kept}
 
 This server revoked others below it, and the installed Fractal module would forget that.

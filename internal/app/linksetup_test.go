@@ -725,7 +725,7 @@ func TestAServerNamedLikeAPrinterIsAServer(t *testing.T) {
 	require.ErrorContains(t, err, joined)
 	require.NotContains(t, err.Error(), printer)
 
-	link, err = bench.links.ApproveLinkNode(t.Context(), who, "fractal", waiting)
+	link, err = bench.links.ApproveLinkNode(t.Context(), who, "fractal", waiting, "")
 	require.NoError(t, err)
 	require.Equal(t, "server admitted", kindsIn(link)[waiting])
 

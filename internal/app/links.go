@@ -222,13 +222,40 @@ func linkRef(name string) (ref.Ref, error) {
 }
 
 // ApproveLinkNode admits a node that waits for a decision under this link.
+// publicKey is the key the person compared, or empty.
 func (s linkStore) ApproveLinkNode(
-	ctx context.Context, principal, name, node string,
+	ctx context.Context, principal, name, node, publicKey string,
 ) (httpapi.LinkInstance, error) {
 	return s.decide(ctx, principal, name, node, "approve", event.TypeLinkNodeApproved,
 		func(callCtx context.Context, link readableLink) error {
+			if err := refuseAnotherKey(callCtx, link, name, node, publicKey); err != nil {
+				return err
+			}
+
 			return link.Approve(callCtx, linkapi.NodeID(node))
 		})
+}
+
+// refuseAnotherKey refuses a node that does not have the key the person
+// compared. sdk/linkapi approves by id only, so a request that is replaced
+// after this reading is not seen.
+func refuseAnotherKey(ctx context.Context, link readableLink, name, node, publicKey string) error {
+	if publicKey == "" {
+		return nil
+	}
+
+	status, err := link.Status(ctx)
+	if err != nil {
+		return err
+	}
+
+	if slices.ContainsFunc(status.Nodes, func(one linkapi.Node) bool {
+		return one.ID.String() == node && one.PublicKey == publicKey
+	}) {
+		return nil
+	}
+
+	return httpfault.LinkRequestChanged(httpfault.Reference(ref.KindLink.String(), name), node)
 }
 
 // RejectLinkNode removes a node that waits for a decision under this link. It

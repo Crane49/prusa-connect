@@ -351,7 +351,7 @@ func TestADecisionReachesTheModuleAndComesBackInTheReading(t *testing.T) {
 	module := &moduleLink{status: moduleReading()}
 	store := storeOverModule(t, linkSession(t, linkapi.Handlers(module)), operatorGraph(), 0)
 
-	admitted, err := store.ApproveLinkNode(t.Context(), "user:owner", "fractal", "26c70f1f054e7fdb")
+	admitted, err := store.ApproveLinkNode(t.Context(), "user:owner", "fractal", "26c70f1f054e7fdb", "")
 	require.NoError(t, err)
 	require.Equal(t, "admitted", admitted.Nodes[0].Admission)
 
@@ -362,6 +362,36 @@ func TestADecisionReachesTheModuleAndComesBackInTheReading(t *testing.T) {
 	approvals, revocations := module.decisions()
 	require.Equal(t, []string{"26c70f1f054e7fdb"}, approvals)
 	require.Equal(t, []string{"26c70f1f054e7fdb"}, revocations)
+}
+
+// TestAnApprovalIsForTheKeyThePersonCompared: another machine may ask under
+// the same name after the person compared the fingerprint, and the approval
+// must not admit it.
+func TestAnApprovalIsForTheKeyThePersonCompared(t *testing.T) {
+	t.Parallel()
+
+	const node = "26c70f1f054e7fdb"
+
+	status := moduleReading()
+	status.Nodes[0].PublicKey = "KEY-NOW"
+
+	module := &moduleLink{status: status}
+	store := storeOverModule(t, linkSession(t, linkapi.Handlers(module)), operatorGraph(), 0)
+
+	_, err := store.ApproveLinkNode(t.Context(), "user:owner", "fractal", node, "KEY-COMPARED")
+	requireCode(t, err, httpfault.CodeLinkRequestChanged())
+
+	_, err = store.ApproveLinkNode(t.Context(), "user:owner", "fractal", "gone", "KEY-NOW")
+	requireCode(t, err, httpfault.CodeLinkRequestChanged())
+
+	approvals, _ := module.decisions()
+	require.Empty(t, approvals)
+
+	for range 2 {
+		link, approveErr := store.ApproveLinkNode(t.Context(), "user:owner", "fractal", node, "KEY-NOW")
+		require.NoError(t, approveErr)
+		require.Equal(t, "admitted", link.Nodes[0].Admission)
+	}
 }
 
 // TestADecisionTakesOperateResourceOnAModuleToo is the rule in both directions
@@ -375,7 +405,7 @@ func TestADecisionTakesOperateResourceOnAModuleToo(t *testing.T) {
 
 	decisions := map[string]func(principal string) (httpapi.LinkInstance, error){
 		"approve": func(principal string) (httpapi.LinkInstance, error) {
-			return store.ApproveLinkNode(t.Context(), principal, "fractal", "26c70f1f054e7fdb")
+			return store.ApproveLinkNode(t.Context(), principal, "fractal", "26c70f1f054e7fdb", "")
 		},
 		"revoke": func(principal string) (httpapi.LinkInstance, error) {
 			return store.RevokeLinkNode(t.Context(), principal, "fractal", "26c70f1f054e7fdb")
@@ -418,7 +448,7 @@ func TestALinkTheCallerMayNotSeeIsUnknown(t *testing.T) {
 	_, err = blind.GetLink(t.Context(), "user:reader", "fractal")
 	require.Error(t, err)
 
-	_, err = blind.ApproveLinkNode(t.Context(), "user:owner", "fractal", "26c70f1f054e7fdb")
+	_, err = blind.ApproveLinkNode(t.Context(), "user:owner", "fractal", "26c70f1f054e7fdb", "")
 	require.Error(t, err)
 
 	approvals, _ := module.decisions()
@@ -434,7 +464,7 @@ func TestANodeTheModuleDoesNotHoldIsNotFound(t *testing.T) {
 	module := &moduleLink{status: moduleReading(), err: linkapi.ErrNoNode}
 	store := storeOverModule(t, linkSession(t, linkapi.Handlers(module)), operatorGraph(), 0)
 
-	_, err := store.ApproveLinkNode(t.Context(), "user:owner", "fractal", "0000000000000000")
+	_, err := store.ApproveLinkNode(t.Context(), "user:owner", "fractal", "0000000000000000", "")
 	require.Error(t, err)
 
 	known, ok := errors.AsType[*fault.Fault](err)
@@ -489,7 +519,7 @@ func TestAModuleThatHangsDoesNotHangTheRequest(t *testing.T) {
 
 	started := time.Now()
 
-	_, err := store.ApproveLinkNode(t.Context(), "user:owner", "fractal", "26c70f1f054e7fdb")
+	_, err := store.ApproveLinkNode(t.Context(), "user:owner", "fractal", "26c70f1f054e7fdb", "")
 	require.Error(t, err)
 	require.Less(t, time.Since(started), 30*time.Second, "the request waited for the module")
 

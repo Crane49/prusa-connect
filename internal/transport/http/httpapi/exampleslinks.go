@@ -15,7 +15,10 @@ func linkExamples() map[string]operationExample {
 
 		"get-link": {Response: exampleLink()},
 
-		"approve-link-node": {Response: exampleLink()},
+		"approve-link-node": {
+			Request:  approveLinkNodeBody{PublicKey: exampleLink().Nodes[0].PublicKey},
+			Response: exampleLink(),
+		},
 
 		"reject-link-node": {Response: exampleLink()},
 

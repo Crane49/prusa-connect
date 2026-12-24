@@ -295,6 +295,8 @@
   "error.core.resource/LINK_PORT_REFUSED.action": "On the server above, open the Fractal page and let other servers join it. If it runs in a container, publish the port as that page shows, then try again.",
   "error.core.resource/LINK_PORT_UNREACHABLE": "The join port of the server above answers, and another port a join needs does not work",
   "error.core.resource/LINK_PORT_UNREACHABLE.action": "port names it: messages or files. Open that port in every firewall between the two servers, and publish it if the server above runs in a container. The Fractal page there lists the number of each port. If it is not the one in address, send it as messages_port or files_port.",
+  "error.core.resource/LINK_REQUEST_CHANGED": "No server with the fingerprint you compared waits under this name now",
+  "error.core.resource/LINK_REQUEST_CHANGED.action": "Read the link with get-link. When a request under this name is still there, compare its public_key with the server that asks, then approve that key.",
   "error.core.resource/LINK_REVOCATIONS_NOT_KEPT": "This server revoked others below it, and the installed Fractal module would forget that",
   "error.core.resource/LINK_REVOCATIONS_NOT_KEPT.action": "Install the release of the Fractal module this server offers, then switch the link off and on, so the module writes them down. Then send the request again.",
   "error.core.resource/MARKETPLACE_DISABLED": "The marketplace is switched off on this server",

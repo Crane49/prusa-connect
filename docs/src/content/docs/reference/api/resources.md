@@ -166,7 +166,7 @@ The server answers `200`:
 
 `POST /api/v1/links/{name}/nodes/{id}/approve`. Admit a node this link is holding.
 
-Admits a node a link under explicit enrolment is holding pending, and answers the link as it stands afterwards. It takes operate_resource on the link instance. Approving a node that is already admitted changes nothing and answers the same body, so a retried request is safe.
+Admits a node a link under explicit enrolment is holding pending, and answers the link as it stands afterwards. It takes operate_resource on the link instance. Approving a node that is already admitted changes nothing and answers the same body, so a retried request is safe. With public_key in the body, a node that has another key now, or is gone, answers LINK_REQUEST_CHANGED. The link takes the id only, so a request replaced in the moment between that check and the approval is not seen.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|
@@ -174,20 +174,27 @@ Admits a node a link under explicit enrolment is holding pending, and answers th
 | `id` | path | `string` | yes | The node's identity, as the link reports it. |
 
 - credential: bearer token. The client method is `approveLinkNode`
-- request body: none
+- request body: `application/json` (`ApproveLinkNodeBody`), optional
 - response `200`: OK, `application/json` (`LinkInstance`)
-- errors: `401`, `403`, `404`, `422`, `500`, each a [problem document](../../error-codes.md)
+- errors: `401`, `403`, `404`, `409`, `422`, `500`, each a [problem document](../../error-codes.md)
 
 #### Sample {#sample-approve-link-node}
 
 ```sh
 curl -X POST "http://127.0.0.1:8080/api/v1/links/parent/nodes/6f1c0a2d5b8e4711/approve" \
-  -H "Authorization: Bearer $TOKEN"
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "public_key": "1f2e3d4c5b6a79880f1e2d3c4b5a69780e1d2c3b4a596877f0e1d2c3b4a59687"
+  }'
 ```
 
 ```ts
 await client.approveLinkNode({
   path: { name: "parent", id: "6f1c0a2d5b8e4711" },
+  body: {
+    public_key: "1f2e3d4c5b6a79880f1e2d3c4b5a69780e1d2c3b4a596877f0e1d2c3b4a59687",
+  },
 });
 ```
 

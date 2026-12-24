@@ -97,6 +97,16 @@ var (
 			paramNameResource,
 		))
 
+	linkRequestChanged = fault.Register(
+		fault.DomainResource(), "LINK_REQUEST_CHANGED", http.StatusConflict, fault.Document(
+			"No server with the fingerprint you compared waits under this name now",
+			"Read the link with get-link. When a request under this name is still there, compare its public_key "+
+				"with the server that asks, then approve that key.",
+			fault.RetryNever,
+			fault.ShowDetail,
+			paramNameResource, paramNameName,
+		))
+
 	linkRevocationsNotKept = fault.Register(
 		fault.DomainResource(), "LINK_REVOCATIONS_NOT_KEPT", http.StatusConflict, fault.Document(
 			"This server revoked others below it, and the installed Fractal module would forget that",
@@ -287,6 +297,16 @@ func LinkChanged(resource string) *fault.Fault {
 
 // CodeLinkChanged names a link that changed while an operation ran.
 func CodeLinkChanged() fault.Code { return linkChanged.Code() }
+
+// LinkRequestChanged refuses to approve another request than the one the
+// person compared.
+func LinkRequestChanged(resource, node string) *fault.Fault {
+	return linkRequestChanged.New("the request of "+node+" is gone or has another key").With(
+		fault.StringParam(paramNameResource, resource), fault.StringParam(paramNameName, node))
+}
+
+// CodeLinkRequestChanged names a join request that is not the compared one.
+func CodeLinkRequestChanged() fault.Code { return linkRequestChanged.Code() }
 
 // LinkRevocationsNotKept refuses to clear the data of a module that keeps a
 // revocation nowhere else.

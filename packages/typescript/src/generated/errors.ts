@@ -154,6 +154,7 @@ export type ErrorCode =
   | "core.resource/LINK_OTHER_EXISTS"
   | "core.resource/LINK_PORT_REFUSED"
   | "core.resource/LINK_PORT_UNREACHABLE"
+  | "core.resource/LINK_REQUEST_CHANGED"
   | "core.resource/LINK_REVOCATIONS_NOT_KEPT"
   | "core.resource/MARKETPLACE_DISABLED"
   | "core.resource/MARKETPLACE_UNREACHABLE"
@@ -388,6 +389,7 @@ export const errorCodes: Readonly<Record<ErrorCode, ErrorCodeEntry>> = {
   "core.resource/LINK_OTHER_EXISTS": { status: 409, retryable: false, params: ["resource", "found"], summary: "This server declares another link, and it can be in one network only", action: "found names it. Remove that link on the Extensions page, or its block in the configuration file and restart the server. A link that is switched off counts too. Then try again." },
   "core.resource/LINK_PORT_REFUSED": { status: 422, retryable: true, params: ["address"], summary: "The server above answers, and nothing listens on the port", action: "On the server above, open the Fractal page and let other servers join it. If it runs in a container, publish the port as that page shows, then try again." },
   "core.resource/LINK_PORT_UNREACHABLE": { status: 422, retryable: true, params: ["port", "address"], summary: "The join port of the server above answers, and another port a join needs does not work", action: "port names it: messages or files. Open that port in every firewall between the two servers, and publish it if the server above runs in a container. The Fractal page there lists the number of each port. If it is not the one in address, send it as messages_port or files_port." },
+  "core.resource/LINK_REQUEST_CHANGED": { status: 409, retryable: false, params: ["resource", "name"], summary: "No server with the fingerprint you compared waits under this name now", action: "Read the link with get-link. When a request under this name is still there, compare its public_key with the server that asks, then approve that key." },
   "core.resource/LINK_REVOCATIONS_NOT_KEPT": { status: 409, retryable: false, params: ["resource"], summary: "This server revoked others below it, and the installed Fractal module would forget that", action: "Install the release of the Fractal module this server offers, then switch the link off and on, so the module writes them down. Then send the request again." },
   "core.resource/MARKETPLACE_DISABLED": { status: 409, retryable: false, params: ["source"], summary: "The marketplace is switched off on this server", action: "Switch the marketplace on again in the Extensions settings, or install the release from the local index. Modules already installed from it keep running." },
   "core.resource/MARKETPLACE_UNREACHABLE": { status: 502, retryable: true, params: ["source"], summary: "The marketplace did not answer, so this server cannot say what it offers", action: "Try again in a moment. If it keeps failing, check that core.marketplace.url is right and that this server reaches it, or install the release from the local index." },

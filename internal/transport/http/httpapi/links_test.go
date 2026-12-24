@@ -50,7 +50,7 @@ func (s *exampleLinks) GetLink(_ context.Context, _, name string) (LinkInstance,
 }
 
 func (s *exampleLinks) ApproveLinkNode(
-	_ context.Context, principal, name, node string,
+	_ context.Context, principal, name, node, publicKey string,
 ) (LinkInstance, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -64,7 +64,7 @@ func (s *exampleLinks) ApproveLinkNode(
 		return LinkInstance{}, httpfault.ResourceNotFound(httpfault.Reference("node", node))
 	}
 
-	s.approved = append(s.approved, name+"/"+node)
+	s.approved = append(s.approved, name+"/"+node+publicKey)
 
 	return link, nil
 }
@@ -273,6 +273,16 @@ func TestApprovingANodeReachesTheLink(t *testing.T) {
 		"/api/v1/links/"+exampleLinkName+"/nodes/"+exampleNodeID+"/approve")
 	require.Equal(t, http.StatusOK, approved.Code)
 	require.Equal(t, []string{exampleLinkName + "/" + exampleNodeID}, links.approved)
+
+	request := httptest.NewRequest(http.MethodPost,
+		"/api/v1/links/"+exampleLinkName+"/nodes/"+exampleNodeID+"/approve",
+		strings.NewReader(`{"public_key":"=KEY"}`))
+	request.Header.Set("Content-Type", "application/json")
+
+	compared := httptest.NewRecorder()
+	server.Handler().ServeHTTP(compared, request)
+	require.Equal(t, http.StatusOK, compared.Code)
+	require.Equal(t, exampleLinkName+"/"+exampleNodeID+"=KEY", links.approved[1])
 
 	missing := askLinks(t, server, http.MethodPost,
 		"/api/v1/links/nowhere/nodes/"+exampleNodeID+"/approve")
