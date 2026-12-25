@@ -261,7 +261,7 @@
     }}
     class={[
       CONTROL_TRIGGER,
-      'min-h-8 max-w-full gap-1 px-1.5 text-start text-xs whitespace-normal',
+      'min-h-8 max-w-full gap-1 px-1.5 text-start text-xs whitespace-normal pointer-coarse:min-h-touch-chip',
       bare && 'w-36! lg:w-60!',
       disabledReason
         ? 'border-dashed bg-transparent text-muted-foreground aria-disabled:cursor-not-allowed'

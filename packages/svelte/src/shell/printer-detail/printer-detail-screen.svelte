@@ -14,6 +14,8 @@
   import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
   import VideoIcon from '@lucide/svelte/icons/video';
 
+  import { MediaQuery } from 'svelte/reactivity';
+
   import { faultOf } from '../../data';
   import {
     mayControl,
@@ -52,6 +54,7 @@
   import StateLabel from '../printers/state-label.svelte';
   import { mayAdminister, renameRefusalOf } from './info/permission';
   import PrinterRename from './info/printer-rename.svelte';
+  import PrinterSideList from './printer-side-list.svelte';
   import PrinterSwitcher from './printer-switcher.svelte';
   import FilamentPositions from './filament-positions.svelte';
   import TelemetryChips from './telemetry-chips.svelte';
@@ -66,6 +69,7 @@
     peer,
     printerCount,
     onSelectPeer,
+    sideList,
     tab,
     onTabChange,
     panels,
@@ -212,84 +216,110 @@
       ? [peer.device, device]
       : [device, peer.device];
   });
+
+  // A finger has no hover and no second window, so moving between printers is
+  // the list's job on a tablet or an opened folding phone. A phone on its side
+  // is wide too, and too short for a list beside a page. Asked in script, so a
+  // desktop never draws a row per printer that it would only hide.
+  const roomForList = new MediaQuery(
+    '(pointer: coarse) and (min-height: 30rem)',
+  );
+  // Two printers have the switcher, and one has nowhere to go.
+  const beside = $derived(
+    roomForList.current && (sideList?.printers.length ?? 0) > 2
+      ? sideList
+      : undefined,
+  );
 </script>
 
-<div class="printer-detail mx-auto flex w-full max-w-7xl flex-col gap-6">
-  {#if fleetLinks}
-    <div class="flex flex-wrap items-center justify-end gap-2">
-      <Button variant="secondary" size="sm">
-        {#snippet child({ props })}
-          <a {...props} href={fleetLinks.retiredHref}>
-            <ArchiveIcon aria-hidden="true" />
-            {t('printers.retired.only')}
-          </a>
-        {/snippet}
-      </Button>
-      <Button variant="secondary" size="sm">
-        {#snippet child({ props })}
-          <a {...props} href={fleetLinks.addHref}>
-            <PlusIcon aria-hidden="true" />
-            {t('printers.add')}
-          </a>
-        {/snippet}
-      </Button>
-    </div>
-  {:else}
-    <PageTrail
-      trail={[{ label: t('printerDetail.printers'), href: printersHref }]}
-      page={name}
+<div
+  class="@container/printer-split mx-auto flex w-full max-w-7xl items-start gap-6"
+>
+  {#if beside}
+    <PrinterSideList
+      printers={beside.printers}
+      chosenId={deviceId}
+      hrefOf={beside.hrefOf}
+      class="hidden w-72 shrink-0 @[38rem]/printer-split:block"
     />
   {/if}
-
-  {#if pair && device}
-    <PrinterSwitcher
-      printers={pair}
-      chosenId={device.id}
-      onChoose={() => onSelectPeer?.()}
-    />
-  {/if}
-
-  {#if !missing}
-    <FaultAlert fault={refusal} />
-  {/if}
-
-  {#if missing}
-    <NoLongerHere
-      headingLevel="h1"
-      heading={t('printerDetail.missing.heading')}
-      description={t('printerDetail.missing.detail')}
-      linkLabel={t('printerDetail.printers')}
-      href={printersHref}
-    />
-  {:else}
-    <DetailHeader
-      title={name}
-      loading={waiting}
-      {media}
-      {titleAside}
-      {meta}
-      actions={retired ? undefined : actions}
-    />
-
-    {#if retired}
-      <p class="text-sm text-muted-foreground">
-        {retiredReasonOf(retired.reason)}
-      </p>
+  <div class="printer-detail flex min-w-0 flex-1 flex-col gap-6">
+    {#if fleetLinks}
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <Button variant="secondary" size="sm">
+          {#snippet child({ props })}
+            <a {...props} href={fleetLinks.retiredHref}>
+              <ArchiveIcon aria-hidden="true" />
+              {t('printers.retired.only')}
+            </a>
+          {/snippet}
+        </Button>
+        <Button variant="secondary" size="sm">
+          {#snippet child({ props })}
+            <a {...props} href={fleetLinks.addHref}>
+              <PlusIcon aria-hidden="true" />
+              {t('printers.add')}
+            </a>
+          {/snippet}
+        </Button>
+      </div>
+    {:else}
+      <PageTrail
+        trail={[{ label: t('printerDetail.printers'), href: printersHref }]}
+        page={name}
+      />
     {/if}
 
-    {#if prompt}{@render prompt()}{/if}
+    {#if pair && device}
+      <PrinterSwitcher
+        printers={pair}
+        chosenId={device.id}
+        onChoose={() => onSelectPeer?.()}
+      />
+    {/if}
 
-    {#if belowHeader && !retired}{@render belowHeader()}{/if}
+    {#if !missing}
+      <FaultAlert fault={refusal} />
+    {/if}
 
-    <DetailTabs
-      class={device && !retired ? 'mt-section-gap' : undefined}
-      segmented
-      {tabs}
-      {active}
-      onChange={(id: string) => onTabChange(id)}
-      fallback={notBuilt}
-    />
-  {/if}
+    {#if missing}
+      <NoLongerHere
+        headingLevel="h1"
+        heading={t('printerDetail.missing.heading')}
+        description={t('printerDetail.missing.detail')}
+        linkLabel={t('printerDetail.printers')}
+        href={printersHref}
+      />
+    {:else}
+      <DetailHeader
+        title={name}
+        loading={waiting}
+        {media}
+        {titleAside}
+        {meta}
+        actions={retired ? undefined : actions}
+      />
+
+      {#if retired}
+        <p class="text-sm text-muted-foreground">
+          {retiredReasonOf(retired.reason)}
+        </p>
+      {/if}
+
+      {#if prompt}{@render prompt()}{/if}
+
+      {#if belowHeader && !retired}{@render belowHeader()}{/if}
+
+      <DetailTabs
+        class={device && !retired ? '@3xl/app-shell:mt-section-gap' : undefined}
+        segmented
+        {tabs}
+        {active}
+        onChange={(id: string) => onTabChange(id)}
+        fallback={notBuilt}
+      />
+    {/if}
+  </div>
 </div>
 
 {#snippet media()}
@@ -297,7 +327,7 @@
     <PrinterIcon
       model={printerArtworkOf(device)}
       reported={device.model}
-      class="size-32"
+      class="size-16 @[40rem]/detail-header:size-32"
     />
   {/if}
 {/snippet}

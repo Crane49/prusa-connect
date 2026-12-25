@@ -159,6 +159,8 @@ export interface OpenOptions {
   readonly settle?: number;
   /** The window's width, where a measure is about a phone or a tablet. */
   readonly width?: number;
+  /** A finger in place of a mouse, as on a phone or a tablet. */
+  readonly touch?: boolean;
   /** The window's height, where a measure is about what fits on one screen. */
   readonly height?: number;
   /** Runs before the page opens, such as to change what the core answers. */
@@ -205,6 +207,8 @@ export const open = async (
       height: options.height ?? VIEWPORT.height,
     },
     colorScheme: options.dark === true ? 'dark' : 'light',
+    hasTouch: options.touch === true,
+    isMobile: options.touch === true,
     // A frame every two seconds is the demo's cadence, and a browser that
     // throttles a background tab would report it as four.
     reducedMotion: 'no-preference',

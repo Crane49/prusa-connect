@@ -536,7 +536,12 @@
   icon: Snippet,
   props: Record<string, unknown>,
 )}
-  <Badge variant="outline" size="md" numeric>
+  <Badge
+    variant="outline"
+    size="md"
+    numeric
+    class="pointer-coarse:min-h-touch-chip"
+  >
     {#snippet child({ props: badge })}
       <!-- The badge's attributes come last. The editor's name is
            read out ahead of the reading rather than replacing it,
@@ -651,7 +656,12 @@
         >
           <PopoverTrigger>
             {#snippet child({ props: trigger })}
-              <Badge variant="outline" size="md" numeric>
+              <Badge
+                variant="outline"
+                size="md"
+                numeric
+                class="pointer-coarse:min-h-touch-chip"
+              >
                 {#snippet child({ props: badge })}
                   <!-- The badge's attributes come last. -->
                   <!-- eslint-disable-next-line svelte/no-restricted-html-elements -- a Badge child is the documented way to make a pressable badge -->

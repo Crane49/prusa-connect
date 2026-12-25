@@ -70,11 +70,10 @@ export class ListingState<Row> {
   #page = $state(0);
   #pageSize = $state<PageSize>(viewPreferences.rowsPerPage);
   #visible = $state.raw<readonly string[]>([]);
-  #view = $state('');
   // What the reader picked on the list, as against what the settings gave.
   // Only a pick is stored, so a sort or a column change leaves the settings in
   // force for the view and the page size.
-  #pickedView: string | undefined;
+  #pickedView = $state<string | undefined>();
   #pickedPageSize: PageSize | undefined;
   #sort = $state.raw<Sort | undefined>();
   #selection: readonly string[] = [];
@@ -82,6 +81,8 @@ export class ListingState<Row> {
 
   readonly #options: ListingStateOptions<Row>;
   readonly #key: string;
+  // The view the settings name for this listing, when it offers that view.
+  readonly #settingView: string | undefined;
 
   constructor(options: ListingStateOptions<Row>) {
     this.#options = options;
@@ -103,20 +104,22 @@ export class ListingState<Row> {
             .map((field) => field.id);
 
     // The setting is where this listing opens; `held.view` is the one this
-    // reader picked on the list, which outranks it.
-    const preferred = viewPreferences.defaultView(
-      options.viewSetting ?? options.id,
-    );
-    const opening = options.views.some((view) => view.value === preferred)
-      ? (preferred ?? options.initialView)
-      : options.initialView;
+    // reader picked on the list, which outranks it. A listing that works out
+    // its own opening view gives way only to a setting this reader chose.
+    const setting = options.viewSetting ?? options.id;
+    const preferred =
+      typeof options.initialView === 'function'
+        ? viewPreferences.chosenView(setting)
+        : viewPreferences.defaultView(setting);
+    this.#settingView = options.views.some((view) => view.value === preferred)
+      ? preferred
+      : undefined;
 
     const picked = held.picks === true;
     this.#pickedView =
       picked && options.views.some((view) => view.value === held.view)
         ? held.view
         : undefined;
-    this.#view = this.#pickedView ?? opening;
 
     // A listing this reader has already given a size keeps it.
     this.#pickedPageSize =
@@ -243,12 +246,21 @@ export class ListingState<Row> {
     };
   }
 
+  get #view(): string {
+    const { initialView } = this.#options;
+
+    return (
+      this.#pickedView ??
+      this.#settingView ??
+      (typeof initialView === 'string' ? initialView : initialView())
+    );
+  }
+
   get view(): ListingView {
     return {
       value: this.#view,
       options: this.#options.views,
       onValueChange: (next: string) => {
-        this.#view = next;
         this.#pickedView = next;
         this.#remember();
       },

@@ -143,6 +143,11 @@ export class ViewPreferences {
     return this.#defaultViews[setting] ?? FIELD_BY_ID.get(setting)?.initial;
   }
 
+  /** What this reader said a listing opens in, or undefined until they say. */
+  chosenView(setting: string): string | undefined {
+    return this.#defaultViews[setting];
+  }
+
   /** Rejects a shape the listing does not offer: nothing changes, nothing is stored. */
   setDefaultView(setting: string, next: string): void {
     if (

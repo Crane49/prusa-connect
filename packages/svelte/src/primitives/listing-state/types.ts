@@ -52,8 +52,12 @@ export interface ListingStateOptions<Row> {
   viewSetting?: string | undefined;
   fields: ListField[];
   views: ViewModeOption[];
-  /** Where no setting names this listing. The reader's own choice outranks both. */
-  initialView: string;
+  /**
+   * Where no setting names this listing. The reader's own choice outranks both.
+   * A function is read again whenever what it reads changes, so a listing can
+   * open in another shape on a narrow window and follow a window that grows.
+   */
+  initialView: string | (() => string);
   /** The order before a reader picks one. A stored choice outranks it. */
   initialSort?: Sort | undefined;
   rows: () => readonly Row[];

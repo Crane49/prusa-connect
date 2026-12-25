@@ -1,4 +1,5 @@
 import type { Snippet } from 'svelte';
+import type { ClassValue } from 'svelte/elements';
 
 import type { SendOutcome } from '../../data';
 
@@ -135,6 +136,18 @@ export interface PrinterFleetLinks {
   retiredHref: string;
 }
 
+/** The printers to list beside the open one, and where each row leads. */
+export interface PrinterSideListSource {
+  printers: readonly Device[];
+  hrefOf: (id: string) => string;
+}
+
+export interface PrinterSideListProps extends PrinterSideListSource {
+  /** The printer the page is about. */
+  chosenId: string;
+  class?: ClassValue | undefined;
+}
+
 export interface PrinterDetailScreenProps {
   /** The printer the path names. Known before the record is. */
   deviceId: string;
@@ -146,6 +159,11 @@ export interface PrinterDetailScreenProps {
   printerCount: number;
   peer?: PrinterPeer | undefined;
   onSelectPeer?: (() => void) | undefined;
+  /**
+   * The printers a touch screen with room for it lists beside this one. Drawn
+   * from three printers up: two have the switcher.
+   */
+  sideList?: PrinterSideListSource | undefined;
   /** A core tab id, or `<namespace>.<id>` of an open module tab. */
   tab: string;
   onTabChange: (tab: string) => void;
