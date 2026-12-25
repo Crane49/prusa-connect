@@ -137,6 +137,9 @@ func TestTheStreamingRoutesCarryTheLongerBudget(t *testing.T) {
 		http.MethodPost + " " + upgradeStaged,
 		http.MethodPost + " " + upgradeBundle,
 		http.MethodPost + " " + backupsPath,
+		http.MethodPost + " " + acceptLinkURL,
+		http.MethodPost + " " + joinLinkURL,
+		http.MethodPost + " " + leaveLinkURL,
 	}
 
 	for _, route := range streaming {

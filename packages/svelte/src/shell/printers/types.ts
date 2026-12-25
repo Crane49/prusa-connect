@@ -168,6 +168,16 @@ export interface TagFilter {
   onChange: (next: string[]) => void;
 }
 
+/**
+ * The server filter, held by the host the way the tag filter is. A value is
+ * the path of a server below, or the name the listing gives this server.
+ */
+export interface ServerFilter {
+  chosen: readonly string[];
+  /** Called with the servers the reader chose instead. */
+  onChange: (next: string[]) => void;
+}
+
 export interface RetiredFilter {
   /** Whether the list of retired printers is on screen. */
   shown: boolean;
@@ -184,6 +194,8 @@ export interface PrintersScreenProps {
   printerCount: number;
   /** Without it, the screen offers no tag filter. */
   tags?: TagFilter | undefined;
+  /** Without it, the screen keeps the chosen servers itself. */
+  servers?: ServerFilter | undefined;
   /** Without it, the screen keeps the choice itself. */
   retired?: RetiredFilter | undefined;
   /**

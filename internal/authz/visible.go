@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"slices"
 
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 )
@@ -180,6 +181,28 @@ func (s *Store) listResources(
 	if err = rows.Err(); err != nil {
 		return nil, storeFailure("list resources", err)
 	}
+
+	return out, nil
+}
+
+// DevicesOfKind returns the id of every registered device of one kind, whoever
+// may see it, in id order. It is the raw directory read Resources is for
+// instances, for a decision of the host that covers every device it holds.
+func (s *Store) DevicesOfKind(ctx context.Context, kind ref.DeviceKind) ([]string, error) {
+	rows, err := loadDevices(ctx, s.db, s.dialect)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []string
+
+	for _, row := range rows {
+		if row.kind == kind.String() || row.kind == "" && kind == DeviceKindPrinter {
+			out = append(out, row.id)
+		}
+	}
+
+	slices.Sort(out)
 
 	return out, nil
 }

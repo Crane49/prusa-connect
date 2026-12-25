@@ -5,6 +5,7 @@ import type { Device } from '../domain/command';
 import { fakeDevice, fakeFleetClient } from '../test/fakes';
 import { createFleet } from './fleet.svelte';
 import { type Notice, type NoticeFleet, Notices } from './notices.svelte';
+import { hubEvent } from './stubs';
 
 const eventOf = (
   type: string,
@@ -407,6 +408,145 @@ describe('Notices about printers joining', () => {
       kind: 'module-switched-off',
       module: 'spools',
       printer: '',
+    });
+  });
+
+  describe('about servers', () => {
+    const UUID = '0190a1b2-0000-7000-8000-00000000c1d2';
+    const nodeEvent = (
+      what: string,
+      node: string,
+      payload: Record<string, unknown> = {},
+    ) =>
+      hubEvent(
+        // The cast names one of the link node types, which `what` completes.
+        `com.prusa.connect.link.node.${what}` as 'com.prusa.connect.link.node.lost',
+        { link: 'link/fractal', node, ...payload },
+        'link:fractal',
+      );
+    const reading = (above: string, nodes: Record<string, string> = {}) =>
+      hubEvent(
+        'com.prusa.connect.link.state.changed',
+        {
+          uplink: { state: above },
+          nodes: Object.entries(nodes).map(([id, admission]) => ({
+            id,
+            admission,
+          })),
+        },
+        'link:fractal',
+      );
+    const watched = () => {
+      const heard: Notice[] = [];
+      const notices = new Notices({ onNotice: (one) => heard.push(one) });
+      const { fleet, emit } = fakeFleet();
+      notices.watch(fleet);
+
+      return { notices, emit, heard };
+    };
+    const shown = (notices: Notices) =>
+      notices.items.map((one) => [one.kind, one.server, one.read]);
+
+    it('says that a server asks to join, until somebody decided', () => {
+      const { notices, emit } = watched();
+
+      emit(reading('connected', { brno: 'pending', mk4: 'pending' }));
+      emit(nodeEvent('joined', 'brno', { admission: 'pending' }));
+      emit(
+        nodeEvent('joined', 'mk4', { kind: 'printer', admission: 'pending' }),
+      );
+      emit(nodeEvent('joined', 'ostrava', { admission: 'admitted' }));
+      expect(shown(notices)).toEqual([['server-pending', 'brno', false]]);
+
+      emit(reading('connected', { brno: 'pending' }));
+      expect(shown(notices)).toEqual([['server-pending', 'brno', false]]);
+
+      emit(reading('connected'));
+      expect(shown(notices)).toEqual([['server-pending', 'brno', true]]);
+    });
+
+    it('says nothing when a server a person turned away asks again', () => {
+      const { notices, emit, heard } = watched();
+      const asks = () => {
+        emit(nodeEvent('joined', 'brno', { admission: 'pending' }));
+      };
+
+      asks();
+      notices.serverRejected('brno');
+      asks();
+      emit(nodeEvent('joined', 'ostrava', { admission: 'pending' }));
+      expect(heard.map(({ server }) => server)).toEqual(['brno', 'ostrava']);
+
+      emit(nodeEvent('joined', 'brno', { admission: 'admitted' }));
+      asks();
+      expect(heard).toHaveLength(3);
+    });
+
+    it('says once that a connection is lost, and stops asking when it is back', () => {
+      const { notices, emit, heard } = watched();
+
+      emit(nodeEvent('lost', 'brno'));
+      emit(nodeEvent('lost', 'mk4', { kind: 'printer' }));
+      expect(shown(notices)).toEqual([['server-lost', 'brno', false]]);
+
+      emit(nodeEvent('returned', 'brno'));
+      expect(shown(notices)).toEqual([['server-lost', 'brno', true]]);
+
+      emit(nodeEvent('lost', 'brno'));
+      expect(shown(notices)).toEqual([['server-lost', 'brno', false]]);
+      expect(heard).toHaveLength(2);
+    });
+
+    it('takes a server named like a printer as a server', () => {
+      const { notices, emit } = watched();
+
+      emit(nodeEvent('joined', UUID, { kind: 'server', admission: 'pending' }));
+      expect(shown(notices)).toEqual([['server-pending', UUID, false]]);
+    });
+
+    it('is silent about the connection of a server a person removed', () => {
+      const { notices, emit } = watched();
+
+      emit(reading('connected', { brno: 'revoked' }));
+      emit(nodeEvent('lost', 'brno'));
+
+      expect(notices.items).toEqual([]);
+    });
+
+    it('says that the server above is lost only when it worked before', () => {
+      const { notices, emit } = watched();
+
+      emit(reading('lost'));
+      expect(notices.items).toEqual([]);
+
+      emit(reading('connected'));
+      emit(reading('lost'));
+      emit(reading('joining'));
+      expect(shown(notices)).toEqual([['server-lost', undefined, false]]);
+
+      emit(reading('connected'));
+      expect(shown(notices)).toEqual([['server-lost', undefined, true]]);
+    });
+
+    it('takes the state of the server above from the links the page read', () => {
+      const { notices, emit } = watched();
+      notices.seedLinks([
+        {
+          accepting: false,
+          enabled: true,
+          kind: 'link',
+          listeners: [],
+          name: 'fractal',
+          nodes: [],
+          running: true,
+          type: 'fractal',
+          uplink: { state: 'connected' },
+        },
+      ]);
+
+      emit(reading('lost'));
+
+      expect(shown(notices)).toEqual([['server-lost', undefined, false]]);
     });
   });
 });

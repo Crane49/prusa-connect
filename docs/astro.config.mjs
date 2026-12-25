@@ -452,6 +452,7 @@ export default defineConfig({
             { label: 'Upgrade, back up and uninstall', slug: 'upgrade-back-up-and-uninstall' },
             { label: 'Container deployment', slug: 'container' },
             { label: 'Run it on a NAS', slug: 'nas' },
+            { label: 'Connect servers with Fractal', slug: 'connect-servers-with-fractal' },
             { label: 'GraphQL', slug: 'graphql' },
             { label: 'Human authentication', slug: 'human-auth' },
             { label: 'Local accounts', slug: 'local-accounts' },

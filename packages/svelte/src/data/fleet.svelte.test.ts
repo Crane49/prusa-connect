@@ -418,6 +418,23 @@ describe('Fleet', () => {
     expect(heard).toEqual(['com.prusa.connect.device.transfer.progressed']);
   });
 
+  it('asks for nothing on a link frame and still passes it on', async () => {
+    const { client, calls } = fakeFleetClient([fakeDevice('printer-1')]);
+    const fleet = createFleet(client);
+    const heard: string[] = [];
+    fleet.subscribe((event) => heard.push(event.type));
+
+    await fleet.apply({
+      type: 'com.prusa.connect.link.node.lost',
+      id: '1',
+      payload: { link: 'link/fractal', node: 'printer-1', connected: false },
+      envelope: envelopeOf('printer-1'),
+    });
+
+    expect(calls.get).toEqual([]);
+    expect(heard).toEqual(['com.prusa.connect.link.node.lost']);
+  });
+
   // A folder read changes nothing the printer listing answers either, and a
   // large drive sends one such frame per folder it reads.
   it('asks for nothing on a files frame and still passes it on', async () => {

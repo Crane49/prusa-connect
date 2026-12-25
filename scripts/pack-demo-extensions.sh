@@ -20,11 +20,16 @@
 #   - a bundle alone gets its checksums.txt from
 #     extensions/scripts/write-checksums.sh
 #
+# The Fractal module is under packages/ and has no browser half, so it is packed
+# by itself after the walk, the way the server image packs it. The Fractal page
+# of the demo installs it.
+#
 # What it writes, under $PACK_ROOT/extensions:
 #
 #   parts/               the release directory the demo offers
 #   fleet-stats/
 #   buddy-debug-logs/
+#   fractal-link/
 #
 # The demo names each folder here in core.modules_local under the module path
 # github.com/prusa3d/<folder>, the path the server image documents.
@@ -163,6 +168,30 @@ pack() {
 	echo "OK    $name is packed in $release"
 }
 
+# pack_fractal builds the Fractal module. The folder has the last part of its
+# module path, and the binary the name the manifest gives the module.
+pack_fractal() {
+	release=$OUT/fractal-link
+
+	if ! stale "$release" packages/fractal sdk; then
+		echo "OK    fractal-link is newer than its sources, so it was not rebuilt."
+		return 0
+	fi
+
+	echo "      fractal-link builds..."
+
+	binary="$WORK/fractal_$(go env GOOS)_$(go env GOARCH)$(go env GOEXE)"
+	run sh -c "CGO_ENABLED=0 go -C packages/fractal build -o '$binary' ." ||
+		{ warn fractal-link "the Go build"; return 1; }
+
+	mkdir -p "$OUT" "$WORK/fractal"
+	cp packages/fractal/module.yaml packages/fractal/openapi.json "$WORK/fractal/"
+	run sh "$EXT_SCRIPTS/pack-release.sh" "$WORK/fractal" "$binary" "$release" ||
+		{ warn fractal-link "packing the release"; return 1; }
+
+	echo "OK    fractal-link is packed in $release"
+}
+
 for manifest in extensions/*/module.yaml; do
 	[ -f "$manifest" ] || continue
 	extension=$(dirname "$manifest")
@@ -171,6 +200,8 @@ for manifest in extensions/*/module.yaml; do
 	# now, so a failed build removes it.
 	pack "$extension" || rm -rf "${OUT:?}/$(basename "$extension")"
 done
+
+pack_fractal || rm -rf "${OUT:?}/fractal-link"
 
 }
 main "$@"

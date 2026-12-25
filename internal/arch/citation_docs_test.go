@@ -188,6 +188,7 @@ var pagesCitingNothing = []string{
 	"config/server.md",
 	"config/sign-in.md",
 	"config/web-app.md",
+	"connect-servers-with-fractal.md",
 	"connector-contract.md",
 	"container.md",
 	"creating-connectors.md",

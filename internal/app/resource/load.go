@@ -111,6 +111,10 @@ type overlayFile struct {
 	// sets in the connector's config block wins over the one stored here.
 	// See ADR-20261221-rzv.
 	Connectors map[string]map[string]json.RawMessage `json:"connectors,omitempty"`
+
+	// LinkParent is what a join allowed the server above to do. It is absent
+	// on a server no join set up.
+	LinkParent *LinkParent `json:"link_parent,omitempty"`
 	// Databases are the modules' own databases that no declaration grants. A
 	// removal leaves one, and so does an update that moved the module's data
 	// to another place. They stay until the operator purges them.

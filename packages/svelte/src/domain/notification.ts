@@ -25,7 +25,11 @@ export type NotificationKind =
   /** `device.transfer.settled` without the file landing. */
   | 'transfer-failed'
   /** `resource.state.changed` with the result `switched-off-by-host`: the server stopped restarting a module that kept failing. */
-  | 'module-switched-off';
+  | 'module-switched-off'
+  /** `link.node.joined` with the admission `pending`: a server waiting for someone to approve it. */
+  | 'server-pending'
+  /** `link.node.lost`, and `link.state.changed` where the server above is lost. */
+  | 'server-lost';
 
 export type NotificationTone = 'critical' | 'attention' | 'success' | 'info';
 
@@ -40,6 +44,8 @@ const NOTIFICATION_TONE: Record<NotificationKind, NotificationTone> = {
   'job-failed': 'critical',
   'transfer-failed': 'critical',
   'module-switched-off': 'critical',
+  'server-pending': 'attention',
+  'server-lost': 'attention',
 };
 
 /**

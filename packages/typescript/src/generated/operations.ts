@@ -7,9 +7,10 @@ import type { operations } from "./core-api.js";
 /** Every operation the document declares, keyed by its operationId. */
 export const operationTable = {
   "accept-declaration-change": { id: "accept-declaration-change", method: "POST", path: "/api/v1/grants/kinds/{kind}/acceptances", body: "application/json", response: "json", anonymous: false },
+  "accept-link": { id: "accept-link", method: "POST", path: "/api/v1/links/{name}/accept", body: "application/json", response: "json", anonymous: false, longRunning: true },
   "apply-server-upgrade": { id: "apply-server-upgrade", method: "POST", path: "/api/v1/server/upgrade/apply", body: "application/json", response: "json", anonymous: false },
   "approve-app-pairing": { id: "approve-app-pairing", method: "POST", path: "/api/v1/auth/app-pairings/{user_code}/approve", body: "application/json", response: "none", anonymous: false },
-  "approve-link-node": { id: "approve-link-node", method: "POST", path: "/api/v1/links/{name}/nodes/{id}/approve", response: "json", anonymous: false },
+  "approve-link-node": { id: "approve-link-node", method: "POST", path: "/api/v1/links/{name}/nodes/{id}/approve", body: "application/json", response: "json", anonymous: false },
   "approve-registration": { id: "approve-registration", method: "POST", path: "/api/v1/registrations/{code}/approve", response: "json", anonymous: false },
   "begin-login": { id: "begin-login", method: "GET", path: "/api/v1/auth/login", response: "none", anonymous: true },
   "cancel-server-upgrade": { id: "cancel-server-upgrade", method: "DELETE", path: "/api/v1/server/upgrade", response: "none", anonymous: false },
@@ -98,6 +99,8 @@ export const operationTable = {
   "get-time-server": { id: "get-time-server", method: "GET", path: "/api/v1/time-server", response: "json", anonymous: false },
   "get-ui-settings": { id: "get-ui-settings", method: "GET", path: "/api/v1/ui", response: "json", anonymous: true },
   "install-module": { id: "install-module", method: "POST", path: "/api/v1/modules", body: "application/json", response: "json", anonymous: false, longRunning: true },
+  "join-link": { id: "join-link", method: "POST", path: "/api/v1/links/{name}/join", body: "application/json", response: "json", anonymous: false, longRunning: true },
+  "leave-link": { id: "leave-link", method: "POST", path: "/api/v1/links/{name}/leave", response: "json", anonymous: false, longRunning: true },
   "list-accounts": { id: "list-accounts", method: "GET", path: "/api/v1/auth/accounts", response: "json", anonymous: false },
   "list-allowed-origins": { id: "list-allowed-origins", method: "GET", path: "/api/v1/allowed-origins", response: "json", anonymous: false },
   "list-camera-settings": { id: "list-camera-settings", method: "GET", path: "/api/v1/camera-settings", response: "json", anonymous: false },
@@ -181,6 +184,7 @@ export const operationTable = {
   "set-device-name": { id: "set-device-name", method: "PUT", path: "/api/v1/devices/{device_id}/name", body: "application/json", response: "json", anonymous: false },
   "set-device-tags": { id: "set-device-tags", method: "PUT", path: "/api/v1/devices/{device_id}/tags", body: "application/json", response: "json", anonymous: false },
   "set-discovery-visibility": { id: "set-discovery-visibility", method: "PUT", path: "/api/v1/discovery/visibility", body: "application/json", response: "json", anonymous: false },
+  "set-link-access": { id: "set-link-access", method: "POST", path: "/api/v1/links/{name}/access", body: "application/json", response: "json", anonymous: false },
   "set-module-marketplace": { id: "set-module-marketplace", method: "PUT", path: "/api/v1/modules/marketplace", body: "application/json", response: "json", anonymous: false },
   "set-node-control": { id: "set-node-control", method: "PUT", path: "/api/v1/devices/{device_id}/node-control", body: "application/json", response: "none", anonymous: false },
   "set-printer-address": { id: "set-printer-address", method: "PUT", path: "/api/v1/printer-address", body: "application/json", response: "json", anonymous: false },
@@ -218,6 +222,20 @@ export interface Operations {
   ): Promise<operations["accept-declaration-change"]["responses"][201]["content"]["application/json"]>;
 
   /**
+   * POST /api/v1/links/{name}/accept
+   *
+   * Let other servers join under this one
+   */
+  acceptLink(
+    request: {
+      path: operations["accept-link"]["parameters"]["path"];
+      query?: operations["accept-link"]["parameters"]["query"];
+      body: NonNullable<operations["accept-link"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["accept-link"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * POST /api/v1/server/upgrade/apply
    *
    * Apply or schedule the prepared release
@@ -250,6 +268,7 @@ export interface Operations {
   approveLinkNode(
     request: {
       path: operations["approve-link-node"]["parameters"]["path"];
+      body?: NonNullable<operations["approve-link-node"]["requestBody"]>["content"]["application/json"];
     },
     signal?: AbortSignal,
   ): Promise<operations["approve-link-node"]["responses"][200]["content"]["application/json"]>;
@@ -1315,6 +1334,33 @@ export interface Operations {
   ): Promise<operations["install-module"]["responses"][201]["content"]["application/json"]>;
 
   /**
+   * POST /api/v1/links/{name}/join
+   *
+   * Put this server under another one
+   */
+  joinLink(
+    request: {
+      path: operations["join-link"]["parameters"]["path"];
+      query?: operations["join-link"]["parameters"]["query"];
+      body: NonNullable<operations["join-link"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["join-link"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * POST /api/v1/links/{name}/leave
+   *
+   * Take this server out of the network it is in
+   */
+  leaveLink(
+    request: {
+      path: operations["leave-link"]["parameters"]["path"];
+      query?: operations["leave-link"]["parameters"]["query"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["leave-link"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * GET /api/v1/auth/accounts
    *
    * List the people on this server
@@ -2308,6 +2354,20 @@ export interface Operations {
   ): Promise<operations["set-discovery-visibility"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * POST /api/v1/links/{name}/access
+   *
+   * Change what the server above may do
+   */
+  setLinkAccess(
+    request: {
+      path: operations["set-link-access"]["parameters"]["path"];
+      query?: operations["set-link-access"]["parameters"]["query"];
+      body: NonNullable<operations["set-link-access"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["set-link-access"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * PUT /api/v1/modules/marketplace
    *
    * Switch the marketplace off, or on again
@@ -2555,6 +2615,7 @@ export interface Operations {
 export function bindOperations(transport: Transport): Operations {
   return {
     acceptDeclarationChange: (request, signal) => transport.call(operationTable["accept-declaration-change"], request, signal),
+    acceptLink: (request, signal) => transport.call(operationTable["accept-link"], request, signal),
     applyServerUpgrade: (request, signal) => transport.call(operationTable["apply-server-upgrade"], request, signal),
     approveAppPairing: (request, signal) => transport.call(operationTable["approve-app-pairing"], request, signal),
     approveLinkNode: (request, signal) => transport.call(operationTable["approve-link-node"], request, signal),
@@ -2646,6 +2707,8 @@ export function bindOperations(transport: Transport): Operations {
     getTimeServer: (request = {}, signal) => transport.call(operationTable["get-time-server"], request, signal),
     getUiSettings: (request = {}, signal) => transport.call(operationTable["get-ui-settings"], request, signal),
     installModule: (request, signal) => transport.call(operationTable["install-module"], request, signal),
+    joinLink: (request, signal) => transport.call(operationTable["join-link"], request, signal),
+    leaveLink: (request, signal) => transport.call(operationTable["leave-link"], request, signal),
     listAccounts: (request = {}, signal) => transport.call(operationTable["list-accounts"], request, signal),
     listAllowedOrigins: (request = {}, signal) => transport.call(operationTable["list-allowed-origins"], request, signal),
     listCameraSettings: (request = {}, signal) => transport.call(operationTable["list-camera-settings"], request, signal),
@@ -2729,6 +2792,7 @@ export function bindOperations(transport: Transport): Operations {
     setDeviceName: (request, signal) => transport.call(operationTable["set-device-name"], request, signal),
     setDeviceTags: (request, signal) => transport.call(operationTable["set-device-tags"], request, signal),
     setDiscoveryVisibility: (request, signal) => transport.call(operationTable["set-discovery-visibility"], request, signal),
+    setLinkAccess: (request, signal) => transport.call(operationTable["set-link-access"], request, signal),
     setModuleMarketplace: (request, signal) => transport.call(operationTable["set-module-marketplace"], request, signal),
     setNodeControl: (request, signal) => transport.call(operationTable["set-node-control"], request, signal),
     setPrinterAddress: (request, signal) => transport.call(operationTable["set-printer-address"], request, signal),

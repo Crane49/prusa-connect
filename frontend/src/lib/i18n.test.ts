@@ -63,6 +63,9 @@ test('the rail reads Czech when the browser asks for it', () => {
     'Úložiště',
     ...(FEATURES.tags ? ['Štítky'] : []),
   ]);
+  expect(routes(true, undefined, { count: undefined }).at(-1)?.label).toBe(
+    'Fractal',
+  );
   expect(navGroups().map((group) => group.label)).toEqual(['Rozšíření']);
 
   const settings = settingsRoute();

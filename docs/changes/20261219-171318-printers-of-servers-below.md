@@ -3,7 +3,7 @@
 - [sdk] A link module declares the verbs its printers may accept in a `devices` block of its manifest, and the install records it.
 - [sdk] A link module announces and withdraws its devices with `driverwire.Module.Announce` and `Withdraw`, and a host answers both with `driverwire.SourceHandlers`. A module session that implements `Renamer` now takes a rename over the wire with `driver.rename`.
 - A device record in `GET /api/v1/devices` may carry `source`, the path of the server below that holds the printer.
-- The printers a link module announces are listed in `GET /api/v1/devices` with no owner and with `source` set. The listing filters and orders them by `source`, and a person cannot retire one: the server refuses with `DEVICE_SOURCED`.
+- The printers a link module announces are listed in `GET /api/v1/devices` with no owner and with `source` set. The listing filters and orders them by `source`, and a person cannot retire one while it reports: the server refuses with `DEVICE_SOURCED`.
 - [sdk] `sdk/fractal/prusa` has seven new interfaces of a printer on a server below: `DeviceName1`, `Presence1`, `RemoteControl1`, `PrintHistory1`, `PrintFile1`, `PrintOutcome1` and `PrinterStorage1`, with the enumeration `HistoryOutcome`.
 - [sdk] The schema of a Fractal interface may describe a method with `description`.
 - The Fractal module keeps a copy of the printer interfaces of every server below, whatever `shadow.patterns` selects.
@@ -54,3 +54,4 @@
 - A printer of a server below that was removed there while this server's database did not answer is still retired here once it answers again.
 - A printer of a server below whose connection failed when it first appeared is connected again, instead of staying away until the link module restarts.
 - An unreadable list of removed printers below is moved aside to removals.json.unreadable, instead of being written over.
+- A printer of a server below that no longer reports can be retired on this server with `DELETE /api/v1/devices/{device_id}`. It is retired here only, and arrives as a new printer if that server reports it again.

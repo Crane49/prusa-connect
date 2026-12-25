@@ -365,6 +365,54 @@ func TestTheTransportConfigurationCarriesWhatItIsGiven(t *testing.T) {
 	}
 }
 
+// TestEveryReportNamesTheNode: the core reads a status with no node id as no
+// answer (ADR-20261222-34r rule 22), so the first report of the transport has
+// to name this server and the address it joins.
+func TestEveryReportNamesTheNode(t *testing.T) {
+	if testing.Short() {
+		t.Skip("this test starts a NATS server")
+	}
+
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	above := fmt.Sprintf("nats://127.0.0.1:%d", testport.Free(t))
+
+	cfg, err := ParseConfig(fmt.Appendf(nil,
+		`{"node_id":"brno","data_dir":%q,"dedup_window":"1m","join":{"address":%q}}`, t.TempDir(), above))
+	if err != nil {
+		t.Fatalf("read the settings: %v", err)
+	}
+
+	state, told := newLink(), &reports{}
+
+	if empty, _ := state.Status(ctx); empty.NodeID != "" {
+		t.Fatalf("a link with no transport names the node %q", empty.NodeID)
+	}
+
+	built, err := build(ctx, cfg, state, &tree{}, session{fleet: noMachines{}, changes: told},
+		slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("build the node: %v", err)
+	}
+
+	built.printers.Close()
+	_ = built.node.Close()
+	_ = built.binding.Close()
+
+	if len(told.seen) == 0 {
+		t.Fatal("the transport reported nothing when it was built")
+	}
+
+	for _, one := range told.seen {
+		if one.Status.NodeID != "brno" || one.Status.Uplink == nil || one.Status.Uplink.Address != above {
+			t.Errorf("the report %+v does not name brno and the server it joins", one.Status)
+		}
+	}
+}
+
 // TestAShadowViewIsBuiltOverWhateverTheNodeKeeps: a ShadowView of an empty
 // shadow counts no interface.
 func TestAShadowViewIsBuiltOverWhateverTheNodeKeeps(t *testing.T) {

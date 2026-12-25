@@ -15,12 +15,71 @@ func linkExamples() map[string]operationExample {
 
 		"get-link": {Response: exampleLink()},
 
-		"approve-link-node": {Response: exampleLink()},
+		"approve-link-node": {
+			Request:  approveLinkNodeBody{PublicKey: exampleLink().Nodes[0].PublicKey},
+			Response: exampleLink(),
+		},
 
 		"reject-link-node": {Response: exampleLink()},
 
 		"revoke-link-node": {Response: exampleLink()},
+
+		"accept-link": {
+			Request:  LinkAccept{Address: "workshop.example", AskFirst: new(true)},
+			Response: exampleLink(),
+		},
+
+		"join-link": {
+			Request: LinkJoin{
+				Address:      "parent.workshop.example",
+				Name:         exampleNodeID,
+				ParentAccess: LinkParentAll,
+				Fingerprint:  exampleParentFingerprint,
+			},
+			Response: exampleJoiningLink(),
+		},
+
+		"set-link-access": {
+			Request:  LinkAccess{ParentAccess: LinkParentAll},
+			Response: exampleLink(),
+		},
+
+		"leave-link": {Response: exampleLinkAlone()},
 	}
+}
+
+// The fingerprints of the two certificate authorities in the examples.
+const (
+	exampleFingerprint       = "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F"
+	exampleParentFingerprint = "B7:1D:44:E9:80:36:5A:CF:12:6B:F8:93:0E:A5:7C:21:D6:4F:88:3B:C0:59:E2:17:6A:9D:34:FB:05:78:AE:62"
+)
+
+// exampleJoiningLink is the link right after a join: the server above waits
+// for its administrator.
+func exampleJoiningLink() LinkInstance {
+	link := exampleLinkAlone()
+	link.Address = "tls://parent.workshop.example:4222"
+	link.Uplink = &LinkUplink{
+		Address: link.Address, State: "denied", Code: 8241, FaultCode: "com.prusa.fractal/JOIN_DENIED",
+		Reason: "this server waits for an operator to approve it",
+	}
+	link.Procedure.Step, link.Procedure.Reason = LinkStepWaiting, link.Uplink.Reason
+	link.Procedure.ParentAccess, link.Procedure.TLS = LinkParentAll, LinkTLSAuto
+
+	return link
+}
+
+// exampleLinkAlone is the link of a server with no server above it or below.
+func exampleLinkAlone() LinkInstance {
+	link := exampleLink()
+	link.Mode, link.Enrolment, link.Accepting = "child", "", false
+	link.NodePath, link.Address, link.Uplink = "", "", nil
+	link.Listeners, link.Nodes = []LinkListener{}, []LinkNode{}
+	link.Procedure = &LinkProcedure{
+		Step: LinkStepNotConfigured, MayConfigure: true, AuthorityFingerprint: exampleFingerprint,
+	}
+
+	return link
 }
 
 // exampleLink is one running link with the site above it connected and one site
@@ -30,11 +89,14 @@ func exampleLink() LinkInstance {
 	latency := 0.84
 
 	return LinkInstance{
-		Name:      exampleLinkName,
-		Kind:      "link",
-		Type:      "com.github.aux.prusa3d.fractal/fractal",
-		Enabled:   true,
-		Running:   true,
+		Name:    exampleLinkName,
+		Kind:    "link",
+		Type:    "com.github.aux.prusa3d.fractal/fractal",
+		Enabled: true,
+		Running: true,
+
+		ModuleVersion: "1.0.0",
+
 		Mode:      "parent",
 		Enrolment: "inherit",
 		Accepting: true,
@@ -62,6 +124,30 @@ func exampleLink() LinkInstance {
 				LastHeartbeat: &beat,
 				LatencyMS:     &latency,
 			},
+		},
+		Procedure: &LinkProcedure{
+			Step:         LinkStepConnected,
+			MayConfigure: true,
+			Address:      "workshop.example",
+			Ports: []LinkPort{
+				{Name: "join", Protocol: "tcp", Port: 4222, Purpose: "a server below asks to join here"},
+				{
+					Name:     "messages",
+					Protocol: "tcp",
+					Port:     7422,
+					Purpose:  "a server below keeps its connection open here",
+				},
+				{
+					Name:     "files",
+					Protocol: "tcp",
+					Port:     8443,
+					Purpose:  "a server below fetches the files of a print here",
+				},
+			},
+			Container:            true,
+			TLS:                  LinkTLSAuto,
+			AuthorityFingerprint: exampleFingerprint,
+			ParentAccess:         LinkParentAll,
 		},
 	}
 }

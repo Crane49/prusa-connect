@@ -28,6 +28,9 @@ const (
 	// admissionFile lists the nodes this node let join, and the ones an
 	// operator revoked.
 	admissionFile = "admissions.json"
+	// revocationFile lists the revoked nodes again. It stays when the core
+	// clears the data directory.
+	revocationFile = "revocations.json"
 	// membershipFn has the Node Path and the connection credentials this node
 	// received when it joined.
 	membershipFn = "membership.json"
@@ -601,7 +604,7 @@ func (b *Binding) Status() Status {
 		NodeID:    b.cfg.NodeID,
 		NodePath:  b.path,
 		Identity:  b.ident,
-		Accepting: b.cfg.AcceptsChildren,
+		Accepting: b.cfg.AcceptsChildren && !b.cfg.LocalOnly,
 		AsksFirst: b.cfg.AskFirst,
 		Mode:      b.cfg.Verification,
 		Uplink:    b.uplink,
@@ -622,9 +625,10 @@ func (b *Binding) Status() Status {
 		for _, r := range b.askFirst.Pending() {
 			if !slices.ContainsFunc(s.Nodes, func(n Below) bool { return n.ID == r.NodeID }) {
 				s.Nodes = append(s.Nodes, Below{
-					ID:        r.NodeID,
-					Identity:  r.Identity,
-					Admission: AdmissionPending,
+					ID:          r.NodeID,
+					Identity:    r.Identity,
+					Admission:   AdmissionPending,
+					LastRequest: &r.LastSeen,
 				})
 			}
 		}

@@ -52,6 +52,33 @@ describe('the phone bar', () => {
       .toBeInTheDocument();
   });
 
+  it('says how much waits on a page', async () => {
+    await render(PhoneBar, {
+      productName: 'Prusa Connect',
+      items: [
+        ...ITEMS,
+        {
+          id: 'fractal',
+          label: 'Fractal',
+          href: '/fractal',
+          count: { value: 2, label: '2 servers need attention' },
+        },
+      ],
+      currentPath: '/printers',
+      connection: 'online',
+    });
+
+    await userEvent.click(page.getByRole('button', { name: /menu/i }));
+
+    await expect
+      .element(
+        page.getByRole('link', {
+          name: 'Fractal 2 servers need attention',
+        }),
+      )
+      .toBeInTheDocument();
+  });
+
   it('closes the menu when a row is followed', async () => {
     await render(PhoneBar, {
       productName: 'Prusa Connect',

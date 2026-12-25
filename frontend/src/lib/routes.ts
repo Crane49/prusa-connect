@@ -15,6 +15,7 @@ import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 import LifeBuoyIcon from '@lucide/svelte/icons/life-buoy';
 import ListChecksIcon from '@lucide/svelte/icons/list-checks';
+import NetworkIcon from '@lucide/svelte/icons/network';
 import PaletteIcon from '@lucide/svelte/icons/palette';
 import { PrinterGlyphIcon } from '@prusa/connect-ui/primitives';
 import ServerIcon from '@lucide/svelte/icons/server';
@@ -22,6 +23,7 @@ import SettingsIcon from '@lucide/svelte/icons/settings';
 import TagIcon from '@lucide/svelte/icons/tag';
 import UsersIcon from '@lucide/svelte/icons/users';
 
+import type { FractalEntry } from './fractal/network/fractal-attention';
 import { APP_NAMESPACE } from './i18n';
 import type { SharedPlace } from './stores/fractal-stores.svelte';
 
@@ -50,6 +52,9 @@ export const PATHS = {
   storageFolder: '/storage/:storage/folder/:path',
   storageFile: '/storage/:storage/file/:path',
   tags: '/tags',
+  fractal: '/fractal',
+  fractalAccept: '/fractal/accept',
+  fractalJoin: '/fractal/join',
   settings: '/settings',
   settingsAccount: '/settings/account',
   settingsAppearance: '/settings/appearance',
@@ -141,22 +146,65 @@ export const extensionDetailHref = (namespace: string, tab?: string): string =>
     tab === undefined ? '' : `/${encodeURIComponent(tab)}`
   }`;
 
+export type FractalView = 'tree' | 'map';
+
+/** The Fractal page with its servers shown one way or the other. */
+export const fractalHref = (view: FractalView): string =>
+  view === 'map' ? `${PATHS.fractal}?view=map` : PATHS.fractal;
+
+export const fractalViewOf = (search: string): FractalView =>
+  new URLSearchParams(search).get('view') === 'map' ? 'map' : 'tree';
+
+/** A wizard of the Fractal page at its first step, to change what is set up. */
+export const fractalChangeHref = (
+  path: typeof PATHS.fractalAccept | typeof PATHS.fractalJoin,
+): string => `${path}?change=1`;
+
+export const isFractalChange = (search: string): boolean =>
+  new URLSearchParams(search).has('change');
+
+/** What an address narrows the Printers page to. */
+export interface PrintersFilter {
+  /** Only the printers that carry every one of these tags. */
+  readonly tags?: readonly string[];
+  /**
+   * Only the printers of these servers, each named by its path below this
+   * server. A server stands for the servers below it too.
+   */
+  readonly servers?: readonly string[];
+  /** The retired printers instead of the others. */
+  readonly retired?: boolean;
+}
+
 /**
- * The Printers page narrowed to the printers that carry every one of these
- * tags, or to the retired ones. Each tag is its own `tag` parameter, so a tag
- * needs no escaping of its own beyond the query's.
+ * The Printers page narrowed by its address. Each tag and each server is its
+ * own parameter, so a value needs no escaping of its own beyond the query's.
  */
+export const printersFilteredHref = ({
+  tags = [],
+  servers = [],
+  retired = false,
+}: PrintersFilter): string => {
+  const query = new URLSearchParams([
+    ...tags.map((tag) => ['tag', tag]),
+    ...servers.map((server) => ['server', server]),
+    ...(retired ? [['retired', '1']] : []),
+  ]);
+
+  return query.size === 0 ? PATHS.printers : `${PATHS.printers}?${query}`;
+};
+
+/** The Printers page narrowed to these tags, or to the retired printers. */
 export const printersTaggedHref = (
   tags: readonly string[],
   retired = false,
-): string => {
-  const query = new URLSearchParams(tags.map((tag) => ['tag', tag]));
-  if (retired) query.set('retired', '1');
+): string => printersFilteredHref({ tags, retired });
 
-  return tags.length === 0 && !retired
-    ? PATHS.printers
-    : `${PATHS.printers}?${query}`;
-};
+/** The servers an address chooses. */
+export const serversOf = (search: string): string[] =>
+  new URLSearchParams(search)
+    .getAll('server')
+    .filter((server) => server !== '');
 
 /** Whether an address asks for the retired printers. */
 export const retiredOf = (search: string): boolean =>
@@ -187,11 +235,12 @@ export const jobsOfPrinterHref = (printer: string): string =>
  * The rail. `dashboards` is false on a server that leaves them out.
  * `printersHref` is the printer a small fleet opens, so the entry goes there
  * at once instead of through a redirect that would leave the page twice in
- * the history.
+ * the history. `fractal` is left out for a person who may not see the page.
  */
 export const routes = (
   dashboards = true,
   printersHref: string = PATHS.printers,
+  fractal?: FractalEntry,
 ): NavItem[] => [
   ...(dashboards
     ? [
@@ -232,6 +281,17 @@ export const routes = (
         },
       ]
     : []),
+  ...(fractal === undefined
+    ? []
+    : [
+        {
+          id: 'fractal',
+          label: t('app.nav.fractal'),
+          href: PATHS.fractal,
+          icon: NetworkIcon,
+          count: fractal.count,
+        },
+      ]),
 ];
 
 const moduleEntry = (page: AnnouncedPage): NavItem => ({

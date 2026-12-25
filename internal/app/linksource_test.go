@@ -328,7 +328,7 @@ func TestAnAnnounceDuringAnUninstallTakesNoPrinter(t *testing.T) {
 }
 
 // ADR-20261219-5m2 rule 16: a person cannot retire a printer another server
-// holds.
+// holds while it reports.
 func TestAPrinterFromASourceIsNotRetiredByAPerson(t *testing.T) {
 	t.Parallel()
 
@@ -343,6 +343,35 @@ func TestAPrinterFromASourceIsNotRetiredByAPerson(t *testing.T) {
 
 	_, _, retired := plane.entryOf(t, id).retirement()
 	require.False(t, retired)
+}
+
+// ADR-20261219-5m2 rule 16: a printer from a source that does not report is
+// retired by a person here only, and announced again it arrives as a new
+// device.
+func TestAPrinterFromASourceThatDoesNotReportIsRetiredByAPerson(t *testing.T) {
+	t.Parallel()
+
+	graph := newGraph(t)
+	plane := planeOn(t, graph)
+	link := linkOn(t, plane)
+
+	before := link.announce(t, zabovresky, "hq")
+	managing(t, graph, before)
+
+	require.NoError(t, link.module.Withdraw(t.Context(), driverwire.WithdrawParams{
+		Key: zabovresky, Reason: driverwire.WithdrawLost, Here: "hq",
+	}))
+	require.Eventually(t, func() bool { return plane.entryOf(t, before).departure() != nil },
+		5*time.Second, 10*time.Millisecond, "the printer did not depart")
+
+	require.NoError(t, plane.Retire(t.Context(), manager, before))
+
+	reason, _, retired := plane.entryOf(t, before).retirement()
+	require.True(t, retired)
+	require.Equal(t, retirementRemovedByOperator, reason)
+
+	after := link.announce(t, zabovresky, "hq")
+	require.NotEqual(t, before, after, "the printer announced again took the retired id")
 }
 
 // ADR-20261219-5m2 rules 17 and 19: a rename goes to the module, and the name

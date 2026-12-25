@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/prusa3d/prusa-connect/sdk/fractal"
+	"github.com/prusa3d/prusa-connect/sdk/fractal/schema"
 	"github.com/prusa3d/prusa-connect/sdk/fractal/shadow"
 )
 
@@ -49,10 +50,18 @@ type Counts struct {
 	Stale int `json:"stale"`
 }
 
+// The kinds of a node below.
+const (
+	NodeServer  = "server"
+	NodePrinter = "printer"
+)
+
 // ShadowNode is one node the shadow holds interfaces for.
 type ShadowNode struct {
 	// Path is the Node Path of that node.
 	Path fractal.NodePath `json:"path"`
+	// Kind is NodePrinter or NodeServer.
+	Kind string `json:"kind"`
 	// Connected is false once the interfaces are marked stale, which happens
 	// when the connection to that node closes.
 	Connected bool `json:"connected"`
@@ -85,7 +94,7 @@ func (v *ShadowView) Nodes(own fractal.NodePath) []ShadowNode {
 		for above, ok := path.Parent(); ok && own.IsAncestorOf(above); above, ok = above.Parent() {
 			onTheWay, held := listed[above]
 			if !held {
-				onTheWay = &ShadowNode{Path: above}
+				onTheWay = &ShadowNode{Path: above, Kind: NodeServer}
 				listed[above] = onTheWay
 			}
 
@@ -106,7 +115,10 @@ func (v *ShadowView) Nodes(own fractal.NodePath) []ShadowNode {
 // counted returns one node with the number of its interfaces in the shadow
 // and how many of them are stale.
 func (v *ShadowView) counted(path fractal.NodePath) *ShadowNode {
-	one := &ShadowNode{Path: path}
+	one := &ShadowNode{Path: path, Kind: NodeServer}
+	if IsPrinter(v.store, path) {
+		one.Kind = NodePrinter
+	}
 
 	for key := range v.store.Interfaces(path) {
 		status, _, ok := v.store.Status(key)
@@ -124,6 +136,19 @@ func (v *ShadowView) counted(path fractal.NodePath) *ShadowNode {
 	one.Connected = one.Interfaces > 0 && one.Stale == 0
 
 	return one
+}
+
+// IsPrinter reports whether a node of the shadow is a printer: its Device1
+// says printer (ADR-20261219-3jt rule 1).
+func IsPrinter(store *shadow.Store, path fractal.NodePath) bool {
+	raw, ok := store.Prop(shadow.Key{Node: path, Interface: "Device1", Instance: "1"}, "type")
+	if !ok {
+		return false
+	}
+
+	kind, err := schema.ReadString(raw)
+
+	return err == nil && kind == "printer"
 }
 
 // Subtree returns every interface the shadow has for one node and for the

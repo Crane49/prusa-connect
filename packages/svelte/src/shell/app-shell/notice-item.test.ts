@@ -1,8 +1,9 @@
 // The words and the way on that the bell draws for each notice.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Notice } from '../../data';
-import { noticeItem } from './notice-item';
+import { toast } from '../../primitives';
+import { announceNotice, noticeItem } from './notice-item';
 
 const notice = (over: Partial<Notice>): Notice => ({
   id: '1',
@@ -79,6 +80,30 @@ describe('noticeItem', () => {
     ]);
   });
 
+  it('names a server that asks to join and a connection that is lost', () => {
+    const asks = noticeItem(
+      notice({ kind: 'server-pending', printer: '', server: 'brno' }),
+      '/fractal',
+    );
+    expect(asks.title).toBe('The server brno asks to join');
+    expect(asks.body).toBe('Compare its fingerprint before you approve it.');
+    expect(asks.actions).toEqual([
+      { id: 'open', label: 'Review', href: '/fractal' },
+    ]);
+
+    const lost = noticeItem(
+      notice({ kind: 'server-lost', printer: '', server: 'brno' }),
+      '/fractal',
+    );
+    expect(lost.title).toBe('The connection to brno is lost');
+    expect(lost.actions).toEqual([
+      { id: 'open', label: 'Open Fractal', href: '/fractal' },
+    ]);
+    expect(noticeItem(notice({ kind: 'server-lost', printer: '' })).title).toBe(
+      'The connection to the server above is lost',
+    );
+  });
+
   it('reads a printer issue from the vocabulary and never shows its token', () => {
     const issue = notice({
       kind: 'printer-error',
@@ -104,5 +129,39 @@ describe('noticeItem', () => {
     expect(
       noticeItem(notice({ kind: 'printer-offline' }), '/p/a').actions,
     ).toEqual([{ id: 'open', label: 'Open the printer', href: '/p/a' }]);
+  });
+});
+
+describe('announceNotice', () => {
+  // ADR-20261222-ayn rule 29.
+  it.each([
+    [{ kind: 'server-pending', server: 'brno' }, 'A server asks to join'],
+    [
+      { kind: 'server-lost', server: 'brno' },
+      'The connection to a server is lost',
+    ],
+    [{ kind: 'server-lost' }, 'The connection to the server above is lost'],
+  ] as const)('raises a toast for %o without the name', (over, title) => {
+    const warning = vi.spyOn(toast, 'warning').mockReturnValue('1');
+
+    announceNotice(notice({ printer: '', ...over }));
+
+    expect(warning).toHaveBeenCalledOnce();
+    expect(warning.mock.calls[0]?.[0]).toBe(title);
+    // An outsider chooses the name, so it must not reach the toast.
+    expect(JSON.stringify(warning.mock.calls)).not.toContain('brno');
+    warning.mockRestore();
+  });
+
+  // Anybody who reaches the port can ask again and again under new names.
+  it('shows one toast however many servers ask to join', () => {
+    const warning = vi.spyOn(toast, 'warning').mockReturnValue('1');
+
+    announceNotice(notice({ kind: 'server-pending', server: 'brno' }));
+    announceNotice(notice({ kind: 'server-pending', server: 'praha' }));
+
+    const ids = warning.mock.calls.map(([, options]) => options?.id);
+    expect(ids).toEqual(['server-pending', 'server-pending']);
+    warning.mockRestore();
   });
 });

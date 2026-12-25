@@ -1,8 +1,7 @@
 <!-- Where one certificate comes from: made by the server, or the person's files. -->
 <script lang="ts">
   import { t } from '../../i18n';
-  import { FaultAlert, Field, Input } from '../../primitives';
-  import ChoiceCards from './choice-cards.svelte';
+  import { ChoiceCards, FaultAlert, Field, Input } from '../../primitives';
   import type { CertificateSource } from './setup-draft.svelte';
 
   interface CertificateSourceProps {
@@ -35,7 +34,7 @@
       value: 'generate' as const,
       title: t('setupWizard.encryption.generate.title'),
       note: t('setupWizard.encryption.generate.note'),
-      recommended: true,
+      badge: t('setupWizard.path.recommended'),
     },
     {
       value: 'own' as const,

@@ -77,6 +77,7 @@ func serverOwnedPaths(core config.Core, configPath string) ownedPaths {
 	owned.tree("the upgrade folder", filepath.Dir(upgradeJournalPath(core)))
 	owned.tree("the printer thumbnail folder", thumbnailDiskPath(core))
 	owned.tree("the certificates folder", certsPath(configPath))
+	owned.tree("the link certificates folder", linkCertsPath(core.Overlay))
 
 	addIndexSources(&owned, core)
 

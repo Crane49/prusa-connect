@@ -173,7 +173,7 @@ A server this site had no record of is now under it.
 
 - **class** `state`
 
-Carries the link instance, the id the server joined under, where it sits in the tree, whether this site lets it act here yet, and its public identity key. The host derives it by comparing the reading a link reports with the reading before it, so a link needs no new call and cannot report a server twice. A site that keeps every new server waiting reports the admission as pending here, and the person who then approves it is in com.prusa.connect.link.node.approved.
+Carries the link instance, the id the server joined under, whether it is a server or a printer of this site, where it sits in the tree, whether this site lets it act here yet, and its public identity key. The host derives it by comparing the reading a link reports with the reading before it, so a link needs no new call and cannot report a server twice. A site that keeps every new server waiting reports the admission as pending here, and the person who then approves it is in com.prusa.connect.link.node.approved.
 
 ### `com.prusa.connect.link.node.denied` {#com-prusa-connect-link-node-denied}
 
@@ -189,7 +189,7 @@ The connection to one server under this site closed.
 
 - **class** `state`
 
-Carries the link instance, the id of the server, that the connection is not open, and when something last arrived from it. The server stays under this site, so a reader marks it as gone rather than dropping it. The host derives it by comparing one reading with the reading before it, so a link that reports the same reading twice publishes nothing.
+Carries the link instance, the id of the server, whether it is a server or a printer of this site, that the connection is not open, and when something last arrived from it. The server stays under this site, so a reader marks it as gone rather than dropping it. The host derives it by comparing one reading with the reading before it, so a link that reports the same reading twice publishes nothing.
 
 ### `com.prusa.connect.link.node.returned` {#com-prusa-connect-link-node-returned}
 
@@ -197,7 +197,7 @@ The connection to one server under this site opened again.
 
 - **class** `state`
 
-Carries the link instance, the id of the server, that the connection is open, and when something last arrived from it. It is the answer to com.prusa.connect.link.node.lost, so a screen that marked a server as gone clears the mark on this frame rather than on the next whole reading.
+Carries the link instance, the id of the server, whether it is a server or a printer of this site, that the connection is open, and when something last arrived from it. It is the answer to com.prusa.connect.link.node.lost, so a screen that marked a server as gone clears the mark on this frame rather than on the next whole reading.
 
 ### `com.prusa.connect.stream.continuity.lost` {#com-prusa-connect-stream-continuity-lost}
 

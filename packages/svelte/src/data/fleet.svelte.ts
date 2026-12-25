@@ -24,6 +24,7 @@ import {
 } from '../domain/state-paths';
 import type { Device } from '../domain/command';
 import { HeldReadings, type Reading, withHeldReadings } from './held-readings';
+import { LINK_EVENTS } from './link-events';
 import { REGISTRATION_EVENTS } from './registration-events';
 import { DEVICE_FILES_EVENTS } from './services/device';
 import { TRANSFER_EVENTS } from './services/transfers';
@@ -585,6 +586,10 @@ export class Fleet implements ReadonlyFleet {
     // may not exist until the machine dials in. The fleet learns of it from
     // device.arrived, so reading it here would ask for a record not yet there.
     if (REGISTRATION_EVENTS.includes(event.type)) return;
+
+    // A connection between servers changes no row here. The link store reads
+    // it from the listeners.
+    if (LINK_EVENTS.includes(event.type)) return;
 
     // A transfer or a folder read changes nothing the printer listing
     // answers, so it is left to the listeners.

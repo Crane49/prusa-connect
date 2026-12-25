@@ -10,14 +10,13 @@
   The sentence is this field's own live region, so the button draws none of
   its own. Two regions announce the same copy twice.
 
-  At rest the sentence says the input cannot be typed into. The row is there
-  to say that first, and to carry the copy's outcome after.
+  At rest the row takes no room. The button says already that the value is
+  there to be copied, and the input says itself that it is read-only.
 
   Focus selects the whole value, so a person who cannot use the clipboard
   copies it with one keystroke.
 -->
 <script lang="ts">
-  import { t } from '../../i18n';
   import CopyButton from '../copy-button/copy-button.svelte';
   import { copyStatusMessage } from '../copy-button/copy-status';
   import type { CopyStatus } from '../copy-button/types';
@@ -32,9 +31,7 @@
 
   let status = $state<CopyStatus>('idle');
 
-  const message = $derived(
-    status === 'idle' ? t('primitives.readOnly') : copyStatusMessage(status),
-  );
+  const message = $derived(status === 'idle' ? '' : copyStatusMessage(status));
 </script>
 
 <div
@@ -67,7 +64,7 @@
     id={statusId}
     role="status"
     class={[
-      'text-sm',
+      'text-sm empty:sr-only',
       status === 'failed' ? 'text-destructive-text' : 'text-muted-foreground',
     ]}
   >

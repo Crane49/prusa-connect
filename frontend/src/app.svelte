@@ -10,6 +10,7 @@
     downloadDiagnostics,
     FleetListing,
     JobDetail,
+    LinkSetup,
     Maintenance,
     type Notice,
     Preferences,
@@ -49,6 +50,7 @@
   import { homePrinterIn, homeShapeOf } from './lib/home';
   import { hostOf } from './lib/host';
   import EmbedFrame from './lib/embed-frame.svelte';
+  import { fractalEntryOf } from './lib/fractal/network/fractal-attention';
   import FirstRun from './lib/first-run.svelte';
   import PairInBrowser from './lib/pair-in-browser.svelte';
   import { saveBlob } from './lib/download';
@@ -72,6 +74,7 @@
   import { AppVersion } from './lib/stores/app-version.svelte';
   import { type AppContext, type AppScreen, screenFor } from './lib/screens';
   import NotFound from './lib/screens/not-found.svelte';
+  import { BACKGROUND_REFRESH_MS } from './lib/stores/fractal-network.svelte';
   import { LiveUpdates } from './lib/stores/live-updates.svelte';
   import { debounced, moduleRefresh } from './lib/stores/module-refresh';
   import {
@@ -263,6 +266,13 @@
         ) {
           return;
         }
+        // So does the Fractal page with its servers.
+        if (
+          (notice.kind === 'server-pending' || notice.kind === 'server-lost') &&
+          router.path === PATHS.fractal
+        ) {
+          return;
+        }
         announceNotice(notice);
       },
     },
@@ -277,6 +287,9 @@
       notice.kind === 'printer-refused'
     ) {
       return PATHS.printersAdd;
+    }
+    if (notice.kind === 'server-pending' || notice.kind === 'server-lost') {
+      return PATHS.fractal;
     }
     if (notice.kind === 'module-switched-off') {
       const namespace = person.modules.items.find(
@@ -493,6 +506,16 @@
     get fractalPrinters() {
       return person.fractalPrinters;
     },
+    get link() {
+      return person.link;
+    },
+    linkSetup: () => new LinkSetup(client, person.link),
+    get fractalNetwork() {
+      return person.fractalNetwork;
+    },
+    get fractalInterfaces() {
+      return person.fractalInterfaces;
+    },
     transfers: person.transfers,
     get printerStorages() {
       return person.printerStorages;
@@ -654,12 +677,20 @@
     void person.fleet.load().then(() => {
       person.notices.seed(person.fleet.devices);
     });
+    // The menu counts the connections that need a person, so the links are
+    // read on every page and kept current from the same stream.
+    const unwatchLink = person.link.watch(person.fleet);
+    void person.link.readAccess();
+    void person.link.load().then(() => {
+      person.notices.seedLinks(person.link.items);
+    });
     const close = live.open();
     // A tab shown after a long sleep never draws an old list of waiting
     // printers.
     const onVisible = (): void => {
       if (document.visibilityState !== 'visible') return;
       if (person.registrations.loaded) void person.registrations.load();
+      if (person.link.loaded) void person.link.load();
     };
     document.addEventListener('visibilitychange', onVisible);
 
@@ -668,11 +699,19 @@
       unwatchRegistrations();
       unwatchStorages();
       unwatchRunning();
+      unwatchLink();
       close();
       document.removeEventListener('visibilitychange', onVisible);
       refreshSoon.cancel();
     };
   });
+
+  // The count in the menu holds the servers further below too, and only the
+  // running link knows them.
+  const linked = $derived(person.link.running);
+  $effect(() =>
+    linked ? person.fractalNetwork.listen(BACKGROUND_REFRESH_MS) : undefined,
+  );
 
   // The frame waits for the listing and for the server's settings instead of
   // drawing without them: the rail and the report link read the settings.
@@ -845,7 +884,11 @@
     <AppShell
       productName={settings.title}
       navItems={withModuleNav(
-        routes(settings.dashboards, printersEntry),
+        routes(
+          settings.dashboards,
+          printersEntry,
+          fractalEntryOf(person.link, person.fractalNetwork.nodes),
+        ),
         moduleNav(person.modules.pages),
       )}
       navGroups={navGroups()}

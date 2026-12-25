@@ -401,6 +401,38 @@ describe('PrintersScreen', () => {
       .toEqual(expect.objectContaining({ sort: 'source', order: 'asc' }));
   });
 
+  // A link names a server the listing may hold no printer of. The filter is
+  // shown all the same, or nobody could take it off.
+  it('takes the servers from a host that keeps them, and gives them back', async () => {
+    const asked: string[][] = [];
+    const listing = fakeListing({
+      items: devicesOf(2),
+      filters: [sourceFilter(['local'])],
+    });
+    await render(PrintersScreen, {
+      props: {
+        ...propsOf(2, listing),
+        servers: {
+          chosen: ['brno'],
+          onChange: (next: string[]) => {
+            asked.push(next);
+          },
+        },
+      },
+    });
+
+    expect(lastAsked(listing)?.filters?.source).toEqual(['brno']);
+
+    await pick(t('printers.filter.server'), t('printers.source.local'));
+    expect(asked).toEqual([['brno', 'local']]);
+
+    await page
+      .getByRole('button', { name: t('primitives.listing.clearFilters') })
+      .click();
+    expect(asked.at(-1)).toEqual([]);
+    expect(asked).toHaveLength(2);
+  });
+
   it('offers no server filter or order to a fleet with no server below', async () => {
     await render(PrintersScreen, {
       props: propsOf(

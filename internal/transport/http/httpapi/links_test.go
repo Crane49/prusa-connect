@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -22,6 +23,11 @@ type exampleLinks struct {
 	approved []string
 	rejected []string
 	revoked  []string
+	// procedures is every accept, join, leave and access the store received.
+	procedures []string
+	// joined and left are the links join and leave answer, and empty for the
+	// one in items.
+	joined, left LinkInstance
 	// mayOperate is the principals allowed to decide, so the refusal has a
 	// test of its own beside the permit.
 	mayOperate map[string]bool
@@ -44,7 +50,7 @@ func (s *exampleLinks) GetLink(_ context.Context, _, name string) (LinkInstance,
 }
 
 func (s *exampleLinks) ApproveLinkNode(
-	_ context.Context, principal, name, node string,
+	_ context.Context, principal, name, node, publicKey string,
 ) (LinkInstance, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -58,7 +64,7 @@ func (s *exampleLinks) ApproveLinkNode(
 		return LinkInstance{}, httpfault.ResourceNotFound(httpfault.Reference("node", node))
 	}
 
-	s.approved = append(s.approved, name+"/"+node)
+	s.approved = append(s.approved, name+"/"+node+publicKey)
 
 	return link, nil
 }
@@ -101,6 +107,53 @@ func (s *exampleLinks) RevokeLinkNode(
 	s.revoked = append(s.revoked, name+"/"+node)
 
 	return link, nil
+}
+
+func (s *exampleLinks) AcceptLinks(
+	_ context.Context, _, name string, request LinkAccept, dryRun bool,
+) (LinkInstance, error) {
+	return s.procedure(name, "accept "+request.Address, dryRun, LinkInstance{})
+}
+
+func (s *exampleLinks) JoinLink(
+	_ context.Context, _, name string, request LinkJoin, dryRun bool,
+) (LinkInstance, error) {
+	return s.procedure(name, "join "+request.Address+" as "+request.Name, dryRun, s.joined)
+}
+
+func (s *exampleLinks) LeaveLink(_ context.Context, _, name string, dryRun bool) (LinkInstance, error) {
+	return s.procedure(name, "leave", dryRun, s.left)
+}
+
+func (s *exampleLinks) SetLinkAccess(
+	_ context.Context, _, name string, request LinkAccess, dryRun bool,
+) (LinkInstance, error) {
+	return s.procedure(
+		name,
+		"access "+request.ParentAccess+" "+strings.Join(request.Devices, ","),
+		dryRun,
+		LinkInstance{},
+	)
+}
+
+// procedure records one of the four operations as the store received it.
+func (s *exampleLinks) procedure(
+	name, called string, dryRun bool, after LinkInstance,
+) (LinkInstance, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if dryRun {
+		called += " (dry run)"
+	}
+
+	s.procedures = append(s.procedures, called)
+
+	if after.Name == name {
+		return after, nil
+	}
+
+	return s.find(name)
 }
 
 // find is the lookup both reads share. The caller holds the lock.
@@ -221,6 +274,16 @@ func TestApprovingANodeReachesTheLink(t *testing.T) {
 	require.Equal(t, http.StatusOK, approved.Code)
 	require.Equal(t, []string{exampleLinkName + "/" + exampleNodeID}, links.approved)
 
+	request := httptest.NewRequest(http.MethodPost,
+		"/api/v1/links/"+exampleLinkName+"/nodes/"+exampleNodeID+"/approve",
+		strings.NewReader(`{"public_key":"=KEY"}`))
+	request.Header.Set("Content-Type", "application/json")
+
+	compared := httptest.NewRecorder()
+	server.Handler().ServeHTTP(compared, request)
+	require.Equal(t, http.StatusOK, compared.Code)
+	require.Equal(t, exampleLinkName+"/"+exampleNodeID+"=KEY", links.approved[1])
+
 	missing := askLinks(t, server, http.MethodPost,
 		"/api/v1/links/nowhere/nodes/"+exampleNodeID+"/approve")
 	require.Equal(t, http.StatusNotFound, missing.Code)
@@ -261,6 +324,51 @@ func TestRevokingANodeReachesTheLink(t *testing.T) {
 	missing := askLinks(t, server, http.MethodPost,
 		"/api/v1/links/nowhere/nodes/"+exampleNodeID+"/revoke")
 	require.Equal(t, http.StatusNotFound, missing.Code)
+}
+
+// TestTheFourOperationsReachTheLinkStore pins the path, the dry_run query
+// parameter and the body of accept, join, leave and access.
+func TestTheFourOperationsReachTheLinkStore(t *testing.T) {
+	t.Parallel()
+
+	links := seededLinks()
+	server := serverWithLinks(t, links)
+	base := "/api/v1/links/" + exampleLinkName
+
+	for _, one := range []struct{ path, body string }{
+		{path: "/accept", body: `{"address":"hq.example"}`},
+		{path: "/join?dry_run=true", body: `{"address":"hq.example:4223","name":"brno"}`},
+		{path: "/leave"},
+		{path: "/access?dry_run=true", body: `{"parent_access":"selected","devices":["p-1"]}`},
+	} {
+		request := httptest.NewRequest(http.MethodPost, base+one.path, strings.NewReader(one.body))
+		request.Header.Set("Content-Type", "application/json")
+
+		recorder := httptest.NewRecorder()
+		server.Handler().ServeHTTP(recorder, request)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+
+		var link LinkInstance
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &link))
+		require.NotNil(t, link.Procedure)
+	}
+
+	require.Equal(t, []string{
+		"accept hq.example", "join hq.example:4223 as brno (dry run)", "leave",
+		"access selected p-1 (dry run)",
+	}, links.procedures)
+
+	for path, body := range map[string]string{
+		"/join":   `{"address":"hq.example","name":"no spaces here"}`,
+		"/access": `{}`,
+	} {
+		refused := httptest.NewRequest(http.MethodPost, base+path, strings.NewReader(body))
+		refused.Header.Set("Content-Type", "application/json")
+
+		recorder := httptest.NewRecorder()
+		server.Handler().ServeHTTP(recorder, refused)
+		require.Equal(t, http.StatusUnprocessableEntity, recorder.Code, path)
+	}
 }
 
 // TestABuildWithNoLinkPlaneStillPublishesTheLinkPaths is why the operations are

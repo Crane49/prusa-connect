@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 )
 
 const (
@@ -119,5 +121,74 @@ func TestNodeControlKeepsAStorageGrantItsCallerMayNotWithdraw(t *testing.T) {
 		require.NoError(t, store.SetNodeControl(t.Context(), audit, "p-alpha", node, false))
 		require.Equal(t, []string{storageViewer}, heldTexts(t, store),
 			"the switch withdrew a grant its caller could not")
+	})
+}
+
+// The host carries out a choice whose person can have lost their role since,
+// so it asks no caller. It writes and withdraws the same grants as the switch.
+func TestTheHostSetsNodeControlWithoutACaller(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedFixture(t, e)
+		node := subjectOf(t, "node:hq")
+
+		require.NoError(t, store.GrantNodeControl(t.Context(), "p-alpha", node))
+		// A person switched this one on, and the host withdraws it all the same.
+		require.NoError(t, store.SetNodeControl(t.Context(), subjectOf(t, "user:root"), "p-beta", node, true))
+		require.Equal(t, []string{alphaOperator, betaOperator, storageViewer}, heldTexts(t, store))
+
+		controlled, err := store.NodeControlled(t.Context(), node)
+		require.NoError(t, err)
+		require.Equal(t, []string{"p-alpha", "p-beta"}, controlled)
+
+		require.NoError(t, store.WithdrawNodeControl(t.Context(), "p-beta", node))
+		require.Equal(t, []string{alphaOperator, storageViewer}, heldTexts(t, store))
+
+		require.NoError(t, store.WithdrawNodeControl(t.Context(), "p-alpha", node))
+		require.Empty(t, heldTexts(t, store), "the storage grant stayed with no printer left")
+
+		before := store.Epoch()
+		require.NoError(t, store.WithdrawNodeControl(t.Context(), "p-alpha", node), "a second withdrawal is refused")
+		require.Equal(t, before, store.Epoch())
+	})
+}
+
+// A grant for a device that left the directory would wait there for the next
+// device of that id. Only a node is given control from above.
+func TestTheHostGrantsNoNodeControlToAStranger(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedFixture(t, e)
+
+		require.Error(t, store.GrantNodeControl(t.Context(), "p-unknown", subjectOf(t, "node:hq")))
+		require.Error(t, store.GrantNodeControl(t.Context(), "p-alpha", subjectOf(t, "user:mallory")))
+		require.Error(t, store.WithdrawNodeControl(t.Context(), "p-alpha", subjectOf(t, "user:mallory")))
+		require.Empty(t, heldTexts(t, store))
+	})
+}
+
+// The host asks for every printer, and a camera is not one.
+func TestDevicesOfKindReadsTheWholeDirectory(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedFixture(t, e)
+		before, err := store.DevicesOfKind(t.Context(), DeviceKindPrinter)
+		require.NoError(t, err)
+		require.Contains(t, before, "p-alpha")
+		require.Contains(t, before, "p-beta")
+
+		require.NoError(t, store.RegisterDevice(t.Context(),
+			DeviceRow{ID: "c-door", Name: "c-door", Kind: ref.DeviceKindCamera}))
+
+		after, err := store.DevicesOfKind(t.Context(), DeviceKindPrinter)
+		require.NoError(t, err)
+		require.Equal(t, before, after)
+
+		cameras, err := store.DevicesOfKind(t.Context(), ref.DeviceKindCamera)
+		require.NoError(t, err)
+		require.Contains(t, cameras, "c-door")
 	})
 }

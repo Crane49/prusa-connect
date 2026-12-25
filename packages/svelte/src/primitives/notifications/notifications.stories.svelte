@@ -24,6 +24,32 @@
     actions: [{ id: 'open', label: 'Open the module', variant: 'secondary' }],
   };
 
+  const SERVERS: NotificationItem[] = [
+    {
+      id: 'server-pending',
+      kind: 'server-pending',
+      title: 'The server brno asks to join',
+      body: 'Compare its fingerprint before you approve it.',
+      at: '08:24',
+      read: false,
+      actions: [{ id: 'open', label: 'Review', variant: 'secondary' }],
+    },
+    {
+      id: 'server-lost',
+      kind: 'server-lost',
+      title: 'The connection to ostrava is lost',
+      at: '08:22',
+      read: false,
+      actions: [
+        {
+          id: 'open',
+          label: 'Open Fractal',
+          variant: 'secondary',
+        },
+      ],
+    },
+  ];
+
   const { Story } = defineMeta({
     title: 'Primitives/Notifications',
     component: Notifications,
@@ -61,6 +87,11 @@
 <!-- A module the server stopped restarting after repeated failures. -->
 <Story name="Module Switched Off" asChild>
   <NotificationsLive initial={[MODULE_SWITCHED_OFF, ...NOTIFICATION_FIXTURE]} />
+</Story>
+
+<!-- A server that asks to join, and a connection between servers that is lost. -->
+<Story name="Servers" asChild>
+  <NotificationsLive initial={[...SERVERS, ...NOTIFICATION_FIXTURE]} />
 </Story>
 
 <Story

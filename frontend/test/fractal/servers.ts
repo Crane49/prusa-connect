@@ -157,19 +157,24 @@ export const approvePrinter = async (
   await at.core.approveRegistration({ path: { code } });
 };
 
-/** Admits the server with this name below `at`, once it asks to join. */
+/** Admits the server with this name and its key, once it asks to join. */
 export const admitServer = async (at: Server, below: string): Promise<void> => {
-  const admission = await until(
+  const node = await until(
     `${below} asks ${at.name} to join`,
     async () => {
       const link = await at.core.getLink({ path: { name: 'fractal' } });
 
-      return (link.nodes ?? []).find((one) => one.id === below)?.admission;
+      return (link.nodes ?? []).find((one) => one.id === below);
     },
     (value) => value !== undefined,
   );
-  if (admission === 'pending') {
-    await at.core.approveLinkNode({ path: { name: 'fractal', id: below } });
+  if (node?.admission === 'pending') {
+    await at.core.approveLinkNode({
+      path: { name: 'fractal', id: below },
+      ...(node.public_key === undefined
+        ? {}
+        : { body: { public_key: node.public_key } }),
+    });
   }
 };
 

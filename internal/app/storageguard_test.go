@@ -171,6 +171,22 @@ func TestTheShippedContainerAndDemoLayoutsKeepTheirStorageFolders(t *testing.T) 
 	}
 }
 
+// TestTheLinkCertificatesAreOwnedWhereverTheOverlayIs: the key in that folder
+// signs the certificate every server below trusts.
+func TestTheLinkCertificatesAreOwnedWhereverTheOverlayIs(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	core, configPath := layoutOf(filepath.Join(root, "etc"))
+	core.Overlay = filepath.Join(root, "state", "resources.json")
+
+	owned := serverOwnedPaths(core, configPath)
+
+	require.Error(t, owned.overlap(filepath.Join(root, "state", "certs", "link")))
+	require.Error(t, owned.overlap(filepath.Join(root, "state", "certs")))
+	require.NoError(t, owned.overlap(filepath.Join(root, "state", "uploads")))
+}
+
 const quietCore = "core:\n  log:\n    level: error\n  marketplace:\n    enabled: false\n"
 
 // putStorage declares one storage through the API.

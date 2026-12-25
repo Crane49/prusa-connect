@@ -82,19 +82,26 @@
            costs a file, and the two buttons have to be the same height or the
            pair reads as one control and one afterthought. -->
       <AlertDialogCancel size="lg"
-        >{cancelLabel ?? t('primitives.cancel')}</AlertDialogCancel
+        >{cancelLabel ??
+          t(
+            confirmLabel === undefined
+              ? 'primitives.close'
+              : 'primitives.cancel',
+          )}</AlertDialogCancel
       >
-      <AlertDialogAction
-        variant={variant === 'confirm' ? 'default' : 'destructive'}
-        size="lg"
-        disabled={confirmDisabled}
-        onclick={() => {
-          onConfirm();
-          if (trigger) open = false;
-        }}
-      >
-        {#if typeof confirmLabel === 'string'}{confirmLabel}{:else}{@render confirmLabel()}{/if}
-      </AlertDialogAction>
+      {#if confirmLabel !== undefined}
+        <AlertDialogAction
+          variant={variant === 'confirm' ? 'default' : 'destructive'}
+          size="lg"
+          disabled={confirmDisabled}
+          onclick={() => {
+            onConfirm();
+            if (trigger) open = false;
+          }}
+        >
+          {#if typeof confirmLabel === 'string'}{confirmLabel}{:else}{@render confirmLabel()}{/if}
+        </AlertDialogAction>
+      {/if}
     </AlertDialogFooter>
   </AlertDialogContent>
 </AlertDialog>

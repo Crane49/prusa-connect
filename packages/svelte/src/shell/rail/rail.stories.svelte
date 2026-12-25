@@ -33,6 +33,21 @@
     },
   ];
 
+  const counted: RailNavItem[] = [
+    ...items.slice(0, 2),
+    {
+      id: 'fractal',
+      label: 'Fractal',
+      href: '/fractal',
+      icon: ServerIcon,
+      count: {
+        value: 3,
+        label: '3 servers need attention',
+        tone: 'destructive',
+      },
+    },
+  ];
+
   const groups: NavGroup[] = [{ id: 'extensions', label: 'Extensions' }];
 
   const settings: RailNavItem = {
@@ -76,6 +91,19 @@
     },
   ];
 </script>
+
+<!-- A page with something that waits for a person. -->
+<Story name="With A Count" asChild>
+  <div class="flex h-96 gap-4">
+    <Rail items={counted} currentPath="/jobs" onToggle={() => undefined} />
+    <Rail
+      items={counted}
+      currentPath="/jobs"
+      collapsed
+      onToggle={() => undefined}
+    />
+  </div>
+</Story>
 
 <Story name="Open" asChild>
   <div class="h-96">

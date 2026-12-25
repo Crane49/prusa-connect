@@ -1,0 +1,31 @@
+# What the setup tree changes in fractal-fixture.yml. hq and brno start as a
+# server does after its first install: the Fractal module is not installed and
+# no link is declared. core.modules_local names the release in the image, so
+# the accept or the join of a test installs it with no network.
+#
+# Everything the suite does not use is behind the profile `later`, which `up`
+# leaves out.
+x-fractal-unlinked: &fractal-unlinked
+  entrypoint:
+    - /bin/sh
+    - -c
+    - |
+      set -eu
+      mkdir -p /data/fixture/config.d
+      printf '%s\n' "$$FRACTAL_CONFIG" > /data/fixture/config.yaml
+      exec /prusa_connect core -config /data/fixture/config.yaml
+  environment:
+    FRACTAL_SETTINGS: !reset null
+
+services:
+  fractal-hq: *fractal-unlinked
+  fractal-brno: *fractal-unlinked
+
+  fractal-praha: {profiles: [later]}
+  fractal-zabovresky: {profiles: [later]}
+  fractal-router-praha: {profiles: [later]}
+  fractal-router-zabovresky: {profiles: [later]}
+  fractal-router-vinohrady: {profiles: [later]}
+  fractal-brno-printer-1: {profiles: [later]}
+  fractal-praha-printer-1: {profiles: [later]}
+  fractal-zabovresky-printer-1: {profiles: [later]}

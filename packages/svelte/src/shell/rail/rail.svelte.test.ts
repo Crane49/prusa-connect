@@ -57,6 +57,58 @@ describe('the rail', () => {
     await expect.element(page.getByText('Extensions')).toBeInTheDocument();
   });
 
+  it('says how much waits on a page, open and collapsed', async () => {
+    const counted = (value: number): NavItem[] => [
+      {
+        id: 'fractal',
+        label: 'Fractal',
+        href: '/fractal',
+        count: { value, label: `${String(value)} servers need attention` },
+      },
+    ];
+    const screen = await render(Rail, {
+      items: counted(3),
+      currentPath: '/jobs',
+    });
+    const link = page.getByRole('link', {
+      name: 'Fractal 3 servers need attention',
+    });
+
+    await expect.element(link).toBeInTheDocument();
+    await screen.rerender({ collapsed: true });
+    await expect.element(link).toBeInTheDocument();
+
+    await screen.rerender({ items: counted(0) });
+    await expect
+      .element(page.getByRole('link', { name: 'Fractal', exact: true }))
+      .toBeInTheDocument();
+  });
+
+  it('draws the count in the tone of the worst it counts', async () => {
+    const items = (tone?: 'destructive'): NavItem[] => [
+      {
+        id: 'fractal',
+        label: 'Fractal',
+        href: '/fractal',
+        count: { value: 1, label: '1 server needs attention', tone },
+      },
+    ];
+    const colour = (): string => {
+      const badge = document.querySelector('[data-part="nav-count"]');
+      if (badge === null) throw new Error('no count');
+
+      return getComputedStyle(badge).backgroundColor;
+    };
+    const screen = await render(Rail, {
+      items: items(),
+      currentPath: '/jobs',
+    });
+    const waiting = colour();
+
+    await screen.rerender({ items: items('destructive') });
+    expect(colour()).not.toBe(waiting);
+  });
+
   it('marks the item the address is under', async () => {
     await render(Rail, { items: ITEMS, currentPath: '/jobs/42' });
 

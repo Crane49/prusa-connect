@@ -21,6 +21,17 @@ export interface NavItem {
   icon?: LucideIcon | undefined;
   /** One step in, for a page that belongs to the item above it: a module's page under Extensions. */
   nested?: boolean | undefined;
+  /** What waits for a person on the page. Absent, or zero, draws nothing. */
+  count?: NavCount | undefined;
+}
+
+/** A number beside a navigation item. */
+export interface NavCount {
+  value: number;
+  /** What the number counts, for a screen reader, such as "3 servers need attention". */
+  label: string;
+  /** How bad the worst of it is. A `warning` when left out. */
+  tone?: 'warning' | 'destructive' | undefined;
 }
 
 /**

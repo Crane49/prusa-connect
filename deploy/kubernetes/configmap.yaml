@@ -36,6 +36,9 @@ data:
       # written, and each extension's own data goes in module-data beside it.
       overlay: /config/config.d/resources.json
       modules: /config/config.d/modules
+      # The release the image ships for joining this server to another one.
+      modules_local:
+        github.com/prusa3d/fractal-link: /opt/modules/fractal
       authz:
         database: /config/config.d/authz.db
       # The subject every request is served as while core.auth.issuer is empty,

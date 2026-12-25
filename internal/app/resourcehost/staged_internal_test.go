@@ -127,7 +127,7 @@ func grantedModuleUnder(
 	declared.Spec.Module = &install.ModuleEntry{}
 
 	root := t.TempDir()
-	dataDir, err := dataPath(root, declared.Ref)
+	dataDir, err := DataPath(root, declared.Ref)
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(dataDir, 0o750))
 
@@ -528,7 +528,7 @@ func TestTheFirstStartRemovesStagedBodiesARunLeft(t *testing.T) {
 	declared.Spec.Service = &install.Service{Data: true}
 
 	root := t.TempDir()
-	dataDir, err := dataPath(root, declared.Ref)
+	dataDir, err := DataPath(root, declared.Ref)
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Join(dataDir, stagedDir), 0o750))
 

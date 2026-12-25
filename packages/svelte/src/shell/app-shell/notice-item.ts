@@ -37,6 +37,14 @@ const titleOf = (notice: Notice): string => {
       return t('shell.notice.moduleSwitchedOff.title', {
         module: notice.module ?? '',
       });
+    case 'server-pending':
+      return t('shell.notice.serverPending.title', {
+        server: notice.server ?? '',
+      });
+    case 'server-lost':
+      return notice.server === undefined
+        ? t('shell.notice.serverAboveLost.title')
+        : t('shell.notice.serverLost.title', { server: notice.server });
     default:
       return t('shell.notice.issue.title', { printer });
   }
@@ -57,6 +65,10 @@ const bodyOf = (
 
   if (notice.kind === 'module-switched-off') {
     return t('shell.notice.moduleSwitchedOff.body');
+  }
+
+  if (notice.kind === 'server-pending') {
+    return t('shell.notice.serverPending.body');
   }
 
   if (notice.kind === 'printer-error' || notice.kind === 'printer-attention') {
@@ -80,6 +92,8 @@ const ACTION_LABEL: Partial<Record<Notice['kind'], string>> = {
   'job-finished': 'shell.notice.action.openPrint',
   'job-failed': 'shell.notice.action.openPrint',
   'module-switched-off': 'shell.notice.action.openModule',
+  'server-pending': 'shell.notice.action.review',
+  'server-lost': 'shell.notice.action.openNetwork',
 };
 
 const actionsOf = (
@@ -113,10 +127,12 @@ export const noticeItem = (
 
 /**
  * Raises a toast for what a person should not have to open the bell to
- * learn: a print that failed, a module the server switched off, and a printer
- * waiting for approval. A refused printer stays in the bell: the caller
- * chooses what it claims to be, so a toast would let anybody on the network
- * put text on the screen.
+ * learn: a print that failed, a module the server switched off, a printer or
+ * a server waiting for approval, and a connection to a server that is lost. A
+ * refused printer stays in the bell: the caller chooses what it claims to be,
+ * so a toast would let anybody on the network put text on the screen. A server
+ * chooses its own name too, so its toast leaves the name to the bell. Each
+ * kind keeps one toast, or a server that asks again and again fills the screen.
  */
 export const announceNotice = (notice: Notice): void => {
   const item = noticeItem(notice);
@@ -129,6 +145,22 @@ export const announceNotice = (notice: Notice): void => {
       break;
     case 'printer-pending':
       toast.warning(item.title, options);
+      break;
+    case 'server-pending':
+      toast.warning(t('shell.notice.serverPending.toast.title'), {
+        id: notice.kind,
+        description: t('shell.notice.serverPending.toast.body'),
+      });
+      break;
+    case 'server-lost':
+      toast.warning(
+        t(
+          notice.server === undefined
+            ? 'shell.notice.serverAboveLost.title'
+            : 'shell.notice.serverLost.toast.title',
+        ),
+        { id: notice.kind },
+      );
       break;
     default:
       break;

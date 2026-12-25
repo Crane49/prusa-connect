@@ -34,13 +34,13 @@ describe('CopyField', () => {
     );
   });
 
-  it('says the value cannot be typed into, and names it', async () => {
+  it('names a value that cannot be typed into, and says nothing at rest', async () => {
     await field();
 
     const input = page.getByRole('textbox', { name: 'API token' });
     await expect.element(input).toHaveValue(VALUE);
     expect(input.element().hasAttribute('readonly')).toBe(true);
-    expect(status().textContent.trim()).toBe('Read-only');
+    expect(status().textContent.trim()).toBe('');
   });
 
   // The way out when the clipboard refuses: one keystroke copies a value that

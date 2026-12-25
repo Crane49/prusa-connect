@@ -1,0 +1,19 @@
+{
+  "data_dir": "/config/config.d/module-data/fractal",
+  "files": {
+    "allow_cleartext_parent": false,
+    "base_url": "https://workshop:8443"
+  },
+  "join": {
+    "address": "tls://hq.example:4222"
+  },
+  "node_id": "brno",
+  "tls": {
+    "ca_files": [
+      "/config/config.d/certs/link/ca.crt",
+      "/config/config.d/certs/link/parent-ab12.crt"
+    ],
+    "cert_file": "/config/config.d/certs/link/link.crt",
+    "key_file": "/config/config.d/certs/link/link.key"
+  }
+}

@@ -4,7 +4,7 @@
   import SparklesIcon from '@lucide/svelte/icons/sparkles';
 
   import { t } from '../../i18n';
-  import ChoiceCards from './choice-cards.svelte';
+  import { ChoiceCards } from '../../primitives';
   import type { SetupPath } from './model';
   import type { SetupDraft } from './setup-draft.svelte';
 
@@ -16,7 +16,7 @@
       title: t('setupWizard.path.basic.title'),
       note: t('setupWizard.path.basic.note'),
       icon: SparklesIcon,
-      recommended: true,
+      badge: t('setupWizard.path.recommended'),
     },
     {
       value: 'advanced' as const,

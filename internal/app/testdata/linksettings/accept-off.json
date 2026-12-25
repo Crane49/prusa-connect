@@ -1,0 +1,20 @@
+{
+  "accept": {
+    "advertise": "nats://hq.example:7422",
+    "ask_first": true,
+    "client_listen": "0.0.0.0:4222",
+    "leaf_listen": "0.0.0.0:7422",
+    "verification": "tofu"
+  },
+  "data_dir": "/config/config.d/module-data/fractal",
+  "files": {
+    "allow_cleartext_parent": true,
+    "base_url": "http://hq.example:8443"
+  },
+  "node_id": "hq",
+  "shadow": {
+    "patterns": [
+      "*"
+    ]
+  }
+}

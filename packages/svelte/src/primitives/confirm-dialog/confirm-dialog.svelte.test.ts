@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 
 import { expectNoViolations } from '../../test/axe';
 import ConfirmDialogProbe from '../../test/confirm-dialog-probe.svelte';
+import ConfirmDialog from './confirm-dialog.svelte';
 
 /** The panel bits-ui portals to the end of the document. */
 const panelOf = (): HTMLElement => {
@@ -178,6 +179,22 @@ describe('ConfirmDialog', () => {
         edge.right,
       );
     }
+  });
+
+  it('only closes while there is no act to confirm', async () => {
+    await render(ConfirmDialog, {
+      props: {
+        open: true,
+        title: 'Disconnect this server?',
+        description: 'Other servers are connected below it.',
+        onConfirm: () => undefined,
+      },
+    });
+
+    await expect
+      .element(page.getByRole('button', { name: 'Close' }))
+      .toBeVisible();
+    expect(panelOf().querySelectorAll('button')).toHaveLength(1);
   });
 
   it('has nothing axe objects to', async () => {

@@ -3,29 +3,22 @@
   card is the label, so a click anywhere on it picks the option.
 -->
 <script lang="ts" generics="Value extends string">
-  import type { Component } from 'svelte';
+  import Badge from '../badge/badge.svelte';
+  import RadioGroup from '../radio-group/radio-group.svelte';
+  import RadioGroupItem from '../radio-group/radio-group-item.svelte';
+  import type { ChoiceCardsProps, ChoiceOption } from './types';
 
-  import { t } from '../../i18n';
-  import { Badge, RadioGroup, RadioGroupItem } from '../../primitives';
-
-  interface ChoiceOption {
-    value: Value;
-    title: string;
-    note: string;
-    icon?: Component<{ class?: string; 'aria-hidden'?: 'true' }>;
-    recommended?: boolean;
-  }
-
-  interface ChoiceCardsProps {
-    label: string;
-    value: Value | undefined;
-    options: readonly ChoiceOption[];
-    onchange: (value: Value) => void;
-  }
-
-  let { label, value, options, onchange }: ChoiceCardsProps = $props();
+  let { label, value, options, onchange }: ChoiceCardsProps<Value> = $props();
 
   const id = $props.id();
+
+  const describedBy = (option: ChoiceOption<Value>): string | undefined => {
+    const parts = (['badge', 'note'] as const)
+      .filter((part) => option[part] !== undefined)
+      .map((part) => `${id}-${option.value}-${part}`);
+
+    return parts.length === 0 ? undefined : parts.join(' ');
+  };
 </script>
 
 <RadioGroup
@@ -39,7 +32,6 @@
 >
   {#each options as option (option.value)}
     {@const checked = option.value === value}
-    <!-- eslint-disable-next-line svelte/no-restricted-html-elements -- a native radio inside its card label: radio-group semantics and arrow keys no primitive gives -->
     <label
       for={`${id}-${option.value}`}
       data-part="choice"
@@ -54,6 +46,8 @@
       <RadioGroupItem
         value={option.value}
         id={`${id}-${option.value}`}
+        aria-labelledby={`${id}-${option.value}-title`}
+        aria-describedby={describedBy(option)}
         class="mt-1"
       />
       {#if option.icon !== undefined}
@@ -71,14 +65,21 @@
       {/if}
       <span class="flex min-w-0 flex-col gap-1">
         <span class="flex flex-wrap items-center gap-2 font-medium">
-          {option.title}
-          {#if option.recommended === true}
-            <Badge variant="secondary"
-              >{t('setupWizard.path.recommended')}</Badge
-            >
+          <span id={`${id}-${option.value}-title`}>{option.title}</span>
+          {#if option.badge !== undefined}
+            <Badge id={`${id}-${option.value}-badge`} variant="secondary">
+              {option.badge}
+            </Badge>
           {/if}
         </span>
-        <span class="text-sm text-muted-foreground">{option.note}</span>
+        {#if option.note !== undefined}
+          <span
+            id={`${id}-${option.value}-note`}
+            class="text-sm text-muted-foreground"
+          >
+            {option.note}
+          </span>
+        {/if}
       </span>
     </label>
   {/each}

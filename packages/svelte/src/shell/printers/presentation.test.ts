@@ -148,6 +148,22 @@ describe('printerRowOf removable', () => {
       printerRowOf({ ...administering, actions: ['observe'] }).removable,
     ).toBe(false);
   });
+
+  it('keeps a printer of a server below while its session here is open', () => {
+    const remote = {
+      ...fakeRemoteDevice('p', ['brno']),
+      actions: administering.actions,
+    };
+
+    expect(printerRowOf(remote).removable).toBe(false);
+    expect(
+      printerRowOf({
+        ...remote,
+        connected: false,
+        departed: { at: '2026-12-19T07:00:00Z', reason: 'session_ended' },
+      }).removable,
+    ).toBe(true);
+  });
 });
 
 describe('resinRowOf', () => {

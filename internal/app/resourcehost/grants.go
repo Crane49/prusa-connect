@@ -121,7 +121,7 @@ func moduleDataDir(root string, instance ref.Ref, owner string) (string, error) 
 		return "", errNoDataRoot
 	}
 
-	dir, err := dataPath(root, instance)
+	dir, err := DataPath(root, instance)
 	if err != nil {
 		return "", err
 	}
@@ -137,8 +137,8 @@ func moduleDataDir(root string, instance ref.Ref, owner string) (string, error) 
 	return dir, claimDataDir(dir, owner)
 }
 
-// dataPath is where the instance's data directory is under root.
-func dataPath(root string, instance ref.Ref) (string, error) {
+// DataPath is where the instance's data directory is under root.
+func DataPath(root string, instance ref.Ref) (string, error) {
 	dir, err := filepath.Abs(filepath.Join(root, instance.ID()))
 	if err != nil {
 		return "", fmt.Errorf("resolve the data directory: %w", err)

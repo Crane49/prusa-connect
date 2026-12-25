@@ -77,7 +77,7 @@ DEMO_MODULES_DIR ?= bin/demo-modules
 # bin/demo-modules/extensions, so the demo offers them too. It is best effort:
 # an extension that does not build prints a warning and is skipped. No CI job
 # runs it, so the core's gates never wait for an extension to build.
-demo-modules: ## (go, pnpm) build the three shipped modules and, best effort, the extensions under extensions/ into releases under bin/demo-modules
+demo-modules: ## (go, pnpm) build the three shipped modules and, best effort, the extensions and the Fractal module into releases under bin/demo-modules
 	@$(REQUIRE_GO)
 	@PACK_ROOT="$(DEMO_MODULES_DIR)" PACK_OPTIONAL=1 sh scripts/pack-example-modules.sh
 	@PACK_ROOT="$(DEMO_MODULES_DIR)" sh scripts/pack-demo-extensions.sh

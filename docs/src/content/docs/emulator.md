@@ -77,6 +77,9 @@ by `extensions/scripts/pack-release.sh`, the script the extension gates and the
 server image use. The demo offers each one under
 `github.com/prusa3d/<folder>`, the module path the server image uses.
 
+The script also packs the Fractal module from `packages/fractal` into the folder
+`fractal-link`. The wizards on the Fractal page install it from there.
+
 Parts keeps its catalogue in the record backend. The demo declares one, a
 SQLite file `records.db` in its own directory, which goes when the demo stops.
 It does not when your configuration file declares a `db` resource, because a

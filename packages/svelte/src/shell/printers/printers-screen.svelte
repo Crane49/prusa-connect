@@ -52,6 +52,7 @@
     thumbnailFor,
     printerCount,
     tags,
+    servers,
     cameras,
     retired: retiredPort,
     onAdd,
@@ -139,8 +140,11 @@
   });
 
   // Keyed by the filter's query parameter. The tags are the host's, so they
-  // are not held here.
-  let selection = $state.raw<Record<string, string[]>>({});
+  // are not held here, and neither are the servers of a host that keeps them.
+  let own = $state.raw<Record<string, string[]>>({});
+  const selection = $derived<Record<string, readonly string[]>>(
+    servers === undefined ? own : { ...own, [SOURCE]: servers.chosen },
+  );
 
   // The card order as it stood when a card's menu opened. The server re-sorts
   // as printers change state, and a card moving under the pointer would hand
@@ -215,8 +219,10 @@
   const choose = (param: string, next: string[]): void => {
     if (param === 'tag') {
       tags?.onChange(next);
+    } else if (param === SOURCE && servers !== undefined) {
+      servers.onChange(next);
     } else {
-      selection = { ...selection, [param]: next };
+      own = { ...own, [param]: next };
     }
     listingState.setPage(0);
   };
@@ -232,16 +238,21 @@
 
   const filtersActive = $derived(
     chosenTags.length > 0 ||
+      (servers?.chosen.length ?? 0) > 0 ||
       (selection.severity?.length ?? 0) > 0 ||
       listingState.facets.some((facet) => facet.selected.length > 0),
   );
 
-  // The host holds the chosen tags, so they are let go once here and never
-  // through a facet. The held selection also covers the severity strip.
+  // The host holds the chosen tags and may hold the servers, so they are let go
+  // once here and never through a facet. The held selection also covers the
+  // severity strip.
   const clearFilters = (): void => {
-    selection = {};
-    clearFacets(listingState.facets.filter((facet) => facet.id !== 'tag'));
+    own = {};
+    clearFacets(
+      listingState.facets.filter(({ id }) => id !== 'tag' && id !== SOURCE),
+    );
     if (chosenTags.length > 0) choose('tag', []);
+    if ((servers?.chosen.length ?? 0) > 0) choose(SOURCE, []);
   };
 
   const clearSearchAndFilters = (): void => {
@@ -274,20 +285,23 @@
   const selectedOf = (param: string, values: readonly string[]): string[] =>
     param === 'tag'
       ? values.filter((value) => chosenKeys.has(tagKey(value)))
-      : (selection[param] ?? []);
+      : [...(selection[param] ?? [])];
 
   const searchFilter = $derived(
     listing.filters.find((one) => one.param === 'search'),
   );
 
   // A fleet with no printer of a server below has no use for the server
-  // filter or the order by server.
+  // filter or the order by server. A link that chose a server still shows the
+  // filter, so it can be taken off.
+  const chosenServers = $derived(selection[SOURCE] ?? []);
   const sourced = $derived(
-    listing.filters.some(
-      (one) =>
-        one.param === SOURCE &&
-        (one.values ?? []).some((entry) => entry.value !== LOCAL_SOURCE),
-    ),
+    chosenServers.some((value) => value !== LOCAL_SOURCE) ||
+      listing.filters.some(
+        (one) =>
+          one.param === SOURCE &&
+          (one.values ?? []).some((entry) => entry.value !== LOCAL_SOURCE),
+      ),
   );
 
   // The tag filter needs a host that keeps the chosen tags.
@@ -298,7 +312,11 @@
         if (one.kind !== 'multi' || label === undefined) return [];
         if (one.param === 'tag' && tags === undefined) return [];
         if (one.param === SOURCE && !sourced) return [];
-        const values = (one.values ?? []).map((entry) => entry.value);
+        const listed = (one.values ?? []).map((entry) => entry.value);
+        const values =
+          one.param === SOURCE
+            ? [...new Set([...listed, ...chosenServers])]
+            : listed;
 
         return [
           {

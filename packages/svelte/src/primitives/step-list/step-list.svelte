@@ -36,7 +36,7 @@
     data-slot="step-list-marker"
     aria-hidden="true"
     class={[
-      'flex size-6 shrink-0 items-center justify-center rounded-full border text-xs',
+      'flex size-6 shrink-0 items-center justify-center rounded-full border text-xs tabular-nums',
       markers[state],
     ]}
   >

@@ -312,27 +312,22 @@ func TestTheShippedConfigurationLoads(t *testing.T) {
 		byName[instance.Ref.String()] = instance
 	}
 
-	// The GraphQL module of ADR-20260910-cqq and the Fractal module are
-	// declared here and switched off. No release carries the GraphQL module,
-	// so a row switched on would warn at every start. The Fractal
-	// module cannot start without settings that name a network only the
-	// deployment knows. Everything else the shipped file declares is a type
-	// this binary carries.
+	// The GraphQL module of ADR-20260910-cqq is declared here and switched
+	// off. No release carries it, so a row switched on would warn at every
+	// start. Everything else the shipped file declares is a type this binary
+	// carries.
 	for name, instance := range byName {
-		switch name {
-		case "sink:graphql":
+		if name == "sink:graphql" {
 			require.Equalf(t, install.RuntimeService, instance.Runtime, "%s", name)
 			require.Equalf(t, install.StateDisabled, instance.State, "%s is declared and switched on", name)
-		case "link:fractal":
-			require.Equalf(t, install.RuntimeService, instance.Runtime, "%s", name)
-			require.Equalf(t, install.StateDisabled, instance.State, "%s is declared and switched on", name)
-		default:
-			require.Equalf(t, install.RuntimeBuiltin, instance.Runtime, "%s", name)
+
+			continue
 		}
+
+		require.Equalf(t, install.RuntimeBuiltin, instance.Runtime, "%s", name)
 	}
 
 	require.Contains(t, byName, "sink:graphql")
-	require.Contains(t, byName, "link:fractal")
 
 	// The GraphQL module claims /graphql.
 	require.Equal(t, "/graphql", byName["sink:graphql"].Service.Mount)

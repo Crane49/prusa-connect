@@ -29,5 +29,10 @@ export interface KeyValueListProps {
   absentText?: string;
   /** The width of the name column, where its names are long: "14rem". */
   labelWidth?: string | undefined;
+  /**
+   * Smaller text, and the name beside its reading at any width. For a few short
+   * readings in a narrow panel.
+   */
+  compact?: boolean | undefined;
   class?: ClassValue | undefined;
 }

@@ -204,6 +204,14 @@ export {
   sourceValuesOf,
 } from './fleet-listing.svelte';
 export { createLink, Link, type LinkOptions } from './link.svelte';
+export { LINK_EVENTS } from './link-events';
+export { LinkSetup } from './link-setup.svelte';
+export {
+  nodeStateOf,
+  type ServerConnection,
+  serversBelow,
+  uplinkStateOf,
+} from './link-state';
 export {
   createLiveTelemetry,
   LiveTelemetry,
@@ -353,11 +361,20 @@ export {
   type GcodeStep,
 } from './services/gcode';
 export {
-  LINK_EVENTS,
+  FRACTAL_LINK,
+  type LinkAcceptRequest,
+  type LinkAccess,
+  type LinkAccessRequest,
   type LinkClient,
   type LinkInstance,
+  type LinkJoinRequest,
   type LinkNode,
+  type LinkOperation,
+  type LinkPort,
+  type LinkProcedure,
+  type LinkSetupClient,
   NODE_PENDING,
+  type NodeDecision,
 } from './services/link';
 export {
   type ApiCredential,

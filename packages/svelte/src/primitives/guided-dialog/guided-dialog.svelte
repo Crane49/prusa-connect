@@ -14,6 +14,7 @@
   import DialogFooter from '../dialog/dialog-footer.svelte';
   import DialogHeader from '../dialog/dialog-header.svelte';
   import DialogTitle from '../dialog/dialog-title.svelte';
+  import { DIALOG_BODY, DIALOG_SCROLLS } from '../dialog/variants';
   import Progress from '../progress/progress.svelte';
   import Stepper from '../stepper/stepper.svelte';
   import GuidedEnd from './guided-end.svelte';
@@ -73,7 +74,7 @@
 <Dialog bind:open {onOpenChange}>
   <!-- The panel is capped at the height of the page so a long step scrolls
        inside the body instead of running off the top. -->
-  <DialogContent class={['max-h-dialog-height', className]}>
+  <DialogContent class={[DIALOG_SCROLLS, className]}>
     <DialogHeader>
       <DialogTitle>{title}</DialogTitle>
       {#if description}
@@ -91,7 +92,7 @@
 
     <!-- The only part that scrolls. The header and the footer stay where they
          are, so a long step never pushes its own buttons off the page. -->
-    <div data-slot="dialog-body" class="min-h-0 overflow-y-auto">
+    <div data-slot="dialog-body" class={DIALOG_BODY}>
       {#if status === 'waiting'}
         <!-- One indeterminate bar and no spinner (earlier research recommendation
              5): the bar is the tree's only waiting glyph, and reduced motion
