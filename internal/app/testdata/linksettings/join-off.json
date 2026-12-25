@@ -1,0 +1,11 @@
+{
+  "data_dir": "/config/config.d/module-data/fractal",
+  "files": {
+    "allow_cleartext_parent": true,
+    "base_url": "http://workshop:8443"
+  },
+  "join": {
+    "address": "nats://hq.example:4222"
+  },
+  "node_id": "brno"
+}

@@ -81,6 +81,29 @@ func TestALinkThatIsNotServingAnnouncesNothing(t *testing.T) {
 	require.Empty(t, hub.emissions())
 }
 
+// TestAReportOfALinkIsHeardOnceItWasTaken: who listens reads the link next, so
+// a refused report must not wake them.
+func TestAReportOfALinkIsHeardOnceItWasTaken(t *testing.T) {
+	t.Parallel()
+
+	var heard []ref.Ref
+
+	host := &Host{cfg: Config{LinkChanged: func(instance ref.Ref) { heard = append(heard, instance) }}}
+	instanceRef, err := ref.New(ref.KindLink, "fractal")
+	require.NoError(t, err)
+
+	door, ok := newLinkChanges(host, instanceRef, &heldEmitter{entered: make(chan struct{}, 1)}).(*linkChanges)
+	require.True(t, ok)
+
+	door.serving = func() string { return "link:fractal is starting" }
+	require.Error(t, door.Changed(t.Context(), linkapi.ChangedParams{Status: linkapi.Status{NodeID: "hq"}}))
+	require.Empty(t, heard)
+
+	door.serving = func() string { return "" }
+	require.NoError(t, door.Changed(t.Context(), linkapi.ChangedParams{Status: linkapi.Status{NodeID: "hq"}}))
+	require.Equal(t, []ref.Ref{instanceRef}, heard)
+}
+
 // TestAReadingRecordsTheServersTheLinkAnswersFor: the reading is what the host
 // later holds a node principal against, so it is recorded before the event is
 // published.

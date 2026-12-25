@@ -36,6 +36,12 @@ func TestANodeJoinsANodeOnTheSameMachine(t *testing.T) {
 	if got := below.binding.Path(); got != "hq/printer-1" {
 		t.Errorf("the node below has the path %q, want hq/printer-1", got)
 	}
+
+	// A person reads this status as "other servers can join this one". They
+	// cannot, whatever the node takes on its own machine.
+	if above.binding.Status().Accepting {
+		t.Error("Status.Accepting is true on a node that takes only nodes on this machine")
+	}
 }
 
 // TestANodeThatWaitsForItsJoinFindsAParentThatMoved checks a node with

@@ -28,7 +28,7 @@ The machine-readable copy of this page is `docs/errors/error-codes.json`.
 
 Every key a `params` object can carry is in this set, and a code that declares a key outside it fails the build. A key names one fact: the instance a refusal is about is `resource`, carrying the kind, a colon and the name. A key holding a bound names its unit or its subject, so a byte count is `limit_bytes` and a count of streams is `limit_streams`.
 
-`action`, `allowed_characters`, `argument`, `attempts`, `coarsest_step`, `command_id`, `conflicts`, `credential`, `cycle`, `declared`, `device_id`, `event`, `expected_size`, `expires_at`, `extension`, `field`, `file`, `firmware`, `folder`, `found`, `gcode`, `header`, `held_by`, `id`, `instances`, `job_id`, `kind`, `limit_bytes`, `limit_characters`, `limit_dashboards`, `limit_streams`, `limit_tags`, `location`, `machine_reason`, `max`, `method`, `min`, `mount`, `name`, `object`, `op`, `path`, `preset_models`, `previous_firmware`, `printer_model`, `provider`, `read_only`, `reason`, `relation`, `requires`, `resource`, `retry_after_seconds`, `serves`, `size`, `source`, `state`, `storage_id`, `subject`, `suggested_verb`, `supported`, `tag`, `timeout_ms`, `transfer_id`, `type`, `verb`, `verb_count`, `verbs`, `version`, `word`
+`action`, `address`, `allowed_characters`, `argument`, `attempts`, `coarsest_step`, `command_id`, `conflicts`, `credential`, `cycle`, `declared`, `device_id`, `event`, `expected_size`, `expires_at`, `extension`, `field`, `file`, `firmware`, `folder`, `found`, `gcode`, `header`, `held_by`, `id`, `instances`, `job_id`, `kind`, `limit_bytes`, `limit_characters`, `limit_dashboards`, `limit_streams`, `limit_tags`, `location`, `machine_reason`, `max`, `method`, `min`, `mount`, `name`, `object`, `op`, `path`, `place`, `port`, `preset_models`, `previous_firmware`, `printer_model`, `provider`, `read_only`, `reason`, `relation`, `requires`, `resource`, `retry_after_seconds`, `servers`, `serves`, `size`, `source`, `state`, `storage_id`, `subject`, `suggested_verb`, `supported`, `tag`, `timeout_ms`, `transfer_id`, `type`, `verb`, `verb_count`, `verbs`, `version`, `word`
 
 ## core.auth
 
@@ -968,13 +968,13 @@ The printer runs this server, so it cannot be removed from it.
 
 ### `core.printer/DEVICE_SOURCED` {#core-printer-device-sourced}
 
-The printer belongs to another server, so it cannot be removed from this one.
+The printer belongs to another server and is reporting, so it cannot be removed from this one.
 
 - **status** `409`
 - **retryable** no
 - **occurrence detail** shown
 - **parameters** none
-- **what to do** Remove the printer on the server that holds it. Its record names that server under source.path, and this server retires it when that server says it is gone.
+- **what to do** Remove the printer on the server that holds it. Its record names that server under source.path, and this server retires it when that server says it is gone. Once the printer stops reporting, it can be removed here too.
 
 ### `core.printer/FILE_CHANGE_REFUSED` {#core-printer-file-change-refused}
 
@@ -1337,6 +1337,206 @@ This build installs no module over HTTP.
 - **occurrence detail** shown
 - **parameters** none
 - **what to do** Install the module with the `module add` command against this server's configuration file, and restart the core. A build that serves the install paths is one started from a configuration file it may write an overlay beside.
+
+### `core.resource/LINK_ADDRESS_UNKNOWN` {#core-resource-link-address-unknown}
+
+The name of the server above does not resolve to an address.
+
+- **status** `422`
+- **retryable** yes
+- **occurrence detail** shown
+- **parameters** `address`
+- **what to do** Check the spelling of the name. If it is right, use the IP address of that server, or add the name to the DNS server this server asks.
+
+### `core.resource/LINK_AUTHORITY_NOT_PRESENTED` {#core-resource-link-authority-not-presented}
+
+The server above presents its certificate without the authority that signed it.
+
+- **status** `422`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `address`
+- **what to do** Copy the certificate of that authority to this server and join with tls set to files, or let the server above accept servers with certificates this server creates by itself.
+
+### `core.resource/LINK_AUTHORITY_NOT_TRUSTED` {#core-resource-link-authority-not-trusted}
+
+The server above does not present the certificate authority this server was told to trust.
+
+- **status** `422`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `address`, `found`
+- **what to do** found is the fingerprint of the authority it presents now. Compare it with the one the Fractal page of the server above shows. Join with it only when the two are the same, because another machine may be answering at the address.
+
+### `core.resource/LINK_CERTIFICATE_MISMATCH` {#core-resource-link-certificate-mismatch}
+
+The certificate of the server above is not valid for the address, or not valid now.
+
+- **status** `422`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `address`, `found`
+- **what to do** found lists the names the certificate covers. Use one of them as the address, or let the server above accept servers again under the address you use. If the names match, compare the clocks of both servers.
+
+### `core.resource/LINK_CHANGED` {#core-resource-link-changed}
+
+Somebody else changed the link while this operation ran, and their change stays.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`
+- **what to do** Read the link with get-link, check that the change still fits, and send the request again.
+
+### `core.resource/LINK_DATA_ELSEWHERE` {#core-resource-link-data-elsewhere}
+
+The link keeps its key in a folder this server did not give it.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`, `folder`
+- **what to do** folder is the one this server gives the link. Switch the link off, move the files of its data_dir there, set data_dir to that folder, switch the link on, and try again.
+
+### `core.resource/LINK_DECLARED_IN_FILE` {#core-resource-link-declared-in-file}
+
+The link is declared in the configuration file of this server, which the API never writes.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`, `file`
+- **what to do** file names the configuration file. Change the link there and restart the server, or remove its block from the file, restart, and try again.
+
+### `core.resource/LINK_ENCRYPTION_DIFFERS` {#core-resource-link-encryption-differs}
+
+One of the two servers encrypts the connection and the other does not.
+
+- **status** `422`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `address`
+- **what to do** Use the same tls setting on both servers. The detail says which of them encrypts.
+
+### `core.resource/LINK_ENCRYPTION_IN_USE` {#core-resource-link-encryption-in-use}
+
+Servers below this one connect with the encryption it has, and a change would disconnect them.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`, `servers`
+- **what to do** servers names them. Leave tls out of the request to keep the encryption. To change it, revoke each of those servers here, also one that left, then try again. They join this one again only under other names.
+
+### `core.resource/LINK_FOLDER_NOT_WRITABLE` {#core-resource-link-folder-not-writable}
+
+This server cannot write the folder it keeps the certificates of the link in.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`, `folder`
+- **what to do** folder names it. It is beside the file core.overlay names. Let this server write there, or point core.overlay at a volume it can write, restart it, and try again.
+
+### `core.resource/LINK_HAS_PLACE` {#core-resource-link-has-place}
+
+This server already has a place in a network.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`, `place`
+- **what to do** place names it. To give the place up and join the other server, send the request again with replace_place. The server keeps its key.
+
+### `core.resource/LINK_HAS_SERVERS_BELOW` {#core-resource-link-has-servers-below}
+
+Other servers are connected below this one, so it cannot join or leave a network.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`, `servers`
+- **what to do** servers names them. Revoke each of them here, then try again. A server that left stays in the list until you revoke it, and a revoked server joins this one again only under another name.
+
+### `core.resource/LINK_NOT_FRACTAL` {#core-resource-link-not-fractal}
+
+Something answers at the address, and it is not the join port of a Fractal server.
+
+- **status** `422`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `address`
+- **what to do** Use the join port the Fractal page of the server above lists, which is 4222 by default. The address of its web page has another port.
+
+### `core.resource/LINK_NOT_JOINED` {#core-resource-link-not-joined}
+
+This server is under no other server, so there is none to allow anything.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`
+- **what to do** Put this server under another one with join-link, which takes parent_access too.
+
+### `core.resource/LINK_NO_ANSWER` {#core-resource-link-no-answer}
+
+Nothing answered at the address of the server above.
+
+- **status** `422`
+- **retryable** yes
+- **occurrence detail** shown
+- **parameters** `address`
+- **what to do** Check that the server above runs and that the address is right. Then check that no firewall between the two servers blocks the port.
+
+### `core.resource/LINK_OTHER_EXISTS` {#core-resource-link-other-exists}
+
+This server declares another link, and it can be in one network only.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`, `found`
+- **what to do** found names it. Remove that link on the Extensions page, or its block in the configuration file and restart the server. A link that is switched off counts too. Then try again.
+
+### `core.resource/LINK_PORT_REFUSED` {#core-resource-link-port-refused}
+
+The server above answers, and nothing listens on the port.
+
+- **status** `422`
+- **retryable** yes
+- **occurrence detail** shown
+- **parameters** `address`
+- **what to do** On the server above, open the Fractal page and let other servers join it. If it runs in a container, publish the port as that page shows, then try again.
+
+### `core.resource/LINK_PORT_UNREACHABLE` {#core-resource-link-port-unreachable}
+
+The join port of the server above answers, and another port a join needs does not work.
+
+- **status** `422`
+- **retryable** yes
+- **occurrence detail** shown
+- **parameters** `port`, `address`
+- **what to do** port names it: messages or files. Open that port in every firewall between the two servers, and publish it if the server above runs in a container. The Fractal page there lists the number of each port. If it is not the one in address, send it as messages_port or files_port.
+
+### `core.resource/LINK_REQUEST_CHANGED` {#core-resource-link-request-changed}
+
+No server with the fingerprint you compared waits under this name now.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`, `name`
+- **what to do** Read the link with get-link. When a request under this name is still there, compare its public_key with the server that asks, then approve that key.
+
+### `core.resource/LINK_REVOCATIONS_NOT_KEPT` {#core-resource-link-revocations-not-kept}
+
+This server revoked others below it, and the installed Fractal module would forget that.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`
+- **what to do** Install the release of the Fractal module this server offers, then switch the link off and on, so the module writes them down. Then send the request again.
 
 ### `core.resource/MARKETPLACE_DISABLED` {#core-resource-marketplace-disabled}
 

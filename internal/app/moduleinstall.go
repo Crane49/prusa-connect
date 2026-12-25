@@ -19,6 +19,7 @@ import (
 
 	"github.com/prusa3d/prusa-connect/internal/app/config"
 	"github.com/prusa3d/prusa-connect/internal/app/config/install"
+	"github.com/prusa3d/prusa-connect/internal/app/moduledeps"
 	"github.com/prusa3d/prusa-connect/internal/app/resource"
 	"github.com/prusa3d/prusa-connect/internal/authz"
 	"github.com/prusa3d/prusa-connect/internal/betaportal"
@@ -193,25 +194,74 @@ func newModuleInstaller(
 func (m *moduleInstaller) Install(
 	ctx context.Context, principal string, release httpapi.ModuleRelease,
 ) (httpapi.ModuleInstallation, error) {
-	if err := modulesRefused(m.core); err != nil {
-		return httpapi.ModuleInstallation{}, err
-	}
-
-	who, err := authz.ParseSubject(principal)
-	if err != nil {
-		return httpapi.ModuleInstallation{}, err
-	}
-
-	if err = m.mayInstall(ctx, who); err != nil {
-		return httpapi.ModuleInstallation{}, err
-	}
-
-	source, err := m.addressOf(ctx, release)
+	who, source, err := m.sourceFor(ctx, principal, release)
 	if err != nil {
 		return httpapi.ModuleInstallation{}, err
 	}
 
 	return m.installFrom(ctx, who, release, source)
+}
+
+// sourceFor checks that the caller may install a module and finds where the
+// release is.
+func (m *moduleInstaller) sourceFor(
+	ctx context.Context, principal string, release httpapi.ModuleRelease,
+) (authz.Subject, releaseSource, error) {
+	if err := modulesRefused(m.core); err != nil {
+		return authz.Subject{}, releaseSource{}, err
+	}
+
+	who, err := authz.ParseSubject(principal)
+	if err != nil {
+		return authz.Subject{}, releaseSource{}, err
+	}
+
+	if err = m.mayInstall(ctx, who); err != nil {
+		return authz.Subject{}, releaseSource{}, err
+	}
+
+	source, err := m.addressOf(ctx, release)
+
+	return who, source, err
+}
+
+// check makes every check Install makes before its first write, and writes
+// nothing. release must not ask to provision a database, because the check of
+// that one makes it.
+func (m *moduleInstaller) check(ctx context.Context, principal string, release httpapi.ModuleRelease) error {
+	who, source, err := m.sourceFor(ctx, principal, release)
+	if err != nil {
+		return err
+	}
+
+	from, done, err := m.reachable(ctx, source)
+	if err != nil {
+		return err
+	}
+
+	defer done()
+
+	m.writing.Lock()
+	defer m.writing.Unlock()
+
+	module := strings.TrimSpace(release.Module)
+	if err = writableFolder(filepath.Dir(moduledeps.LockPath(m.core.Overlay))); err != nil {
+		return httpfault.ModuleLockNotWritten(module, false, err)
+	}
+
+	if err = writableFolder(m.core.Modules); err != nil {
+		return installFault(module, installWriteError{dir: m.core.Modules, err: err})
+	}
+
+	operation := m.operationFor(who, release, source, from)
+	operation.checkOnly = true
+	operation.dependencies = m.dependenciesFor(release.Dependencies, true, operation)
+
+	if _, err = installDeclared(ctx, m.core, m.configPath, operation); err != nil {
+		return installFault(module, err)
+	}
+
+	return nil
 }
 
 // installFrom installs a release whose source the catalogue has already
@@ -241,36 +291,7 @@ func (m *moduleInstaller) installFrom(
 		)
 	}
 
-	operation := moduleInstall{
-		request: moduleRequest{
-			source:        strings.TrimSpace(release.Module) + versionSeparator + strings.TrimSpace(release.Version),
-			from:          from,
-			approve:       release.Approve,
-			given:         json.RawMessage(release.Settings),
-			recordsMiB:    release.RecordsMiB,
-			memoryMiB:     release.MemoryMiB,
-			approveListen: release.ApproveListen,
-			listen:        listenMoves(release.Listen),
-			database:      databaseChoiceOf(release.Database),
-			shown: map[string]*install.ModuleAsks{
-				shownByMarketplace: source.listed,
-				shownByRequest:     expectedAsks(release.Expect),
-			},
-			channel: source.channel,
-			address: source.address,
-			digest:  source.digest,
-			// A page installs one release, which composer require records
-			// as the caret of it.
-			constraint: caretOf(release.Version),
-		},
-		mayDeclare: func(ctx context.Context, kind ref.Kind) error {
-			return m.mayConfigure(ctx, who, kind)
-		},
-		grants:       m.grantsOf(who),
-		replacing:    func(instance ref.Ref) { m.stopInstance(instance) },
-		keepPrevious: true,
-		noDowngrade:  !release.AllowDowngrade,
-	}
+	operation := m.operationFor(who, release, source, from)
 	operation.dependencies = m.dependenciesFor(release.Dependencies, true, operation)
 
 	held, err := installDeclared(ctx, m.core, m.configPath, operation)
@@ -324,6 +345,43 @@ func (m *moduleInstaller) installFrom(
 		Migrations:    migrations,
 		DatabaseLeft:  held.databaseLeft,
 	}, nil
+}
+
+// operationFor is the install of one release, asked for by who, whose files are
+// at from.
+func (m *moduleInstaller) operationFor(
+	who authz.Subject, release httpapi.ModuleRelease, source releaseSource, from string,
+) moduleInstall {
+	return moduleInstall{
+		request: moduleRequest{
+			source:        strings.TrimSpace(release.Module) + versionSeparator + strings.TrimSpace(release.Version),
+			from:          from,
+			approve:       release.Approve,
+			given:         json.RawMessage(release.Settings),
+			recordsMiB:    release.RecordsMiB,
+			memoryMiB:     release.MemoryMiB,
+			approveListen: release.ApproveListen,
+			listen:        listenMoves(release.Listen),
+			database:      databaseChoiceOf(release.Database),
+			shown: map[string]*install.ModuleAsks{
+				shownByMarketplace: source.listed,
+				shownByRequest:     expectedAsks(release.Expect),
+			},
+			channel: source.channel,
+			address: source.address,
+			digest:  source.digest,
+			// A page installs one release, which composer require records
+			// as the caret of it.
+			constraint: caretOf(release.Version),
+		},
+		mayDeclare: func(ctx context.Context, kind ref.Kind) error {
+			return m.mayConfigure(ctx, who, kind)
+		},
+		grants:       m.grantsOf(who),
+		replacing:    func(instance ref.Ref) { m.stopInstance(instance) },
+		keepPrevious: true,
+		noDowngrade:  !release.AllowDowngrade,
+	}
 }
 
 // Remove is httpapi.ModuleInstaller. It resolves the namespace to the one

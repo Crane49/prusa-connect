@@ -22,8 +22,8 @@
     CollapsibleTrigger,
     CopyField,
     FaultAlert,
+    NumberedStep,
   } from '../../primitives';
-  import NumberedStep from './numbered-step.svelte';
   import { buildIni } from './presentation';
   import type { AddPrinterScreenProps, AutoConnect } from './types';
 

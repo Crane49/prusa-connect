@@ -107,6 +107,10 @@ type Below struct {
 	// its link connected if no heartbeat has arrived since. It is nil before
 	// the node's first connection.
 	LastHeartbeat *time.Time
+	// LastRequest is when the latest join request of the node arrived, while
+	// Admission is AdmissionPending. It is nil for every other node. The
+	// request is removed Config.PendingExpires after it.
+	LastRequest *time.Time
 }
 
 // Status describes this node's connection to the node above and its links to
@@ -120,7 +124,9 @@ type Status struct {
 	// Identity is the public key of this node's identity key pair. Status
 	// never has the private seed.
 	Identity fractal.Identity
-	// Accepting is Config.AcceptsChildren: this node answers join requests.
+	// Accepting says that this node answers join requests from other machines.
+	// It is false on a node with Config.LocalOnly, which takes only nodes on
+	// its own machine.
 	Accepting bool
 	// AsksFirst is Config.AskFirst: a join request from an unknown public key
 	// waits for an operator.

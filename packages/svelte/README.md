@@ -35,15 +35,19 @@ it draws and a Svelte component does not is an unfinished component, and the
 empty, loading and refused states count.
 
 There are 74 of them. `Art`, `GuidedDialog`, `KeyValueList`, `SettingsPane`,
-`StatusCard` and `Stepper` have no React counterpart and compose the ones that
-do.
+`StatusCard`, `Stepper` and `StepWizard` have no React counterpart and compose
+the ones that do.
 
-`GuidedDialog` is the shape every flow with more than one question takes. It
-has a title, "Step n of m", and one question or one wait per step. Below that
-are Back and one primary button. At the end is a success or a failure screen,
-with room for a help link.
-The step number belongs to the caller, because which step comes next depends on
-the answer.
+`StepWizard` is the shape every flow with more than one question takes. The
+flow has a page of its own. The steps are down the side with the open one in a
+card beside them, and a narrow page shows "Step n of m" with a bar instead.
+Below the step are Back and one primary button. The open step belongs to the
+caller, because the answers decide it. The list of steps never changes on the
+way. `AddPrinterScreen` and the wizards of the Fractal page use it.
+
+`GuidedDialog` puts the same in a dialog, for a flow that belongs to one row of
+a page. It ends on a success or a failure screen, with room for a help link. No
+screen uses it now.
 
 `Art` draws the line drawings an empty page shows instead of a grey box.
 `StatusCard` is one reading with a title, a trend and room for a badge and an

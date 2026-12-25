@@ -1,6 +1,7 @@
 package resourcehost
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -19,6 +20,9 @@ func node(id string, connected bool) linkapi.Node {
 	}
 }
 
+// asServer calls every node a server.
+func asServer(string) string { return "server" }
+
 // TestTheFirstReadingReportsNothing: the host has no reading to compare the
 // first one with. Reporting every server as newly joined at every restart would
 // fill a webhook with servers that joined months ago.
@@ -27,7 +31,7 @@ func TestTheFirstReadingReportsNothing(t *testing.T) {
 
 	now := linkapi.Status{Nodes: []linkapi.Node{node("a", true), node("b", false)}}
 
-	if frames := nodeChanges("link:site", linkapi.Status{}, now, true); len(frames) != 0 {
+	if frames := nodeChanges("link:site", linkapi.Status{}, now, true, asServer); len(frames) != 0 {
 		t.Fatalf("the first reading produced %d events, want none", len(frames))
 	}
 }
@@ -72,7 +76,7 @@ func TestTheDifferenceBetweenTwoReadingsNamesWhatMoved(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			frames := nodeChanges("link:site", tc.before, tc.now, false)
+			frames := nodeChanges("link:site", tc.before, tc.now, false, asServer)
 
 			if len(frames) != len(tc.want) {
 				t.Fatalf("the comparison produced %d events, want %d: %+v", len(frames), len(tc.want), frames)
@@ -94,7 +98,7 @@ func TestAJoinedEventCarriesWhatAnOperatorNeeds(t *testing.T) {
 	t.Parallel()
 
 	frames := nodeChanges("link:site", linkapi.Status{},
-		linkapi.Status{Nodes: []linkapi.Node{node("b", true)}}, false)
+		linkapi.Status{Nodes: []linkapi.Node{node("b", true)}}, false, asServer)
 
 	if len(frames) != 1 {
 		t.Fatalf("the comparison produced %d events, want one", len(frames))
@@ -108,6 +112,7 @@ func TestAJoinedEventCarriesWhatAnOperatorNeeds(t *testing.T) {
 	want := event.LinkNodeJoined{
 		Link:      "link:site",
 		Node:      "b",
+		Kind:      "server",
 		Path:      "root.site.b",
 		Admission: "pending",
 		PublicKey: "UAb",
@@ -135,7 +140,7 @@ func TestALostEventCarriesTheTimeSomethingLastArrived(t *testing.T) {
 
 	frames := nodeChanges("link:site",
 		linkapi.Status{Nodes: []linkapi.Node{was}},
-		linkapi.Status{Nodes: []linkapi.Node{gone}}, false)
+		linkapi.Status{Nodes: []linkapi.Node{gone}}, false, asServer)
 
 	if len(frames) != 1 {
 		t.Fatalf("the comparison produced %d events, want one", len(frames))
@@ -172,7 +177,7 @@ func TestARefusedJoinIsReportedOnceWithBothIdentifiers(t *testing.T) {
 	joining := &linkapi.Uplink{Address: "nats://above:4222", State: linkapi.UplinkJoining}
 
 	frames := nodeChanges("link:site",
-		linkapi.Status{Uplink: joining}, linkapi.Status{Uplink: denied}, false)
+		linkapi.Status{Uplink: joining}, linkapi.Status{Uplink: denied}, false, asServer)
 
 	if len(frames) != 1 || frames[0].eventType != event.TypeLinkNodeDenied {
 		t.Fatalf("the comparison produced %+v, want one %s", frames, event.TypeLinkNodeDenied)
@@ -196,8 +201,42 @@ func TestARefusedJoinIsReportedOnceWithBothIdentifiers(t *testing.T) {
 	}
 
 	again := nodeChanges("link:site",
-		linkapi.Status{Uplink: denied}, linkapi.Status{Uplink: denied}, false)
+		linkapi.Status{Uplink: denied}, linkapi.Status{Uplink: denied}, false, asServer)
 	if len(again) != 0 {
 		t.Errorf("the same refusal reported twice produced %+v, want nothing", again)
+	}
+}
+
+// TestAnEventSaysWhetherTheNodeIsAPrinter: the id of a node does not say it,
+// because a person may name a server like a printer.
+func TestAnEventSaysWhetherTheNodeIsAPrinter(t *testing.T) {
+	t.Parallel()
+
+	kindOf := func(id string) string {
+		if id == "mine" {
+			return "printer"
+		}
+
+		return "server"
+	}
+
+	frames := nodeChanges("link:site",
+		linkapi.Status{Nodes: []linkapi.Node{node("mine", true), node("other", true)}},
+		linkapi.Status{Nodes: []linkapi.Node{node("mine", false), node("other", false), node("new", true)}},
+		false, kindOf)
+
+	kinds := make([]string, 0, len(frames))
+
+	for _, frame := range frames {
+		switch body := frame.body.(type) {
+		case event.LinkNodePresence:
+			kinds = append(kinds, body.Node+" "+body.Kind)
+		case event.LinkNodeJoined:
+			kinds = append(kinds, body.Node+" "+body.Kind)
+		}
+	}
+
+	if want := []string{"mine printer", "other server", "new server"}; !slices.Equal(kinds, want) {
+		t.Errorf("the events say %v, want %v", kinds, want)
 	}
 }

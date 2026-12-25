@@ -5,6 +5,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/prusa3d/prusa-connect/internal/app/config"
+	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
 )
 
 // TestTheShippedConfigurationLeavesSignInAndHTTPSToTheWizard holds the shipped
@@ -53,4 +56,29 @@ func TestTheShippedConfigurationLeavesSignInAndHTTPSToTheWizard(t *testing.T) {
 
 	require.Empty(t, set, "config/config.yaml sets keys the first-run wizard's sign-in and "+
 		"encryption steps then cannot change. Comment out a key that only repeats its default.")
+}
+
+// TestTheShippedConfigurationLeavesTheFractalLinkToItsPage runs the check of
+// both wizards on the shipped file. A link the file declares is refused by
+// every operation (ADR-20261222-34r rule 5), so a declaration there, also one
+// that is switched off, leaves the Fractal page with nothing to do.
+func TestTheShippedConfigurationLeavesTheFractalLinkToItsPage(t *testing.T) {
+	t.Parallel()
+
+	shipped, err := config.Load(filepath.Join("..", "..", "config", "config.yaml"))
+	require.NoError(t, err)
+	require.Contains(t, shipped.ModulesLocal, fractalModule, "the shipped file offers no Fractal release")
+
+	bench := aLinkBench(t, "")
+	bench.links.setup.configPath = filepath.Join("..", "..", "config", "config.yaml")
+	who := bench.deployment.principal
+
+	link, err := bench.links.AcceptLinks(t.Context(), who, "fractal", httpapi.LinkAccept{Address: "hq.example"}, true)
+	require.NoError(t, err)
+	require.NotNil(t, link.Procedure)
+	require.True(t, link.Procedure.MayConfigure)
+	require.NotNil(t, link.Procedure.Install)
+
+	_, err = bench.links.LeaveLink(t.Context(), who, "fractal", true)
+	require.NoError(t, err)
 }

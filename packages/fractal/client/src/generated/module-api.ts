@@ -156,6 +156,11 @@ export interface components {
         Node: {
             /** @description Its place in the tree, such as hq/brno/workshop. */
             path: string;
+            /**
+             * @description Whether the node is a server or a printer. A node is a printer when its Device1 says so. The name does not say it, because a person may name a server like a printer.
+             * @enum {string}
+             */
+            kind: "server" | "printer";
             /** @description Whether the values it reported are current. It is false once the values were marked stale, which happens when the connection to it closes. */
             connected: boolean;
             /** @description How many of its interfaces the copy holds. */

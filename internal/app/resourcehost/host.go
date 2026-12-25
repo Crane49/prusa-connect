@@ -107,6 +107,16 @@ type Config struct {
 	// CodeMethodNotFound from device.announce.
 	Sources func(instance ref.Ref) driverwire.Source
 
+	// LinkChanged hears that a link instance reported its status, after the
+	// report was taken. It is called on the module's own call, so it must not
+	// block. Nil is a host nobody listens to.
+	LinkChanged func(instance ref.Ref)
+	// LinkNodeKinds returns what says of a node below this server whether it
+	// is a server or the node of a printer of this one. It is asked once for
+	// each reading of a link, and the events about nodes carry the answer. Nil
+	// leaves it out of them.
+	LinkNodeKinds func(ctx context.Context) func(node string) string
+
 	// Access binds one module instance to the one question it may ask the
 	// authorization graph about somebody else: may this subject perform this
 	// action on this object.

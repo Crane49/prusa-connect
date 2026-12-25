@@ -21,10 +21,16 @@ export interface ConfirmDialogProps {
   description: ConfirmText;
   /** Anything between the description and the footer: the arguments a command takes. */
   children?: Snippet | undefined;
-  /** The verb, never "OK": Delete, Revoke, Flash, Stop the print. */
-  confirmLabel: ConfirmText;
+  /**
+   * The verb, never "OK": Delete, Revoke, Flash, Stop the print. Left out while
+   * the act is not possible at all, and the dialog then only closes.
+   */
+  confirmLabel?: ConfirmText | undefined;
   onConfirm: () => void;
-  /** The way out, when "Cancel" does not say what it does. */
+  /**
+   * The way out, when "Cancel" does not say what it does. A dialog with no act
+   * says "Close" instead.
+   */
   cancelLabel?: string | undefined;
   /**
    * Holds the act back while it cannot be confirmed as shown: what it would

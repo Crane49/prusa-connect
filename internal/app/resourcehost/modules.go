@@ -318,7 +318,7 @@ func (h *Host) dataGranted(declared resource.Declaration) string {
 		return ""
 	}
 
-	dir, err := dataPath(h.cfg.ModuleData, declared.Ref)
+	dir, err := DataPath(h.cfg.ModuleData, declared.Ref)
 	if err != nil {
 		return ""
 	}

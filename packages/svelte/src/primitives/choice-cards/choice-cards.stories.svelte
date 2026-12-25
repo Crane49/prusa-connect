@@ -4,7 +4,7 @@
   import ChoiceCards from './choice-cards.svelte';
 
   const { Story } = defineMeta({
-    title: 'Parts/Setup Wizard/Choice Cards',
+    title: 'Primitives/Choice Cards',
     component: ChoiceCards,
   });
 
@@ -29,6 +29,22 @@
 
 <Story name="Checked" asChild>
   <ChoiceCards label="Setup" value="one" {options} {onchange} />
+</Story>
+
+<Story name="Nothing Picked" asChild>
+  <ChoiceCards label="Setup" value={undefined} {options} {onchange} />
+</Story>
+
+<Story name="Title Alone And A Badge" asChild>
+  <ChoiceCards
+    label="Setup"
+    value="one"
+    options={[
+      { value: 'one', title: 'One printer', badge: 'Recommended' },
+      { value: 'many', title: 'A farm' },
+    ]}
+    {onchange}
+  />
 </Story>
 
 <Story name="Checked And Focused" asChild play={focusChecked}>

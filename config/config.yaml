@@ -291,8 +291,12 @@ core:
   # Built module releases this server offers on the Extensions page, each under
   # the module path it installs as. A release directory holds module.yaml, the
   # bundle under ui/ and, for a service module, its binary.
-  # modules_local:
-  #   github.com/prusa3d/fleet-stats: /srv/modules/fleet-stats
+  #
+  # The server image ships the release below, and joining this server to another
+  # one installs it. On a server that runs outside the image the directory is
+  # not there, and the entry offers nothing until it names a release you have.
+  modules_local:
+    github.com/prusa3d/fractal-link: /opt/modules/fractal
   # Whether the server may install modules and run the ones it installed.
   # Default true. False refuses every install, from the web app, the API and
   # `module add`, and starts no module the server installed. A module this
@@ -510,47 +514,17 @@ resources:
         contract_major: 1
         mount: /graphql
   # ─── The Fractal network ───────────────────────────────────────────────────
-  # A link is this server's connection to the servers above and below it. The
-  # Fractal module is that connection: it joins the server above, accepts the
-  # servers and printers below, shows this server's printers to the network,
-  # and carries a call from above down to one of them.
+  # The connection to other servers is not declared here. An administrator sets
+  # it up on the Fractal page, or with POST /api/v1/links/fractal/accept and
+  # .../join. The server then writes the link `fractal` into the file
+  # `core.overlay` names.
   #
-  # It is switched off. The settings below say which server this one joins and
-  # which it accepts, and no default can be right for either: `node_id` and
-  # `data_dir` have no default at all, so an instance without them does not
-  # start. Write those, write `join:` or `accept:` or both, and set
-  # `enabled: true`.
+  # A link declared in this file works too, but this file is yours, so the page
+  # and those calls refuse to change it.
   #
-  # `checksum` is the placeholder digest of nothing, for the reason the two
-  # rows above carry one: the release this module ships in does not exist yet.
-  # `prusa-connect module add` writes the real digest over this line when
-  # the module is installed, and until then a switched-on instance reports that
-  # it has nothing to launch.
-  link:
-    fractal:
-      type: com.github.aux.prusa3d.fractal/fractal
-      runtime: service
-      enabled: false
-      # A network this server cannot reach must not take its printers out of
-      # service, so this stays false.
-      required: false
-      service:
-        path: plugins/fractal
-        checksum: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-        contract_major: 1
-      # Every key the module reads, its type and its default are in the
-      # module's own module.yaml, and the server shows them at
-      # GET /api/v1/resources. What is written here overrides a default, key by
-      # key: a nested block merges by key, a list is replaced whole.
-      #
-      # config:
-      #   node_id: floor-2
-      #   data_dir: /var/lib/prusa-connect/fractal
-      #   dedup_window: 5m
-      #   join:
-      #     address: nats://school.example:4222
+  # ─── Other extensions ──────────────────────────────────────────────────────
   # Event sinks, identity providers and history stores are declared
-  # the same way. This build lists the types it carries at
+  # like the sink above. This build lists the types it carries at
   # GET /api/v1/vocabularies/extensions, with every key each one takes under
   # `config:`.
   #

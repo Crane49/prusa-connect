@@ -93,6 +93,11 @@ export {
   type CardTitleProps,
 } from './card';
 export { Checkbox, type CheckboxProps } from './checkbox';
+export {
+  ChoiceCards,
+  type ChoiceCardsProps,
+  type ChoiceOption,
+} from './choice-cards';
 export { Chip, type ChipPressProps, type ChipProps } from './chip';
 export { ClippedName, type ClippedNameProps } from './clipped-name';
 export { CodeBlock, type CodeBlockProps } from './code-block';
@@ -363,6 +368,7 @@ export {
   Notifications,
   type NotificationsProps,
 } from './notifications';
+export { NumberedStep, type NumberedStepProps } from './numbered-step';
 export {
   type PageAction,
   PageHeader,
@@ -526,6 +532,7 @@ export {
   type StepListState,
   type StepListStep,
 } from './step-list';
+export { StepWizard, type StepWizardProps } from './step-wizard';
 export {
   Stepper,
   type StepperProps,

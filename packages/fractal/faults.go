@@ -221,10 +221,23 @@ var (
 	JoinDenied = fault.Register(domain, "JOIN_DENIED", statusForbidden, fault.Document(
 		"The server above refused this node's request to join",
 		"Read the named protocol code on the links page. A node waiting for approval needs a person "+
-			"on the server above to approve it, and it asks again by itself. A node with a bad credential "+
-			"needs a new one, and it asks again when the module starts with it. After a rejection, a "+
+			"on the server above to approve it, and it asks again by itself. A node with a bad or "+
+			"missing credential needs a new one. Write it to join.credential in the settings of the link on "+
+			"the Extensions page, and the node asks again when the module starts. After a rejection, a "+
 			"name collision or a revocation, fix the cause on the server above. Then stop the module, "+
 			"delete refusal.json from its data directory and start it.",
+		fault.RetryAllowed,
+		fault.ShowDetail,
+		paramReason,
+	))
+
+	// JoinUnavailable is the server above answering that it cannot take the
+	// join request now. It decided nothing about this node. The param reason is
+	// the protocol's own name for the answer, such as ERR_JOIN_UNAVAILABLE.
+	JoinUnavailable = fault.Register(domain, "JOIN_UNAVAILABLE", statusUnavailable, fault.Document(
+		"The server above cannot take a request to join now",
+		"Wait: this node asks again by itself. When it takes long, read the log of the module on the "+
+			"server above.",
 		fault.RetryAllowed,
 		fault.ShowDetail,
 		paramReason,

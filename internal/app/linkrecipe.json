@@ -1,0 +1,65 @@
+{
+  "module": "github.com/prusa3d/fractal-link",
+  "instance": "fractal",
+  "settings": [
+    "node_id",
+    "data_dir",
+    "join.address",
+    "join.credential",
+    "accept.advertise",
+    "accept.client_listen",
+    "accept.leaf_listen",
+    "accept.verification",
+    "accept.ask_first",
+    "tls.cert_file",
+    "tls.key_file",
+    "tls.ca_files",
+    "files.base_url",
+    "files.allow_cleartext_parent",
+    "shadow.patterns",
+    "command_principal"
+  ],
+  "parent_principal": "node",
+  "trust_mode": "tofu",
+  "client_port": 4222,
+  "leaf_port": 7422,
+  "files_port": "files",
+  "files_port_number": 8443,
+  "files_challenge": "Fractal-Proof",
+  "kept_files": [
+    "identity.nk",
+    "files-shares.json",
+    "revocations.json"
+  ],
+  "revocations_file": "revocations.json",
+  "expiry_setting": "accept.pending_expires",
+  "expiry": "24h",
+  "waiting_codes": [
+    8241
+  ],
+  "refusals": {
+    "unavailable": [
+      32
+    ],
+    "credential": [
+      8224,
+      8240
+    ],
+    "collision": [
+      8256
+    ],
+    "removed": [
+      8272
+    ]
+  },
+  "refused_codes": [
+    8240,
+    8256,
+    8272,
+    16432
+  ],
+  "refused_faults": [
+    "com.prusa.fractal/GRANT_REFUSED",
+    "com.prusa.fractal/REFUSAL_UNREADABLE"
+  ]
+}

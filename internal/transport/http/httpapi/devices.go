@@ -994,8 +994,12 @@ func registerRetireDevice(api huma.API, fleet DeviceFleet) {
 			"is refused with DEVICE_RESIDENT. Its driver would connect again at once, and the " +
 			"machine would come back under a new id." + paragraphBreak +
 			"A printer another server holds has `source` on its record, and its retirement is " +
-			"refused with DEVICE_SOURCED. It is removed on the server that holds it, and this " +
-			"server retires it with the reason `removed_at_source` when that server says it is gone.",
+			"refused with DEVICE_SOURCED while it reports. It is removed on the server that holds " +
+			"it, and this server retires it with the reason `removed_at_source` when that server " +
+			"says it is gone. One that does not report, because `departed` is set on its record, " +
+			"is retired here with the reason `removed_by_operator`, for a printer that server " +
+			"removed without this server hearing of it. That server keeps it, and a printer it " +
+			"announces again arrives here as a new device.",
 		Tags:   []string{"devices"},
 		Errors: append([]int{http.StatusConflict}, deviceErrors...),
 	}, func(ctx context.Context, in *retireDeviceInput) (*retireDeviceOutput, error) {

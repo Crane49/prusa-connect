@@ -308,11 +308,11 @@ An extension that asks for a data folder gets `module-data/<name>` beside `core.
 `/data/module-data/<name>` with the configuration above. Removing the extension keeps that folder.
 Mount `/data` as a volume, or the folder is lost with the container.
 
-The Fractal module does not start without its settings, and the Extensions page sends none.
-Install it with `prusa-connect module add -from /opt/modules/fractal -settings <file>`, as
-the module's README in `packages/fractal` says. It also opens the NATS ports its `accept` block names
-and its `files` port, `8443` unless you choose another. Publish the ones a server outside the
-container needs.
+The Fractal module does not start without its settings, and the Extensions page sends none. The
+wizard on the **Fractal** page installs it and writes them, and so do the calls in
+[Connect servers with Fractal](./connect-servers-with-fractal.md). A server that others join under
+listens on the ports `4222`, `7422` and `8443`, so publish these three. To write the settings
+yourself, read the module's README in `packages/fractal`.
 
 The server-slicing extension carries no PrusaSlicer. GitHub publishes Linux builds of it only up to
 version 2.8.1. For a newer version, name a manifest of builds you host in the extension's

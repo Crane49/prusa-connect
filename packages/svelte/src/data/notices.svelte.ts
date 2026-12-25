@@ -8,11 +8,19 @@ import type { NotificationKind } from '../domain/notification';
 import { DIALOG_ID_PATH } from '../domain/state-paths';
 import { deviceIdOf, type Fleet, FLEET_ISSUES_EVENT } from './fleet.svelte';
 import {
+  LINK_EVENTS,
+  type LinkChange,
+  linkChangeOf,
+  type LinkReading,
+  linkReadingOf,
+} from './link-events';
+import {
   type RefusalReason,
   REGISTRATION_EVENTS,
   type RegistrationChange,
   registrationChangeOf,
 } from './registration-events';
+import type { LinkInstance } from './services/link';
 
 /**
  * The types the fleet does not subscribe to and the bell needs. A host adds
@@ -22,6 +30,7 @@ export const NOTICE_EVENTS: readonly EventType[] = [
   'com.prusa.connect.device.job.settled',
   'com.prusa.connect.resource.state.changed',
   ...REGISTRATION_EVENTS,
+  ...LINK_EVENTS,
 ];
 
 const JOB_SETTLED = 'com.prusa.connect.device.job.settled';
@@ -53,6 +62,11 @@ export interface Notice {
    * `printer` stays empty for.
    */
   readonly module?: string | undefined;
+  /**
+   * The name of the server a connection leads to, which `printer` stays
+   * empty for. That server chose it. Absent for the server above.
+   */
+  readonly server?: string | undefined;
   /** The file of a print. */
   readonly file?: string | undefined;
   /** The print's id, which its own page is addressed by. */
@@ -264,6 +278,14 @@ export class Notices {
   // from it.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   #refused = new Set<string>();
+  // The last reading of each link, which says whether a connection worked
+  // before and whether a server is still admitted. Nothing renders from it.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  #links = new Map<string, LinkReading>();
+  // The servers a person turned away. Each keeps asking, and only the first
+  // request is news. Nothing renders from it.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  #rejected = new Set<string>();
   #count = 0;
 
   constructor(options: NoticesOptions = {}) {
@@ -309,6 +331,13 @@ export class Notices {
         return;
       }
 
+      const link = linkChangeOf(event);
+      if (link !== undefined) {
+        this.#server(link);
+
+        return;
+      }
+
       const id = deviceIdOf(event);
       const device = id === undefined ? undefined : fleet.device(id);
       const drafts = noticesOf(
@@ -338,6 +367,24 @@ export class Notices {
     }
   }
 
+  /**
+   * Takes the links as the page read them, so the first event about a server
+   * above that was connected then can say that it is lost now.
+   */
+  seedLinks(links: readonly LinkInstance[]): void {
+    for (const link of links) {
+      this.#links.set(`${link.kind}:${link.name}`, linkReadingOf(link));
+    }
+  }
+
+  /**
+   * Takes a server as turned away. Its next requests stay out of the bell
+   * until it is approved or the page is loaded again.
+   */
+  serverRejected(server: string): void {
+    this.#rejected.add(server);
+  }
+
   toggleRead(id: string): void {
     this.#items = this.#items.map((item) =>
       item.id === id ? { ...item, read: !item.read } : item,
@@ -356,6 +403,8 @@ export class Notices {
     this.#known.clear();
     this.#awaiting.clear();
     this.#refused.clear();
+    this.#links.clear();
+    this.#rejected.clear();
   }
 
   #nameOf(model: string | undefined): string {
@@ -421,15 +470,92 @@ export class Notices {
     }
   }
 
+  #server(change: LinkChange): void {
+    if (change.kind === 'reading') {
+      const before = this.#links.get(change.link)?.above;
+      this.#links.set(change.link, change);
+      if (change.above === true) this.#settle('server-lost', undefined);
+      else if (before === true && change.above !== undefined) {
+        this.#lost(undefined);
+      }
+      this.#settleServers();
+
+      return;
+    }
+
+    // A printer of this server is a node below it too, and the bell hears
+    // about it from the printer's own events.
+    if (change.printer) return;
+    if (change.kind === 'returned') this.#settle('server-lost', change.server);
+    // The connection of a removed server closes because a person removed it.
+    if (change.kind === 'lost' && this.#holds('admitted', change.server)) {
+      this.#lost(change.server);
+    }
+    if (change.kind === 'joined' && !change.waiting) {
+      this.#rejected.delete(change.server);
+    }
+    if (
+      change.kind === 'joined' &&
+      change.waiting &&
+      !this.#rejected.has(change.server)
+    ) {
+      this.#replace({
+        kind: 'server-pending',
+        printer: '',
+        server: change.server,
+      });
+    }
+  }
+
+  // Before the first reading of a link nothing is known, and an event about a
+  // server is then taken as it is.
+  #holds(as: 'waiting' | 'admitted', server: string): boolean {
+    const links = [...this.#links.values()];
+
+    return links.length === 0 || links.some((one) => one[as].includes(server));
+  }
+
+  #lost(server: string | undefined): void {
+    this.#replace({ kind: 'server-lost', printer: '', server });
+  }
+
+  // One notice per server and kind, so a connection that opens and closes all
+  // day is one line in the bell.
+  #replace(draft: NoticeDraft): void {
+    this.#items = this.#items.filter(
+      (item) => item.kind !== draft.kind || item.server !== draft.server,
+    );
+    this.#add([draft]);
+  }
+
+  #settle(kind: NotificationKind, server: string | undefined): void {
+    this.#markRead((item) => item.kind === kind && item.server === server);
+  }
+
+  // A rejected server sends no event of its own. It is missing in the next
+  // reading of the link.
+  #settleServers(): void {
+    this.#markRead(
+      ({ kind, server }) =>
+        server !== undefined &&
+        ((kind === 'server-pending' && !this.#holds('waiting', server)) ||
+          (kind === 'server-lost' && !this.#holds('admitted', server))),
+    );
+  }
+
+  #markRead(settled: (item: Notice) => boolean): void {
+    if (!this.#items.some((item) => !item.read && settled(item))) return;
+    this.#items = this.#items.map((item) =>
+      !item.read && settled(item) ? { ...item, read: true } : item,
+    );
+  }
+
   /**
    * A code somebody decided is no longer waiting, so its notice is marked
    * read: it stays in the list as what happened, and stops asking.
    */
   #decided(code: string): void {
-    if (!this.#items.some((item) => item.code === code && !item.read)) return;
-    this.#items = this.#items.map((item) =>
-      item.code === code && !item.read ? { ...item, read: true } : item,
-    );
+    this.#markRead((item) => item.code === code);
   }
 
   #arrived(deviceId: string, device: Device | undefined): void {

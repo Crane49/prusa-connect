@@ -23,6 +23,7 @@ import "slices"
 // the set and not the order.
 var paramKeys = []string{
 	"action",
+	"address",
 	"allowed_characters",
 	"argument",
 	"attempts",
@@ -64,6 +65,8 @@ var paramKeys = []string{
 	"object",
 	"op",
 	"path",
+	"place",
+	"port",
 	"preset_models",
 	"previous_firmware",
 	"printer_model",
@@ -74,6 +77,7 @@ var paramKeys = []string{
 	"requires",
 	"resource",
 	"retry_after_seconds",
+	"servers",
 	"serves",
 	"size",
 	"source",

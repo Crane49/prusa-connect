@@ -38,6 +38,7 @@
     RowActions,
     Separator,
     SourcePath,
+    sourcePathText,
     SpoolIcon,
     TemperatureReading,
   } from '../../primitives';
@@ -491,7 +492,12 @@
     removing = open;
   }}
   title={t('printers.remove.title', { name: row.name })}
-  description={t('printers.remove.note', { name: row.name })}
+  description={row.source === undefined
+    ? t('printers.remove.note', { name: row.name })
+    : t('printers.remove.sourcedNote', {
+        name: row.name,
+        path: sourcePathText(row.source),
+      })}
   confirmLabel={t('printers.remove.confirm')}
   onConfirm={() => {
     void actions?.retire?.(row.id);

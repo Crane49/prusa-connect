@@ -14,8 +14,8 @@ rewrite:
 
 `make demo` starts the server and four simulated printers in one process,
 and the web app is at `http://127.0.0.1:8080/`. This page goes through every
-page of that app in the order a new person meets them, with one picture of
-each. You need Go and pnpm. No printer is needed, and Docker only for the
+page of that app in the order a new person meets them, with a picture of
+most of them. You need Go and pnpm. No printer is needed, and Docker only for the
 two-server Fractal mockup at the end.
 
 ## Start the demo
@@ -156,19 +156,30 @@ see a refusal here.
 
 ## Fractal
 
-Fractal links this server to other Prusa Connect servers. A child dials the
-server above it, and a parent accepts the servers below it. The demo declares
-no link, so the page says Fractal is off and offers to set it up.
+Fractal connects this server to other Prusa Connect servers. A server shows
+the printers of the servers below it, so one page reaches the printers of
+every workshop. Open **Fractal** in the main menu. The demo is in no
+network, so the page shows two actions: **Let servers connect** and
+**Connect to a server**. Each starts a wizard. `make demo` builds the Fractal
+extension too, and the wizard installs it. When that build fails, the demo
+prints a warning, and the wizard says that this server has no Fractal extension
+to install.
 
-![The Fractal page on the demo: Fractal is off, with a Set up Fractal button](../../assets/screens/fractal.png)
+The extension listens on the ports 4222, 7422 and 8443. Another program that
+holds one of them stops it, so two demos on one machine cannot both use the
+defaults.
 
-Set up Fractal opens a dialog that asks for the role, top of the tree or
-joining a parent, and the parent's address. With a link declared, the page
-shows a card with the role, the enrolment, the address, this node and its
-public key. A table lists the other nodes with their state, last heartbeat and
-round trip.
+On a server in a network, the page shows every server as a tree or as a map,
+and marks each connection that does not work. Servers that wait for your
+approval are listed at the top. Select a server to see its
+state, its last contact and its printers. On a server directly below this one
+you can approve, reject or remove it. On this server you can change what the
+server above may do with its printers, or disconnect it from there.
 
-Linked servers take Docker:
+A script makes the same calls as the wizard. They are in
+[Connect servers with Fractal](./connect-servers-with-fractal.md).
+
+To see servers in a network, start the mockup. It takes Docker:
 
 ```bash
 make mockup-up
@@ -194,7 +205,7 @@ install. `make demo` builds the example modules into release folders under
 `bin/demo-modules` and names each in `core.modules_local`, so the demo offers
 Spools and Nozzle watch as local modules with no network. It also builds every extension in `extensions/` into
 `bin/demo-modules/extensions`, so it offers those too, such as Parts, Fleet
-stats and Prusa printer logs. An extension that does not build
+stats and Prusa printer logs, and the Fractal extension. An extension that does not build
 prints a warning and is not offered.
 
 ![The Extensions page with Spools, Nozzle watch and Fleet stats on offer](../../assets/screens/extensions.png)

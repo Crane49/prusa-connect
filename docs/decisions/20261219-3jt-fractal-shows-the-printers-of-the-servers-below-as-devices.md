@@ -152,12 +152,15 @@ so that such a device works like a local printer.
     the node, and every node under it, from its own shadow, and forwards the
     LOS. It checks nothing more than for any LOS. A server that does not know
     `removed` reads the LOS as a loss and still forwards it unchanged.
-    A LOS is lost while a link is down, so a server keeps the last 256 LOS
+    A LOS is lost while a link is down, so a server keeps the last 4096 LOS
     with `removed` true that it sent or forwarded. It sends each again when
     it answers an RBR, so a server above forgets the node at the full resync
     after the link returns. It keeps them in its data directory, so a restart
     does not forget them. A server forgets a removal when the node connects
-    or reports again.
+    or reports again. The link status of a server lists up to 4096 nodes below
+    it, and a server above holds fewer printers from one module. A server
+    that forgets an older removal logs the node at warn, as a server above
+    that missed it keeps the node.
 
 ### the history
 
@@ -181,6 +184,7 @@ so that such a device works like a local printer.
 | 10 | `TestAChangeTheServerBelowRefusesIsReported` | exists |
 | 15 | `TestARemovedNodeLeavesEveryShadowAbove`, `TestAPrinterThatLeftLeavesTheTree`, `TestARemovedPrinterLeavesTheTree` | exists |
 | 15 | `TestARemovalWhileTheLinkWasDownReachesTheTop`, `TestANodeThatRejoinedIsNotRemovedAgain` | exists |
+| 15 | `TestANodeSendsAgainEveryRemovalOfALongOutage`, `TestARemovalPastTheBoundIsForgottenWithAWarning` | exists |
 | 2 | a bridge case that a device of this module's instance gets no node | owed |
 | 5 | a config case that the printer interfaces are selected with empty `shadow.patterns` | owed |
 | 7, 8, 9 | the remote printers suite: switch off greys the actions on `hq`, switch on lets a pause through | owed |

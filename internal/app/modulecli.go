@@ -271,6 +271,9 @@ type moduleInstall struct {
 	// candidateCore is the signed core version an offline transaction will
 	// activate with this release. Empty checks the running core.
 	candidateCore string
+	// checkOnly makes every check of the install and stops before its first
+	// write.
+	checkOnly bool
 }
 
 // stopper is the stop a removal of a module this install added uses, and nil

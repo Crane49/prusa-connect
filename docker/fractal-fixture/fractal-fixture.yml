@@ -56,6 +56,10 @@ x-fractal-config: &fractal-config |
       enabled: false
     site: local
     principal: operator
+    # The Fractal release of the server image, as the shipped configuration
+    # names it. In the setup tree the servers install it from here.
+    modules_local:
+      github.com/prusa3d/fractal-link: /opt/modules/fractal
     auth:
       local: true
       # A fixed first-run code, so the test finishes the setup without

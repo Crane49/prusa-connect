@@ -9,7 +9,14 @@ export * from './slots';
 export type { CardProps } from './primitives';
 export type { CardProps as DashboardCardProps } from './slots';
 export { CORE_STORAGE_KEYS, CORE_STORAGE_PREFIXES } from './core-storage';
-export { browserStorage, forgetRemembered } from './remembered';
+export {
+  browserStorage,
+  browserTabStorage,
+  forgetRemembered,
+  readRemembered,
+  type RememberedStorage,
+  writeRemembered,
+} from './remembered';
 export {
   applyTheme,
   THEME_PREFERENCES,

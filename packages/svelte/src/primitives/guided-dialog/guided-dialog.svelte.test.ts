@@ -26,6 +26,22 @@ const footer = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[data-slot="dialog-footer"]');
 
 describe('GuidedDialog', () => {
+  it('keeps its buttons in the window under a step longer than it', async () => {
+    await render(GuidedDialog, {
+      props: {
+        open: true,
+        title: 'Add a device',
+        steps,
+        current: 0,
+        children: snippet('<div style="height: 3000px">Long</div>'),
+      },
+    });
+
+    await expect
+      .element(page.getByRole('button', { name: 'Next' }))
+      .toBeInViewport({ ratio: 1 });
+  });
+
   it('names the flow, counts the steps and offers Back and Next', async () => {
     await render(GuidedDialog, {
       props: {

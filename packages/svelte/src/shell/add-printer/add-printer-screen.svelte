@@ -11,12 +11,9 @@
   guide is on another step, they are listed above the open step with the same
   approve and reject buttons.
 
-  A wide region shows the steps down the side and the open step in a card
-  beside them, as the first-run wizard does. A narrow one shows which step of
-  how many is open, with a bar.
+  `StepWizard` draws the steps and the card of the open one.
 -->
 <script lang="ts">
-  import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
   import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
   import { onMount, tick } from 'svelte';
 
@@ -32,8 +29,7 @@
     ListingSkeleton,
     PageHeader,
     PageTrail,
-    Progress,
-    StepList,
+    StepWizard,
   } from '../../primitives';
   import PendingApprovals from './pending-approvals.svelte';
   import StepConnected from './step-connected.svelte';
@@ -96,7 +92,6 @@
     return step;
   });
   const position = $derived(ORDER.indexOf(shown));
-  // On the last step the printer is in, so every step is drawn as done.
   const finished = $derived(shown === 'connected');
   const automatic = $derived(admission === 'automatic');
 
@@ -183,6 +178,34 @@
   });
 </script>
 
+{#snippet approvals()}
+  <Card id="approvals" data-part="approvals">
+    <CardHeader>
+      <CardTitle>
+        <h2 class="contents">{t('addPrinter.waiting.heading')}</h2>
+        <Badge variant="warning">{formatNumber(pending.length)}</Badge>
+      </CardTitle>
+    </CardHeader>
+    <CardContent class="flex flex-col gap-4">
+      <p class="text-sm text-muted-foreground">
+        {t('addPrinter.waiting.note')}
+      </p>
+      <PendingApprovals {pending} {onApprove} {onReject} />
+    </CardContent>
+  </Card>
+{/snippet}
+
+{#snippet next()}
+  <Button
+    onclick={() => {
+      void go(shown === 'prepare' ? 'printer' : 'waiting');
+    }}
+  >
+    {t('primitives.next')}
+    <ArrowRightIcon aria-hidden="true" />
+  </Button>
+{/snippet}
+
 <div class="flex flex-col gap-4">
   <!-- This screen is reached from the printers list. -->
   <PageTrail
@@ -201,136 +224,53 @@
   {#if admission === undefined}
     <ListingSkeleton label={t('addPrinter.loading.label')} rows={4} />
   {:else}
-    <!-- Two columns where the region is wide enough: the steps down the side
-         and the open step beside them. A narrow region gets one line and a
-         bar instead. The width read is the region's, never the window's. -->
-    <div class="@container/add" data-part="wizard" data-step={shown}>
-      <div class="flex flex-col gap-4 @3xl/add:flex-row @3xl/add:gap-8">
-        <aside class="hidden w-56 shrink-0 pbs-6 @3xl/add:block">
-          <StepList
-            label={t('addPrinter.steps.label')}
-            {steps}
-            current={finished ? ORDER.length : position}
-            connected
-          />
-        </aside>
-
-        <div class="flex flex-col gap-2 @3xl/add:hidden" data-part="progress">
-          <p class="text-sm text-muted-foreground">
-            {t('addPrinter.steps.position', {
-              current: position + 1,
-              total: ORDER.length,
-              step: steps[position]?.label ?? '',
-            })}
-          </p>
-          <!-- The bar draws at its own height, and a class handed in cannot
-               take it lower, so this box clips it to a thin line. -->
-          <div class="h-1 overflow-hidden rounded-sm">
-            <Progress
-              value={Math.round(((position + 1) / ORDER.length) * 100)}
-              aria-label={t('addPrinter.steps.label')}
-            />
-          </div>
-        </div>
-
-        <div class="flex min-w-0 flex-1 flex-col gap-4 @3xl/add:max-w-2xl">
-          {#if elsewhere}
-            <Card id="approvals" data-part="approvals">
-              <CardHeader>
-                <CardTitle>
-                  <h2 class="contents">{t('addPrinter.waiting.heading')}</h2>
-                  <Badge variant="warning">{formatNumber(pending.length)}</Badge
-                  >
-                </CardTitle>
-              </CardHeader>
-              <CardContent class="flex flex-col gap-4">
-                <p class="text-sm text-muted-foreground">
-                  {t('addPrinter.waiting.note')}
-                </p>
-                <PendingApprovals {pending} {onApprove} {onReject} />
-              </CardContent>
-            </Card>
-          {/if}
-
-          <Card data-part="step-card">
-            <CardContent class="flex flex-col gap-6">
-              <header class="flex flex-col gap-1">
-                <h2
-                  bind:this={heading}
-                  tabindex="-1"
-                  class="text-xl font-semibold outline-none"
-                >
-                  {title}
-                </h2>
-                <p class="text-sm text-muted-foreground">{lead}</p>
-              </header>
-
-              {#if shown === 'prepare'}
-                <StepPrepare
-                  {connection}
-                  {authority}
-                  {docsHref}
-                  {addressHref}
-                  {addressSaving}
-                  {addressError}
-                  {onReplaceAddress}
-                />
-              {:else if shown === 'printer'}
-                <StepPrinter {admission} />
-              {:else if shown === 'waiting'}
-                <StepWaiting
-                  {admission}
-                  {pending}
-                  {joining}
-                  {refused}
-                  {helpAfterMs}
-                  {onApprove}
-                  {onReject}
-                />
-              {:else}
-                <StepConnected
-                  {joined}
-                  onAnother={() => {
-                    onBegin();
-                    void go('printer');
-                  }}
-                />
-              {/if}
-
-              {#if shown !== 'connected'}
-                <nav
-                  aria-label={t('addPrinter.steps.nav')}
-                  class="flex items-center justify-between gap-3 border-t border-border pt-4"
-                >
-                  {#if position > 0}
-                    <Button
-                      variant="ghost"
-                      onclick={() => {
-                        void go(ORDER[position - 1] ?? 'prepare');
-                      }}
-                    >
-                      <ArrowLeftIcon aria-hidden="true" />
-                      {t('addPrinter.steps.back')}
-                    </Button>
-                  {:else}
-                    <span></span>
-                  {/if}
-                  {#if shown === 'prepare' || shown === 'printer'}
-                    <Button
-                      onclick={() => {
-                        void go(shown === 'prepare' ? 'printer' : 'waiting');
-                      }}
-                    >
-                      {t('addPrinter.steps.next')}
-                      <ArrowRightIcon aria-hidden="true" />
-                    </Button>
-                  {/if}
-                </nav>
-              {/if}
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-    </div>
+    <StepWizard
+      label={t('addPrinter.steps.label')}
+      {steps}
+      current={shown}
+      {finished}
+      {title}
+      {lead}
+      bind:heading
+      onback={position > 0 && !finished
+        ? () => {
+            void go(ORDER[position - 1] ?? 'prepare');
+          }
+        : undefined}
+      before={elsewhere ? approvals : undefined}
+      actions={shown === 'prepare' || shown === 'printer' ? next : undefined}
+    >
+      {#if shown === 'prepare'}
+        <StepPrepare
+          {connection}
+          {authority}
+          {docsHref}
+          {addressHref}
+          {addressSaving}
+          {addressError}
+          {onReplaceAddress}
+        />
+      {:else if shown === 'printer'}
+        <StepPrinter {admission} />
+      {:else if shown === 'waiting'}
+        <StepWaiting
+          {admission}
+          {pending}
+          {joining}
+          {refused}
+          {helpAfterMs}
+          {onApprove}
+          {onReject}
+        />
+      {:else}
+        <StepConnected
+          {joined}
+          onAnother={() => {
+            onBegin();
+            void go('printer');
+          }}
+        />
+      {/if}
+    </StepWizard>
   {/if}
 </div>

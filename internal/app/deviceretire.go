@@ -66,8 +66,11 @@ func (d *devices) Retire(ctx context.Context, principal string, id string) error
 	reason, at, retired := entry.retirement()
 
 	// A device another server holds is removed there, and retired here when
-	// its source says so (ADR-20261219-5m2 rule 16).
-	if !retired && isSourcedUnit(entry.identity.UnitUID) {
+	// its source says so. One that does not report may be retired here by a
+	// person, because a source that lost track of it never says so, and this
+	// server cannot tell a printer removed there from one that is switched off
+	// (ADR-20261219-5m2 rule 16).
+	if !retired && isSourcedUnit(entry.identity.UnitUID) && entry.departure() == nil {
 		return httpfault.DeviceSourced()
 	}
 

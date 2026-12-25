@@ -175,6 +175,10 @@ type devices struct {
 	// asks it a question while a flush is holding the fleet.
 	identities *deviceIdentities
 
+	// printerArrived hears that a printer connected to this server is in the
+	// graph, and must not block. Nil is a fleet nobody listens to.
+	printerArrived func()
+
 	// openOwner is who owns a printer that nobody approved. See openOwnerOf.
 	// Nil means nobody.
 	openOwner func() string
@@ -639,6 +643,10 @@ func (d *devices) arrived(
 	// decided by grants on it.
 	if !host.sourced {
 		d.ownArrival(ctx, id)
+
+		if d.printerArrived != nil {
+			d.printerArrived()
+		}
 	}
 
 	// What a person wrote about this machine, taken off the entry this one

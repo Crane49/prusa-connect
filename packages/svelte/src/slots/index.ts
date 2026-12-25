@@ -78,6 +78,7 @@ export {
   DEFAULT_MODULE_ICON,
   moduleIcon,
   type NavGroup,
+  type NavCount,
   type NavItem,
   withModuleNav,
 } from './navigation';

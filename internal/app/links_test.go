@@ -235,7 +235,7 @@ func TestADecisionAboutAServerIsPublishedWithThePerson(t *testing.T) {
 	module := &moduleLink{status: moduleReading()}
 	store := storeOverModuleEmitting(t, linkSession(t, linkapi.Handlers(module)), hub)
 
-	_, err := store.ApproveLinkNode(t.Context(), "user:owner", "fractal", "26c70f1f054e7fdb")
+	_, err := store.ApproveLinkNode(t.Context(), "user:owner", "fractal", "26c70f1f054e7fdb", "")
 	require.NoError(t, err)
 
 	require.Len(t, hub.emissions, 1)
@@ -260,7 +260,7 @@ func TestADecisionTheLinkRefusedIsNotRecorded(t *testing.T) {
 	module := &moduleLink{status: moduleReading(), err: linkapi.ErrNoNode}
 	store := storeOverModuleEmitting(t, linkSession(t, linkapi.Handlers(module)), hub)
 
-	_, err := store.ApproveLinkNode(t.Context(), "user:owner", "fractal", "0000000000000000")
+	_, err := store.ApproveLinkNode(t.Context(), "user:owner", "fractal", "0000000000000000", "")
 	require.Error(t, err)
 	require.Empty(t, hub.emissions)
 }

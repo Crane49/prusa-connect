@@ -30,7 +30,8 @@ type resolvedInstall struct {
 }
 
 // installResolved writes the declaration of a release whose manifest and
-// files have been checked, and its grants.
+// files have been checked, and its grants. With checkOnly it stops before the
+// first write.
 func installResolved(
 	ctx context.Context, core config.Core, configPath string, install moduleInstall, read resolvedInstall,
 ) (moduleReport, error) {
@@ -64,6 +65,10 @@ func installResolved(
 	kept, err := keptSettingsAndDatabase(ctx, core, namespace.String(), held.manifest, request, declared, instance)
 	if err != nil {
 		return moduleReport{}, err
+	}
+
+	if install.checkOnly {
+		return moduleReport{}, nil
 	}
 
 	install.stopReplaced(declared, held.manifest.Version, instance)

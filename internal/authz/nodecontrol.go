@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
@@ -33,37 +34,18 @@ const heldOperatorGrantSQL = `SELECT 1 FROM authz_tuple
 // storage grant written directly by someone the caller does not outrank stays.
 // A caller refused the storage grant still turns the switch off.
 func (s *Store) SetNodeControl(ctx context.Context, who Subject, device string, node Subject, on bool) error {
-	object, err := NewObject(TypeDevice, device)
+	operator, storage, err := nodeControlGrants(device, node)
 	if err != nil {
 		return err
 	}
 
-	if node.typ != TypeNode || node.rel != "" {
-		return invalidSubject.New("control from above is granted to a node").With(paramSubject(node))
-	}
-
-	operator, err := NewTuple(object, RelOperator, node)
-	if err != nil {
-		return err
-	}
-
-	kind, err := NewObject(TypeResourceKind, ref.KindStorage.String())
-	if err != nil {
-		return err
-	}
-
-	storage, err := NewTuple(kind, RelViewer, node)
-	if err != nil {
-		return err
-	}
-
-	if err = requireAdministering(ctx, object); err != nil {
+	if err = requireAdministering(ctx, operator.object); err != nil {
 		return err
 	}
 
 	return s.mutate(ctx, func(ctx context.Context, tx *sql.Tx, moved *scope) (int64, error) {
-		moved.moved(object)
-		moved.moved(kind)
+		moved.moved(operator.object)
+		moved.moved(storage.object)
 
 		if on {
 			return s.nodeControlOn(ctx, tx, who, operator, storage)
@@ -71,6 +53,105 @@ func (s *Store) SetNodeControl(ctx context.Context, who Subject, device string, 
 
 		return s.nodeControlOff(ctx, tx, who, operator, storage)
 	})
+}
+
+// GrantNodeControl writes what SetNodeControl writes with on. It takes no
+// caller: the host calls it for a choice about the server above that was
+// checked when a person made it (ADR-20261222-34r rule 25), and that person can
+// have lost their role since. A device the directory does not hold is refused.
+func (s *Store) GrantNodeControl(ctx context.Context, device string, node Subject) error {
+	operator, storage, err := nodeControlGrants(device, node)
+	if err != nil {
+		return err
+	}
+
+	return s.mutate(ctx, func(ctx context.Context, tx *sql.Tx, moved *scope) (int64, error) {
+		moved.moved(operator.object)
+		moved.moved(storage.object)
+
+		if _, unknown := s.kindOfDevice(ctx, tx, device); unknown != nil {
+			return 0, unknown
+		}
+
+		return s.execTuples(ctx, tx, insertTupleSQL, operator, storage)
+	})
+}
+
+// WithdrawNodeControl deletes what GrantNodeControl writes, whoever wrote it.
+// It takes no caller for the same reason. The storage viewer goes with the last
+// operator the node holds, and a grant that is not there is no error.
+func (s *Store) WithdrawNodeControl(ctx context.Context, device string, node Subject) error {
+	operator, storage, err := nodeControlGrants(device, node)
+	if err != nil {
+		return err
+	}
+
+	return s.mutate(ctx, func(ctx context.Context, tx *sql.Tx, moved *scope) (int64, error) {
+		moved.moved(operator.object)
+		moved.moved(storage.object)
+
+		changed, failed := s.execTuples(ctx, tx, deleteTupleSQL, operator)
+		if failed != nil {
+			return 0, failed
+		}
+
+		held, failed := s.holdsOperatorGrant(ctx, tx, node)
+		if failed != nil || held {
+			return changed, failed
+		}
+
+		removed, failed := s.execTuples(ctx, tx, deleteTupleSQL, storage)
+
+		return changed + removed, failed
+	})
+}
+
+// NodeControlled returns every device a node principal holds operator on
+// through a grant written for it, in id order. It is a raw read like Tuples:
+// the caller that withdraws the grants has to know all of them.
+func (s *Store) NodeControlled(ctx context.Context, node Subject) ([]string, error) {
+	tuples, err := s.Tuples(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []string
+
+	for _, tuple := range tuples {
+		if tuple.object.typ == TypeDevice && tuple.relation == RelOperator && tuple.subject == node {
+			out = append(out, tuple.object.id)
+		}
+	}
+
+	slices.Sort(out)
+
+	return out, nil
+}
+
+// nodeControlGrants are the two grants that let a node control one device.
+func nodeControlGrants(device string, node Subject) (operator, storage Tuple, err error) {
+	object, err := NewObject(TypeDevice, device)
+	if err != nil {
+		return operator, storage, err
+	}
+
+	if node.typ != TypeNode || node.rel != "" {
+		return operator, storage, invalidSubject.New("control from above is granted to a node").
+			With(paramSubject(node))
+	}
+
+	if operator, err = NewTuple(object, RelOperator, node); err != nil {
+		return operator, storage, err
+	}
+
+	kind, err := NewObject(TypeResourceKind, ref.KindStorage.String())
+	if err != nil {
+		return operator, storage, err
+	}
+
+	storage, err = NewTuple(kind, RelViewer, node)
+
+	return operator, storage, err
 }
 
 func (s *Store) nodeControlOn(ctx context.Context, tx *sql.Tx, who Subject, operator, storage Tuple) (int64, error) {

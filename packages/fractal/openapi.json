@@ -15,6 +15,14 @@
             "type": "string",
             "description": "Its place in the tree, such as hq/brno/workshop."
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "server",
+              "printer"
+            ],
+            "description": "Whether the node is a server or a printer. A node is a printer when its Device1 says so. The name does not say it, because a person may name a server like a printer."
+          },
           "connected": {
             "type": "boolean",
             "description": "Whether the values it reported are current. It is false once the values were marked stale, which happens when the connection to it closes."
@@ -30,6 +38,7 @@
         },
         "required": [
           "path",
+          "kind",
           "connected",
           "interfaces",
           "stale"

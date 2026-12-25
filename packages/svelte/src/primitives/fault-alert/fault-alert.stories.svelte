@@ -53,6 +53,20 @@
   }}
 />
 
+<Story
+  name="Folded"
+  args={{
+    folded: true,
+    fault: {
+      code: 'core.transport/NETWORK',
+      title: 'The server above did not answer.',
+      detail: 'connection reset by peer',
+      action: 'Check that it runs and that the address is right.',
+      traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+    },
+  }}
+/>
+
 <Story name="No Fault Draws Nothing" args={{ fault: undefined }} />
 
 <Story

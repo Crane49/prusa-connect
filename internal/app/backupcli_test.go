@@ -5,9 +5,13 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/prusa3d/prusa-connect/internal/app/config"
 	"github.com/prusa3d/prusa-connect/internal/app/moduledeps"
@@ -338,6 +342,51 @@ func TestUpgradeBackupProtectsTheModulesLock(t *testing.T) {
 		}
 	}
 	t.Fatalf("the backup plan omits the modules lock %s: %+v", moduledeps.LockPath(core.Overlay), plan.Files)
+}
+
+// TestARestoreBringsBackTheLinkAuthority: every server that joined trusts this
+// authority, so a server restored without its key could sign no certificate
+// they accept.
+func TestARestoreBringsBackTheLinkAuthority(t *testing.T) {
+	t.Parallel()
+
+	configPath, core := installConfig(t)
+	writeCLIState(t, core.Authz.Database, "state")
+
+	made, err := newLinkAuthority(core.Overlay, time.Now).certify([]string{"hq.example"})
+	require.NoError(t, err)
+
+	folder := linkCertsPath(core.Overlay)
+	before, err := os.ReadDir(folder)
+	require.NoError(t, err)
+
+	key := readFile(t, made.Key)
+	backups := filepath.Join(t.TempDir(), "backups")
+
+	var out bytes.Buffer
+	require.NoError(t, Backup(t.Context(), &out, []string{
+		"create", "-config", configPath, "-to", backups, "-upgrade-to", "2.0.0",
+	}))
+
+	ids, err := backupIDs(backups)
+	require.NoError(t, err)
+	require.Len(t, ids, 1)
+	require.NoError(t, os.RemoveAll(folder))
+	require.NoError(t, Backup(t.Context(), &out, []string{
+		"restore", "-config", configPath, "-from", backups, ids[0],
+	}))
+
+	require.Equal(t, key, readFile(t, made.Key))
+
+	after, err := os.ReadDir(folder)
+	require.NoError(t, err)
+	require.Len(t, after, len(before))
+
+	if runtime.GOOS != "windows" {
+		info, statErr := os.Stat(made.Key)
+		require.NoError(t, statErr)
+		require.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "others can read the key")
+	}
 }
 
 // TestBackupCLITakesAHistoryStoreWithNoFileAsEmpty declares the history store

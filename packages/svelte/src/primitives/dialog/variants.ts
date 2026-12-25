@@ -16,5 +16,7 @@ export const DIALOG_SCROLLS = 'max-h-dialog-height grid-rows-dialog';
 /**
  * The one part that scrolls. `min-h-0` is what lets it shrink inside the grid;
  * without it the row takes its content's height and the cap above does nothing.
+ * The padding, which the margin takes back, leaves room for the focus ring of a
+ * control at the edge, because a part that scrolls cuts off what is outside it.
  */
-export const DIALOG_BODY = 'min-h-0 overflow-y-auto';
+export const DIALOG_BODY = '-m-1 min-h-0 overflow-y-auto p-1';

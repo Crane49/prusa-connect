@@ -49,32 +49,43 @@ its arrival. `dry_run=true` validates a write without touching the file.
 
 ## Operations {#operations}
 
-### `approve-link-node` {#approve-link-node}
+### `accept-link` {#accept-link}
 
-`POST /api/v1/links/{name}/nodes/{id}/approve`. Admit a node this link is holding.
+`POST /api/v1/links/{name}/accept`. Let other servers join under this one.
 
-Admits a node a link under explicit enrolment is holding pending, and answers the link as it stands afterwards. It takes operate_resource on the link instance. Approving a node that is already admitted changes nothing and answers the same body, so a retried request is safe.
+Installs the Fractal module when this server has none, makes a certificate for the address, writes the settings and starts the module. The answer is the link, and its procedure member lists the ports a server below has to reach. A dry run that would install the module lists what it asks for in procedure.install. The name is fractal, whether or not the module is installed. Calling it again with another address or another ask_first changes only that: what the request leaves out stays as it is. A change of the encryption is refused while servers are below this one.
+
+It takes the admin role on the organization and configure_resource on the kind link, as an install of a module does.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|
 | `name` | path | `string` | yes | The operator-chosen name of the link. |
-| `id` | path | `string` | yes | The node's identity, as the link reports it. |
+| `dry_run` | query | `boolean` | no | Make every check and answer the link with what would change, without writing anything. |
 
-- credential: bearer token. The client method is `approveLinkNode`
-- request body: none
+- credential: bearer token. The client method is `acceptLink`
+- request body: `application/json` (`LinkAccept`), required
 - response `200`: OK, `application/json` (`LinkInstance`)
-- errors: `401`, `403`, `404`, `422`, `500`, each a [problem document](../../error-codes.md)
+- errors: `401`, `403`, `404`, `409`, `422`, `500`, each a [problem document](../../error-codes.md)
 
-#### Sample {#sample-approve-link-node}
+#### Sample {#sample-accept-link}
 
 ```sh
-curl -X POST "http://127.0.0.1:8080/api/v1/links/parent/nodes/6f1c0a2d5b8e4711/approve" \
-  -H "Authorization: Bearer $TOKEN"
+curl -X POST "http://127.0.0.1:8080/api/v1/links/parent/accept" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "address": "workshop.example",
+    "ask_first": true
+  }'
 ```
 
 ```ts
-await client.approveLinkNode({
-  path: { name: "parent", id: "6f1c0a2d5b8e4711" },
+await client.acceptLink({
+  path: { name: "parent" },
+  body: {
+    address: "workshop.example",
+    ask_first: true,
+  },
 });
 ```
 
@@ -95,6 +106,7 @@ The server answers `200`:
     }
   ],
   "mode": "parent",
+  "module_version": "1.0.0",
   "name": "parent",
   "node_id": "6f1c0a2d5b8e4711",
   "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -111,6 +123,145 @@ The server answers `200`:
       "role": "child"
     }
   ],
+  "procedure": {
+    "address": "workshop.example",
+    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+    "container": true,
+    "may_configure": true,
+    "parent_access": "all",
+    "ports": [
+      {
+        "name": "join",
+        "port": 4222,
+        "protocol": "tcp",
+        "purpose": "a server below asks to join here"
+      },
+      {
+        "name": "messages",
+        "port": 7422,
+        "protocol": "tcp",
+        "purpose": "a server below keeps its connection open here"
+      },
+      {
+        "name": "files",
+        "port": 8443,
+        "protocol": "tcp",
+        "purpose": "a server below fetches the files of a print here"
+      }
+    ],
+    "step": "connected",
+    "tls": "auto"
+  },
+  "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
+  "running": true,
+  "type": "com.github.aux.prusa3d.fractal/fractal",
+  "uplink": {
+    "address": "nats://parent.workshop.example:4222",
+    "connected_at": "2026-09-11T09:41:12Z",
+    "state": "connected"
+  }
+}
+```
+
+### `approve-link-node` {#approve-link-node}
+
+`POST /api/v1/links/{name}/nodes/{id}/approve`. Admit a node this link is holding.
+
+Admits a node a link under explicit enrolment is holding pending, and answers the link as it stands afterwards. It takes operate_resource on the link instance. Approving a node that is already admitted changes nothing and answers the same body, so a retried request is safe. With public_key in the body, a node that has another key now, or is gone, answers LINK_REQUEST_CHANGED. The link takes the id only, so a request replaced in the moment between that check and the approval is not seen.
+
+| parameter | in | type | required | description |
+|---|---|---|---|---|
+| `name` | path | `string` | yes | The operator-chosen name of the link. |
+| `id` | path | `string` | yes | The node's identity, as the link reports it. |
+
+- credential: bearer token. The client method is `approveLinkNode`
+- request body: `application/json` (`ApproveLinkNodeBody`), optional
+- response `200`: OK, `application/json` (`LinkInstance`)
+- errors: `401`, `403`, `404`, `409`, `422`, `500`, each a [problem document](../../error-codes.md)
+
+#### Sample {#sample-approve-link-node}
+
+```sh
+curl -X POST "http://127.0.0.1:8080/api/v1/links/parent/nodes/6f1c0a2d5b8e4711/approve" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "public_key": "1f2e3d4c5b6a79880f1e2d3c4b5a69780e1d2c3b4a596877f0e1d2c3b4a59687"
+  }'
+```
+
+```ts
+await client.approveLinkNode({
+  path: { name: "parent", id: "6f1c0a2d5b8e4711" },
+  body: {
+    public_key: "1f2e3d4c5b6a79880f1e2d3c4b5a69780e1d2c3b4a596877f0e1d2c3b4a59687",
+  },
+});
+```
+
+The server answers `200`:
+
+```json
+{
+  "accepting": true,
+  "address": "0.0.0.0",
+  "enabled": true,
+  "enrolment": "inherit",
+  "kind": "link",
+  "listeners": [
+    {
+      "address": "0.0.0.0",
+      "port": 4222,
+      "protocol": "nats"
+    }
+  ],
+  "mode": "parent",
+  "module_version": "1.0.0",
+  "name": "parent",
+  "node_id": "6f1c0a2d5b8e4711",
+  "node_path": "root.workshop.6f1c0a2d5b8e4711",
+  "nodes": [
+    {
+      "address": "172.22.0.3:35394",
+      "admission": "admitted",
+      "alive": true,
+      "id": "26c70f1f054e7fdb",
+      "last_heartbeat": "2026-09-11T09:41:12Z",
+      "latency_ms": 0.84,
+      "path": "root.workshop.6f1c0a2d5b8e4711.26c70f1f054e7fdb",
+      "public_key": "1f2e3d4c5b6a79880f1e2d3c4b5a69780e1d2c3b4a596877f0e1d2c3b4a59687",
+      "role": "child"
+    }
+  ],
+  "procedure": {
+    "address": "workshop.example",
+    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+    "container": true,
+    "may_configure": true,
+    "parent_access": "all",
+    "ports": [
+      {
+        "name": "join",
+        "port": 4222,
+        "protocol": "tcp",
+        "purpose": "a server below asks to join here"
+      },
+      {
+        "name": "messages",
+        "port": 7422,
+        "protocol": "tcp",
+        "purpose": "a server below keeps its connection open here"
+      },
+      {
+        "name": "files",
+        "port": 8443,
+        "protocol": "tcp",
+        "purpose": "a server below fetches the files of a print here"
+      }
+    ],
+    "step": "connected",
+    "tls": "auto"
+  },
   "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
   "running": true,
   "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -189,7 +340,7 @@ This operation has no sample: 204. A delete that answered a body would be descri
 
 `GET /api/v1/links/{name}`. One link and the nodes it reaches.
 
-One link by the name the operator gave it, which takes view_resource on that instance. A name no link carries, and a link the caller holds no grant on, answer the same refusal.
+One link by the name the operator gave it, which takes view_resource on that instance. A name no link carries, and a link the caller holds no grant on, answer the same refusal. fractal is the exception: with no Fractal module installed, a caller who may install one reads it with procedure.step not_configured.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|
@@ -230,6 +381,7 @@ The server answers `200`:
     }
   ],
   "mode": "parent",
+  "module_version": "1.0.0",
   "name": "parent",
   "node_id": "6f1c0a2d5b8e4711",
   "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -246,6 +398,35 @@ The server answers `200`:
       "role": "child"
     }
   ],
+  "procedure": {
+    "address": "workshop.example",
+    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+    "container": true,
+    "may_configure": true,
+    "parent_access": "all",
+    "ports": [
+      {
+        "name": "join",
+        "port": 4222,
+        "protocol": "tcp",
+        "purpose": "a server below asks to join here"
+      },
+      {
+        "name": "messages",
+        "port": 7422,
+        "protocol": "tcp",
+        "purpose": "a server below keeps its connection open here"
+      },
+      {
+        "name": "files",
+        "port": 8443,
+        "protocol": "tcp",
+        "purpose": "a server below fetches the files of a print here"
+      }
+    ],
+    "step": "connected",
+    "tls": "auto"
+  },
   "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
   "running": true,
   "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -787,6 +968,146 @@ The server answers `201`:
 }
 ```
 
+### `join-link` {#join-link}
+
+`POST /api/v1/links/{name}/join`. Put this server under another one.
+
+Installs the Fractal module when this server has none, writes the settings and joins the server at the address. Call it with dry_run first: it connects to the address, answers one error for each way that fails, and answers the fingerprint of the certificate authority there as procedure.parent_fingerprint. A person compares it with the one the server above shows, and the real call takes it back.
+
+A dry run also checks the ports messages and files of the server above, and LINK_PORT_UNREACHABLE names the one that fails. The real call checks only the address. A dry run that would install the module lists what it asks for in procedure.install.
+
+The call answers before the server above has decided. Read get-link until procedure.step is connected. A server that already has a place in a network is refused unless replace_place is true, and a server with servers below it is always refused. The call removes a command_principal other than node from the settings, because parent_access would not limit the server above otherwise.
+
+It takes the admin role on the organization and configure_resource on the kind link, as an install of a module does.
+
+| parameter | in | type | required | description |
+|---|---|---|---|---|
+| `name` | path | `string` | yes | The operator-chosen name of the link. |
+| `dry_run` | query | `boolean` | no | Make every check, connect to the server above and answer the fingerprint of its authority, without writing anything. |
+
+- credential: bearer token. The client method is `joinLink`
+- request body: `application/json` (`LinkJoin`), required
+- response `200`: OK, `application/json` (`LinkInstance`)
+- errors: `401`, `403`, `404`, `409`, `422`, `500`, each a [problem document](../../error-codes.md)
+
+#### Sample {#sample-join-link}
+
+```sh
+curl -X POST "http://127.0.0.1:8080/api/v1/links/parent/join" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "address": "parent.workshop.example",
+    "fingerprint": "B7:1D:44:E9:80:36:5A:CF:12:6B:F8:93:0E:A5:7C:21:D6:4F:88:3B:C0:59:E2:17:6A:9D:34:FB:05:78:AE:62",
+    "name": "6f1c0a2d5b8e4711",
+    "parent_access": "all"
+  }'
+```
+
+```ts
+await client.joinLink({
+  path: { name: "parent" },
+  body: {
+    address: "parent.workshop.example",
+    fingerprint: "B7:1D:44:E9:80:36:5A:CF:12:6B:F8:93:0E:A5:7C:21:D6:4F:88:3B:C0:59:E2:17:6A:9D:34:FB:05:78:AE:62",
+    name: "6f1c0a2d5b8e4711",
+    parent_access: "all",
+  },
+});
+```
+
+The server answers `200`:
+
+```json
+{
+  "accepting": false,
+  "address": "tls://parent.workshop.example:4222",
+  "enabled": true,
+  "kind": "link",
+  "listeners": [],
+  "mode": "child",
+  "module_version": "1.0.0",
+  "name": "parent",
+  "node_id": "6f1c0a2d5b8e4711",
+  "nodes": [],
+  "procedure": {
+    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+    "container": false,
+    "may_configure": true,
+    "parent_access": "all",
+    "reason": "this server waits for an operator to approve it",
+    "step": "waiting_for_approval",
+    "tls": "auto"
+  },
+  "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
+  "running": true,
+  "type": "com.github.aux.prusa3d.fractal/fractal",
+  "uplink": {
+    "address": "tls://parent.workshop.example:4222",
+    "code": 8241,
+    "fault_code": "com.prusa.fractal/JOIN_DENIED",
+    "reason": "this server waits for an operator to approve it",
+    "state": "denied"
+  }
+}
+```
+
+### `leave-link` {#leave-link}
+
+`POST /api/v1/links/{name}/leave`. Take this server out of the network it is in.
+
+Removes the server above from the settings, gives up the place of this server and starts the module again. Every printer of this server leaves the control of the server above. The server keeps its key, so it can join the same server again under the same name. The server above is told nothing: an administrator there removes this server with revoke-link-node. A server with servers below it is refused. Leaving when there is no server above changes nothing and answers the same body, so a retried request is safe.
+
+It takes the admin role on the organization and configure_resource on the kind link, as an install of a module does.
+
+| parameter | in | type | required | description |
+|---|---|---|---|---|
+| `name` | path | `string` | yes | The operator-chosen name of the link. |
+| `dry_run` | query | `boolean` | no | Make every check without writing anything. |
+
+- credential: bearer token. The client method is `leaveLink`
+- request body: none
+- response `200`: OK, `application/json` (`LinkInstance`)
+- errors: `401`, `403`, `404`, `409`, `422`, `500`, each a [problem document](../../error-codes.md)
+
+#### Sample {#sample-leave-link}
+
+```sh
+curl -X POST "http://127.0.0.1:8080/api/v1/links/parent/leave" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```ts
+await client.leaveLink({
+  path: { name: "parent" },
+});
+```
+
+The server answers `200`:
+
+```json
+{
+  "accepting": false,
+  "enabled": true,
+  "kind": "link",
+  "listeners": [],
+  "mode": "child",
+  "module_version": "1.0.0",
+  "name": "parent",
+  "node_id": "6f1c0a2d5b8e4711",
+  "nodes": [],
+  "procedure": {
+    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+    "container": false,
+    "may_configure": true,
+    "step": "not_configured"
+  },
+  "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
+  "running": true,
+  "type": "com.github.aux.prusa3d.fractal/fractal"
+}
+```
+
 ### `list-connector-endpoints` {#list-connector-endpoints}
 
 `GET /api/v1/connector-endpoints`. The addresses this server dials.
@@ -939,6 +1260,7 @@ The server answers `200`:
         }
       ],
       "mode": "parent",
+      "module_version": "1.0.0",
       "name": "parent",
       "node_id": "6f1c0a2d5b8e4711",
       "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -955,6 +1277,35 @@ The server answers `200`:
           "role": "child"
         }
       ],
+      "procedure": {
+        "address": "workshop.example",
+        "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+        "container": true,
+        "may_configure": true,
+        "parent_access": "all",
+        "ports": [
+          {
+            "name": "join",
+            "port": 4222,
+            "protocol": "tcp",
+            "purpose": "a server below asks to join here"
+          },
+          {
+            "name": "messages",
+            "port": 7422,
+            "protocol": "tcp",
+            "purpose": "a server below keeps its connection open here"
+          },
+          {
+            "name": "files",
+            "port": 8443,
+            "protocol": "tcp",
+            "purpose": "a server below fetches the files of a print here"
+          }
+        ],
+        "step": "connected",
+        "tls": "auto"
+      },
       "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
       "running": true,
       "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -1822,6 +2173,7 @@ The server answers `200`:
     }
   ],
   "mode": "parent",
+  "module_version": "1.0.0",
   "name": "parent",
   "node_id": "6f1c0a2d5b8e4711",
   "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -1838,6 +2190,35 @@ The server answers `200`:
       "role": "child"
     }
   ],
+  "procedure": {
+    "address": "workshop.example",
+    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+    "container": true,
+    "may_configure": true,
+    "parent_access": "all",
+    "ports": [
+      {
+        "name": "join",
+        "port": 4222,
+        "protocol": "tcp",
+        "purpose": "a server below asks to join here"
+      },
+      {
+        "name": "messages",
+        "port": 7422,
+        "protocol": "tcp",
+        "purpose": "a server below keeps its connection open here"
+      },
+      {
+        "name": "files",
+        "port": 8443,
+        "protocol": "tcp",
+        "purpose": "a server below fetches the files of a print here"
+      }
+    ],
+    "step": "connected",
+    "tls": "auto"
+  },
   "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
   "running": true,
   "type": "com.github.aux.prusa3d.fractal/fractal",
@@ -1917,6 +2298,7 @@ The server answers `200`:
     }
   ],
   "mode": "parent",
+  "module_version": "1.0.0",
   "name": "parent",
   "node_id": "6f1c0a2d5b8e4711",
   "node_path": "root.workshop.6f1c0a2d5b8e4711",
@@ -1933,6 +2315,149 @@ The server answers `200`:
       "role": "child"
     }
   ],
+  "procedure": {
+    "address": "workshop.example",
+    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+    "container": true,
+    "may_configure": true,
+    "parent_access": "all",
+    "ports": [
+      {
+        "name": "join",
+        "port": 4222,
+        "protocol": "tcp",
+        "purpose": "a server below asks to join here"
+      },
+      {
+        "name": "messages",
+        "port": 7422,
+        "protocol": "tcp",
+        "purpose": "a server below keeps its connection open here"
+      },
+      {
+        "name": "files",
+        "port": 8443,
+        "protocol": "tcp",
+        "purpose": "a server below fetches the files of a print here"
+      }
+    ],
+    "step": "connected",
+    "tls": "auto"
+  },
+  "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
+  "running": true,
+  "type": "com.github.aux.prusa3d.fractal/fractal",
+  "uplink": {
+    "address": "nats://parent.workshop.example:4222",
+    "connected_at": "2026-09-11T09:41:12Z",
+    "state": "connected"
+  }
+}
+```
+
+### `set-link-access` {#set-link-access}
+
+`POST /api/v1/links/{name}/access`. Change what the server above may do.
+
+Replaces what join-link decided about the printers of this server. The control of every printer the choice does not cover is taken back at once, also where somebody switched it on with set-node-control. The control of a printer it covers is given at once when the server above is connected, and otherwise when it connects. The module does not start again, unless its settings hold a command_principal other than node. The call removes that one, because parent_access would not limit the server above otherwise. A server with no server above it is refused.
+
+A printer that devices names is switched on again when somebody had switched it off. all switches on no printer that somebody switched off while the choice before it covered that printer. Sending the same all again therefore switches nothing on.
+
+It takes the admin role on the organization and configure_resource on the kind link, as an install of a module does.
+
+| parameter | in | type | required | description |
+|---|---|---|---|---|
+| `name` | path | `string` | yes | The operator-chosen name of the link. |
+| `dry_run` | query | `boolean` | no | Make every check and answer the link with what would change, without writing anything. |
+
+- credential: bearer token. The client method is `setLinkAccess`
+- request body: `application/json` (`LinkAccess`), required
+- response `200`: OK, `application/json` (`LinkInstance`)
+- errors: `401`, `403`, `404`, `409`, `422`, `500`, each a [problem document](../../error-codes.md)
+
+#### Sample {#sample-set-link-access}
+
+```sh
+curl -X POST "http://127.0.0.1:8080/api/v1/links/parent/access" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "parent_access": "all"
+  }'
+```
+
+```ts
+await client.setLinkAccess({
+  path: { name: "parent" },
+  body: {
+    parent_access: "all",
+  },
+});
+```
+
+The server answers `200`:
+
+```json
+{
+  "accepting": true,
+  "address": "0.0.0.0",
+  "enabled": true,
+  "enrolment": "inherit",
+  "kind": "link",
+  "listeners": [
+    {
+      "address": "0.0.0.0",
+      "port": 4222,
+      "protocol": "nats"
+    }
+  ],
+  "mode": "parent",
+  "module_version": "1.0.0",
+  "name": "parent",
+  "node_id": "6f1c0a2d5b8e4711",
+  "node_path": "root.workshop.6f1c0a2d5b8e4711",
+  "nodes": [
+    {
+      "address": "172.22.0.3:35394",
+      "admission": "admitted",
+      "alive": true,
+      "id": "26c70f1f054e7fdb",
+      "last_heartbeat": "2026-09-11T09:41:12Z",
+      "latency_ms": 0.84,
+      "path": "root.workshop.6f1c0a2d5b8e4711.26c70f1f054e7fdb",
+      "public_key": "1f2e3d4c5b6a79880f1e2d3c4b5a69780e1d2c3b4a596877f0e1d2c3b4a59687",
+      "role": "child"
+    }
+  ],
+  "procedure": {
+    "address": "workshop.example",
+    "authority_fingerprint": "3A:5F:0C:91:7E:22:B4:68:D0:19:AC:43:57:8B:E6:F1:02:9D:C8:75:3E:B1:60:4A:97:FD:28:06:5B:CE:84:1F",
+    "container": true,
+    "may_configure": true,
+    "parent_access": "all",
+    "ports": [
+      {
+        "name": "join",
+        "port": 4222,
+        "protocol": "tcp",
+        "purpose": "a server below asks to join here"
+      },
+      {
+        "name": "messages",
+        "port": 7422,
+        "protocol": "tcp",
+        "purpose": "a server below keeps its connection open here"
+      },
+      {
+        "name": "files",
+        "port": 8443,
+        "protocol": "tcp",
+        "purpose": "a server below fetches the files of a print here"
+      }
+    ],
+    "step": "connected",
+    "tls": "auto"
+  },
   "public_key": "6c5fd7a0a0a71b1f4c4b5a2ea1d5c84d0d38c6f1b9a9a2b64c8b1f2a3d4e5f60",
   "running": true,
   "type": "com.github.aux.prusa3d.fractal/fractal",

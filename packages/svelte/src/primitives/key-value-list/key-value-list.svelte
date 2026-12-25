@@ -7,6 +7,7 @@
     rows,
     absentText,
     labelWidth,
+    compact = false,
     class: className,
   }: KeyValueListProps = $props();
 
@@ -14,11 +15,13 @@
   const absentWords = $derived(absentText ?? t('primitives.absent'));
 </script>
 
-<!-- Below the `sm` container width the name sits above its reading. -->
+<!-- Below the `sm` container width the name sits above its reading, unless the
+     list is compact. -->
 <dl
   data-slot="key-value-list"
   class={[
-    'text-body @container/kv flex flex-col gap-2 [--kv-label:calc(var(--spacing)*40)]',
+    '@container/kv flex flex-col [--kv-label:calc(var(--spacing)*40)]',
+    compact ? 'gap-1 text-sm' : 'text-body gap-2',
     className,
   ]}
   style:--kv-label={labelWidth}
@@ -26,9 +29,19 @@
   {#each rows as row (row.id)}
     <div
       data-slot="key-value-row"
-      class="flex flex-col gap-0.5 @sm/kv:flex-row @sm/kv:items-center @sm/kv:gap-4"
+      class={[
+        'flex',
+        compact
+          ? 'gap-4'
+          : 'flex-col gap-0.5 @sm/kv:flex-row @sm/kv:items-center @sm/kv:gap-4',
+      ]}
     >
-      <dt class="shrink-0 text-muted-foreground @sm/kv:w-(--kv-label)">
+      <dt
+        class={[
+          'shrink-0 text-muted-foreground',
+          compact ? 'w-(--kv-label)' : '@sm/kv:w-(--kv-label)',
+        ]}
+      >
         {row.label}
       </dt>
       <dd class="flex min-w-0 items-center gap-1">
