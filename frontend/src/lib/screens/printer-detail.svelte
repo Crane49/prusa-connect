@@ -1148,6 +1148,11 @@
     // this one does not have.
     if (peer) ctx.go(printerHref(peer.id, asked));
   }}
+  sideList={{
+    printers: active,
+    // The asked tab, as for the peer.
+    hrefOf: (id: string) => printerHref(id, asked),
+  }}
   {tab}
   onTabChange={(next: string) => {
     picked = undefined;

@@ -271,10 +271,13 @@ describe('JobsScreen', () => {
 
   // Rows already are the narrow layout, so a table that turned into rows on a
   // narrow screen would leave the two views looking the same.
-  it('keeps the table where the columns do not fit, scrolled sideways', async () => {
+  it('keeps a table the reader picked where the columns do not fit, scrolled sideways', async () => {
     await page.viewport(420, 900);
-    await render(JobsScreen, { props: { jobs: jobsRead(), store } });
+    await render(JobsScreen, {
+      props: { jobs: jobsRead(), store: remembering({}) },
+    });
 
+    await page.getByRole('radio', { name: 'Table' }).click();
     await expect
       .element(page.getByRole('radio', { name: 'Table' }))
       .toHaveAttribute('aria-checked', 'true');
@@ -285,6 +288,22 @@ describe('JobsScreen', () => {
     expect(dataRows()[0]?.querySelector('a')?.getAttribute('href')).toBe(
       '/jobs/prn-rack-3%3A42',
     );
+  });
+
+  // A phone that folds changes the window under an open page.
+  it('opens on the rows in a narrow window and follows it to the table', async () => {
+    await page.viewport(669, 867);
+    await render(JobsScreen, {
+      props: { jobs: jobsRead(), store: remembering({}) },
+    });
+
+    await expect
+      .element(page.getByRole('radio', { name: 'Rows' }))
+      .toHaveAttribute('aria-checked', 'true');
+    expect(page.getByRole('table').query()).toBe(null);
+
+    await page.viewport(1400, 900);
+    await expect.element(page.getByRole('table')).toBeVisible();
   });
 
   it('draws its own skeleton while the first answer is on its way', async () => {

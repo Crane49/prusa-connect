@@ -909,6 +909,11 @@ body {
      to --density, so a `min-h-11` written against the spacing scale would
      read as less than 44px. */
   --spacing-touch-target: 2.75rem;
+
+  /* A chip a finger opens, where several stand in a wrapping row and the full
+     target would push the page's own content off a short screen. Above the
+     24px of WCAG 2.5.8, and fixed for the same reason as the target. */
+  --spacing-touch-chip: 2.25rem;
   --spacing-detail-tab-height: 2.625rem;
 
   /* The phone bar's three cells: brand, menu, bell. The outer two share `1fr`

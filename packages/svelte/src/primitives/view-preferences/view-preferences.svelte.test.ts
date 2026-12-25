@@ -84,6 +84,16 @@ describe('ViewPreferences default views', () => {
     );
   });
 
+  it('tells a shape the reader chose from the one a field starts with', () => {
+    const preferences = new ViewPreferences({ storage: fakeStorage() });
+
+    expect(preferences.chosenView('jobs')).toBeUndefined();
+
+    preferences.setDefaultView('jobs', 'table');
+
+    expect(preferences.chosenView('jobs')).toBe('table');
+  });
+
   it('refuses a shape the listing does not offer', () => {
     const preferences = new ViewPreferences({ storage: fakeStorage() });
 

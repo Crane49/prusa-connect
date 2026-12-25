@@ -1,6 +1,7 @@
 <!-- Every printer's prints in one list. -->
 <script lang="ts">
   import InboxIcon from '@lucide/svelte/icons/inbox';
+  import { MediaQuery } from 'svelte/reactivity';
 
   import { PRINTER_STATE_LABEL_KEY, printerStateOf } from '../../domain';
   import { describeFault, t } from '../../i18n';
@@ -112,11 +113,16 @@
     jobs.error === undefined ? undefined : describeFault(jobs.error),
   );
 
+  // The table's seven columns do not fit a phone, a small tablet or a phone
+  // that folds, so those open on the rows. A reader who picks the table there
+  // keeps it, scrolled sideways.
+  const narrow = new MediaQuery('width < 60rem');
+
   const listing = new ListingState<JobRow>({
     id: 'jobs',
     fields: FIELDS,
     views: viewModes(['table', 'rows']),
-    initialView: 'table',
+    initialView: () => (narrow.current ? 'rows' : 'table'),
     store: {
       read: (key) => store.read(key),
       write: (key, value) => {
