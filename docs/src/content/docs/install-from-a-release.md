@@ -571,7 +571,8 @@ A release whose tag starts with `windows/v` carries the MSI, for x64 and
 arm64, with a `SHA256SUMS` file. The **Windows release** workflow builds it
 from the tag. Each run of the **Windows** workflow builds one too, and the
 run's **windows-msi** artifact holds `PrusaConnect-x64.msi`. To build it
-yourself from a built `prusa-connect.exe`, install WiX as
+yourself, build `prusa-connect.exe` and `prusa-connect-window.exe` into one
+folder with `deploy/windows/build-exe.ps1`. Install WiX as
 `deploy/windows/build-msi.ps1` describes, then:
 
 ```text
@@ -604,15 +605,11 @@ The installer does these things:
   > Get-NetConnectionProfile | Select InterfaceAlias, NetworkCategory
   > Set-NetConnectionProfile -InterfaceAlias "Ethernet 4" -NetworkCategory Private
   ```
-- It adds **Prusa Connect** to the desktop and to the Start menu. Both open
-  `http://localhost:8080`. If you picked another port in the setup wizard, give
-  that port to the installer once. Later installs remember it:
-
-  ```text
-  > msiexec /i PrusaConnect-x64.msi LINKPORT=8471
-  ```
-
-  `LINKPORT` changes the two links only, never the port the server listens on.
+- It adds **Prusa Connect** to the desktop and the Start menu. Both open the
+  web app in a window of its own, without tabs or an address bar. They find
+  the port you chose in the setup wizard. The window belongs to Edge, or to
+  Chrome if that is your default browser. With neither installed, the page
+  opens in your default browser.
 
 A service has no window, so it writes its log to
 `C:\ProgramData\PrusaConnect\logs\prusa-connect.log`. The setup code of the

@@ -95,7 +95,7 @@ jobs:
 
     - name: Run the tests that build only on Windows
       run: |
-        go test -count=1 ./internal/kernel/winservice/... ./compose/...
+        go test -count=1 ./internal/kernel/winservice/... ./compose/... ./cmd/prusa-connect-window/...
         if ($LASTEXITCODE -ne 0) { throw "go test exited with $LASTEXITCODE" }
 
     # The drivers deploy/windows/build.yaml composes are modules of their own,
@@ -144,10 +144,9 @@ jobs:
     # A failed install names its cause in the log, before "Return value 3".
     # Those lines become annotations, which a reader without access to the
     # artifact can read.
-    # LINKPORT is the port the shortcuts open. The server itself stays on 8080.
     - name: Install the MSI
       run: |
-        $install = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$env:MSI`" LINKPORT=8471 /qn /l*v `"build\install.log`""
+        $install = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$env:MSI`" /qn /l*v `"build\install.log`""
         if ($install.ExitCode -ne 0) {
           Select-String -Path build\install.log -Pattern 'Return value 3', 'Error 1\d{3}', 'error code \d+' -Context 4, 0 |
             Select-Object -First 4 |
@@ -196,6 +195,18 @@ jobs:
           if ($service -ne 'PrusaConnect') { throw "the firewall rule for extensions on $network networks names the service '$service'" }
         }
 
+    # The program has no console, so its output is read through a pipe.
+    - name: Check the Start menu entry and the desktop icon find the server
+      run: |
+        foreach ($folder in 'CommonPrograms', 'CommonDesktopDirectory') {
+          $shortcut = Join-Path ([Environment]::GetFolderPath($folder)) 'Prusa Connect.lnk'
+          if (-not (Test-Path $shortcut)) { throw "the shortcut $shortcut is missing" }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
+          if ($target -ne "$env:INSTALLED\prusa-connect-window.exe") { throw "$shortcut runs '$target'" }
+          $address = (& $target -print 2>&1 | Out-String).Trim()
+          if ($address -ne 'http://localhost:8080/') { throw "$shortcut would open '$address'" }
+        }
+
     - name: Check Windows starts the service again after a crash
       run: |
         $before = (Get-CimInstance Win32_Service -Filter "Name='PrusaConnect'").ProcessId
@@ -223,43 +234,18 @@ jobs:
         $state = sc.exe query PrusaConnect | Out-String
         if ($state -notmatch 'WIN32_EXIT_CODE\s*:\s*0\b') { throw "a stop reported a failure:`n$state" }
 
-    # The second install names no port, as an upgrade does, so the port in the
-    # link it writes comes from the registry. The links are deleted first, which
-    # proves the second install wrote them.
-    - name: Check the shortcuts, and that they keep their port
-      run: |
-        $links = @(
-          (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Prusa Connect.url'),
-          (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Prusa Connect.url')
-        )
-        function Assert-Links {
-          foreach ($link in $links) {
-            if (-not (Test-Path -LiteralPath $link)) { throw "the shortcut $link is missing" }
-            $text = Get-Content -LiteralPath $link -Raw
-            if ($text -notmatch 'URL=http://localhost:8471/') { throw "$link opens another address:`n$text" }
-            if ($text -notmatch 'IconFile=(.+)') { throw "$link names no icon:`n$text" }
-            $icon = $Matches[1].Trim()
-            if (-not (Test-Path -LiteralPath $icon)) { throw "$link names an icon that is not there: $icon" }
-          }
-        }
-
-        Assert-Links
-        Remove-Item -LiteralPath $links
-        $again = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$env:MSI`" REINSTALL=ALL REINSTALLMODE=amus /qn /l*v `"build\reinstall.log`""
-        if ($again.ExitCode -ne 0) { throw "the second install exited with $($again.ExitCode); build\reinstall.log says why" }
-        Assert-Links
-
     - name: Uninstall, keeping the data
       run: |
         $remove = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/x `"$env:MSI`" /qn /l*v `"build\uninstall.log`""
         if ($remove.ExitCode -ne 0) { throw "the uninstall exited with $($remove.ExitCode); build\uninstall.log says why" }
         if (Get-Service PrusaConnect -ErrorAction SilentlyContinue) { throw 'the service is still installed' }
         if (Test-Path "$env:INSTALLED\prusa-connect.exe") { throw 'prusa-connect.exe is still installed' }
-        if (Get-NetFirewallRule -DisplayName 'Prusa Connect*' -ErrorAction SilentlyContinue) { throw 'a Prusa Connect firewall rule is still there' }
-        foreach ($folder in 'CommonDesktopDirectory', 'CommonPrograms') {
-          $link = Join-Path ([Environment]::GetFolderPath($folder)) 'Prusa Connect.url'
-          if (Test-Path -LiteralPath $link) { throw "the shortcut $link is still there" }
+        if (Test-Path "$env:INSTALLED\prusa-connect-window.exe") { throw 'prusa-connect-window.exe is still installed' }
+        foreach ($folder in 'CommonPrograms', 'CommonDesktopDirectory') {
+          $shortcut = Join-Path ([Environment]::GetFolderPath($folder)) 'Prusa Connect.lnk'
+          if (Test-Path $shortcut) { throw "the shortcut $shortcut is still there" }
         }
+        if (Get-NetFirewallRule -DisplayName 'Prusa Connect*' -ErrorAction SilentlyContinue) { throw 'a Prusa Connect firewall rule is still there' }
         if (-not (Test-Path "$env:DATA\logs\prusa-connect.log")) { throw 'the uninstall removed the data folder' }
 
     # The service log is under the data folder, which the upload cannot read

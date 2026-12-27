@@ -15,6 +15,10 @@ machine:
 .PARAMETER Binary
 The prusa-connect.exe to install.
 
+.PARAMETER Window
+The prusa-connect-window.exe to install, which the Start menu entry runs. The
+default is the one beside Binary, where build-exe.ps1 writes it.
+
 .PARAMETER Version
 The release, such as 0.1.0-beta.2 or v0.1.0. Windows reads three numbers, so
 the leading v and the pre-release suffix are removed.
@@ -31,6 +35,7 @@ pwsh deploy/windows/build-msi.ps1 -Binary build/prusa-connect.exe -Version 0.1.0
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $Binary,
+    [string] $Window,
     [Parameter(Mandatory)] [string] $Version,
     [ValidateSet('x64', 'arm64')] [string] $Arch = 'x64',
     [Parameter(Mandatory)] [string] $Output
@@ -41,6 +46,12 @@ Set-StrictMode -Version Latest
 
 if (-not (Test-Path -LiteralPath $Binary -PathType Leaf)) {
     throw "no binary at $Binary"
+}
+if (-not $Window) {
+    $Window = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Binary).Path) 'prusa-connect-window.exe'
+}
+if (-not (Test-Path -LiteralPath $Window -PathType Leaf)) {
+    throw "no binary at $Window"
 }
 
 # 0.1.0-beta.2+build.7 is 0.1.0 to Windows. Every pre-release of a release
@@ -67,6 +78,7 @@ $arguments = @(
     '-bindpath', $PSScriptRoot,
     '-d', "Version=$numeric",
     '-d', "Binary=$((Resolve-Path -LiteralPath $Binary).Path)",
+    '-d', "Window=$((Resolve-Path -LiteralPath $Window).Path)",
     '-o', $Output
 )
 
