@@ -46,12 +46,13 @@
       <Directory Id="DATAFOLDER" Name="PrusaConnect" />
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
 
     <!--
       A component without a Guid gets one WiX derives from its key path, so it
       stays the same from build to build. WiX derives one only from a file or a
       registry value, so DataFolder, which holds a folder alone, names its own;
-      StartMenuShortcut names its own too.
+      the two shortcuts name their own too.
     -->
     <Feature Id="Server" Title="Prusa Connect" Level="1">
       <ComponentRef Id="ServerExecutable" />
@@ -59,6 +60,7 @@
       <ComponentRef Id="InstallerMarker" />
       <ComponentRef Id="DataFolder" />
       <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
     </Feature>
 
     <Component Id="ServerExecutable" Directory="INSTALLFOLDER">
@@ -193,6 +195,26 @@
       <RegistryValue Root="HKLM"
                      Key="Software\Prusa Connect"
                      Name="StartMenuShortcut"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+    </Component>
+
+    <!--
+      The package installs for the whole machine, so the icon goes to the
+      desktop every user shares, C:\Users\Public\Desktop.
+    -->
+    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="{7E0D5B42-93C6-4F1A-8D27-5A6C1B9E3F84}">
+      <Shortcut Id="OpenPrusaConnectDesktop"
+                Directory="DesktopFolder"
+                Name="Prusa Connect"
+                Description="Open Prusa Connect in a window of its own"
+                Target="[INSTALLFOLDER]prusa-connect-window.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="PrusaConnect.exe" />
+      <RegistryValue Root="HKLM"
+                     Key="Software\Prusa Connect"
+                     Name="DesktopShortcut"
                      Type="integer"
                      Value="1"
                      KeyPath="yes" />

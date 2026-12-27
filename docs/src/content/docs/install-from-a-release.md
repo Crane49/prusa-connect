@@ -605,11 +605,11 @@ The installer does these things:
   > Get-NetConnectionProfile | Select InterfaceAlias, NetworkCategory
   > Set-NetConnectionProfile -InterfaceAlias "Ethernet 4" -NetworkCategory Private
   ```
-- It adds **Prusa Connect** to the Start menu. The entry opens the web app in
-  a window of its own, without tabs or an address bar. It finds the port you
-  chose in the setup wizard. The window belongs to Edge, or to Chrome if that
-  is your default browser. With neither installed, the page opens in your
-  default browser.
+- It adds **Prusa Connect** to the desktop and the Start menu. Both open the
+  web app in a window of its own, without tabs or an address bar. They find
+  the port you chose in the setup wizard. The window belongs to Edge, or to
+  Chrome if that is your default browser. With neither installed, the page
+  opens in your default browser.
 
 A service has no window, so it writes its log to
 `C:\ProgramData\PrusaConnect\logs\prusa-connect.log`. The setup code of the
