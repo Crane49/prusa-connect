@@ -57,6 +57,8 @@
     <Feature Id="Server" Title="Prusa Connect" Level="1">
       <ComponentRef Id="ServerExecutable" />
       <ComponentRef Id="WindowExecutable" />
+      <ComponentRef Id="WindowIcon" />
+      <ComponentRef Id="WindowAtSignIn" />
       <ComponentRef Id="InstallerMarker" />
       <ComponentRef Id="DataFolder" />
       <ComponentRef Id="StartMenuShortcut" />
@@ -176,12 +178,35 @@
     </Component>
 
     <!--
-      The Start menu entry runs a small program that finds the port the service
-      listens on and opens the web app in a window of its own. The server is a
-      console program that runs as a service, so it cannot open a window itself.
+      The Start menu entry runs a small program that puts an icon in the
+      notification area, finds the port the service listens on and opens the web
+      app in a window of its own (ADR-20261227-bkh). The server runs as a
+      service, so it can show neither an icon nor a window itself.
+
+      The program gives the window an identity of its own on the taskbar, and
+      the two shortcuts carry the same one, so a pinned shortcut and the window
+      are one button. The text is appIdentity in cmd/prusa-connect-window.
     -->
     <Component Id="WindowExecutable" Directory="INSTALLFOLDER">
       <File Id="WindowExe" Source="$(var.Window)" Name="prusa-connect-window.exe" KeyPath="yes" />
+    </Component>
+
+    <!-- The taskbar reads the icon of the window from this file. -->
+    <Component Id="WindowIcon" Directory="INSTALLFOLDER">
+      <File Id="WindowIcon" Source="prusa-connect.ico" Name="prusa-connect.ico" KeyPath="yes" />
+    </Component>
+
+    <!--
+      The icon comes up for each person who signs in, so it is there after a
+      restart. A person turns that off in the menu of the icon.
+    -->
+    <Component Id="WindowAtSignIn" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKLM"
+                     Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                     Name="PrusaConnect"
+                     Type="string"
+                     Value="&quot;[#WindowExe]&quot; -sign-in"
+                     KeyPath="yes" />
     </Component>
 
     <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder" Guid="{CF5BE1D6-9B60-441E-9A04-80C880430AA7}">
@@ -191,7 +216,9 @@
                 Description="Open Prusa Connect in a window of its own"
                 Target="[INSTALLFOLDER]prusa-connect-window.exe"
                 WorkingDirectory="INSTALLFOLDER"
-                Icon="PrusaConnect.exe" />
+                Icon="PrusaConnect.exe">
+        <ShortcutProperty Key="System.AppUserModel.ID" Value="PrusaConnect.Window" />
+      </Shortcut>
       <RegistryValue Root="HKLM"
                      Key="Software\Prusa Connect"
                      Name="StartMenuShortcut"
@@ -211,7 +238,9 @@
                 Description="Open Prusa Connect in a window of its own"
                 Target="[INSTALLFOLDER]prusa-connect-window.exe"
                 WorkingDirectory="INSTALLFOLDER"
-                Icon="PrusaConnect.exe" />
+                Icon="PrusaConnect.exe">
+        <ShortcutProperty Key="System.AppUserModel.ID" Value="PrusaConnect.Window" />
+      </Shortcut>
       <RegistryValue Root="HKLM"
                      Key="Software\Prusa Connect"
                      Name="DesktopShortcut"
@@ -219,5 +248,34 @@
                      Value="1"
                      KeyPath="yes" />
     </Component>
+
+    <!--
+      Windows cannot replace or remove a program that runs, so an upgrade and
+      an uninstall close the icon first. WiX does that before it copies files,
+      which is after an uninstall has removed them, so the step moves to before
+      Windows looks for files in use.
+    -->
+    <util:CloseApplication Id="CloseWindow"
+                           Target="prusa-connect-window.exe"
+                           CloseMessage="yes"
+                           RebootPrompt="no" />
+
+    <!--
+      The icon comes up at once for the person who runs the installer. A silent
+      install may run where nobody is signed in, so it waits for the next
+      sign-in there.
+    -->
+    <CustomAction Id="StartWindow"
+                  FileRef="WindowExe"
+                  ExeCommand="-sign-in"
+                  Return="asyncNoWait"
+                  Impersonate="yes" />
+
+    <InstallExecuteSequence>
+      <Custom Action="override Wix4CloseApplications_$(sys.BUILDARCHSHORT)" Before="InstallValidate" />
+      <Custom Action="StartWindow"
+              After="InstallFinalize"
+              Condition="UILevel &gt; 2 AND NOT (REMOVE ~= &quot;ALL&quot;)" />
+    </InstallExecuteSequence>
   </Package>
 </Wix>

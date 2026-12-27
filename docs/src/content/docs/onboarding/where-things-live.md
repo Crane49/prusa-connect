@@ -308,7 +308,7 @@ over the wire and the host mounts it under the module's namespace.
 | command | job |
 |---|---|
 | `cmd/prusa-connect` | the binary. It hands every argument to `compose`, and `core` is accepted rather than required |
-| `cmd/prusa-connect-window` | the program behind the Start menu entry on Windows. It finds the port of the service and opens the web app in a window |
+| `cmd/prusa-connect-window` | the tray icon on Windows. It finds the port of the service, opens the web app in a window, and starts or stops the server |
 | `cmd/demo` | the server and a simulated fleet in one process, which `make demo` runs |
 | `cmd/compose-build` | builds a binary from a build file, pulling in the adapters it names |
 | `cmd/detect-build-tags` | reads `resources:` and the top-level blocks, and emits the build tags |
