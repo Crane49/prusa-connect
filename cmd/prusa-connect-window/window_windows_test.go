@@ -97,6 +97,11 @@ func TestAWindowOfAnotherProgramGetsTheIdentity(t *testing.T) {
 
 func TestTheAppOpensOnceInAWindowWithItsOwnIdentity(t *testing.T) {
 	if appBrowser() == "" {
+		// The runner has both browsers, and a skip there would hide a lost check.
+		if os.Getenv("CI") != "" {
+			t.Fatal("neither Edge nor Chrome was found on the CI runner")
+		}
+
 		t.Skip("neither Edge nor Chrome is installed")
 	}
 
