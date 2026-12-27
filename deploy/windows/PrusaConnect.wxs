@@ -41,18 +41,55 @@
       <Directory Id="DATAFOLDER" Name="PrusaConnect" />
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <!--
+      The port the two links open. The server's own port is picked in the setup
+      wizard, after the install, and Windows Installer cannot read it. So a
+      person who picked another port names it once:
+
+        msiexec /i PrusaConnect-x64.msi LINKPORT=8471
+
+      The registry keeps it for the next upgrade. The saved value has a
+      property of its own, because a registry search that wrote LINKPORT would
+      replace the value from the command line. LINKPORT changes the links only,
+      never the port the server listens on.
+    -->
+    <Property Id="LINKPORT" Secure="yes" />
+    <Property Id="SAVEDLINKPORT" Secure="yes">
+      <RegistrySearch Id="FindSavedLinkPort"
+                      Root="HKLM"
+                      Key="Software\Prusa Connect"
+                      Name="LinkPort"
+                      Type="raw" />
+    </Property>
+    <SetProperty Action="UseSavedLinkPort"
+                 Id="LINKPORT"
+                 Value="[SAVEDLINKPORT]"
+                 After="AppSearch"
+                 Sequence="both"
+                 Condition="NOT LINKPORT AND SAVEDLINKPORT" />
+    <SetProperty Action="UseDefaultLinkPort"
+                 Id="LINKPORT"
+                 Value="8080"
+                 After="UseSavedLinkPort"
+                 Sequence="both"
+                 Condition="NOT LINKPORT" />
 
     <!--
       A component without a Guid gets one WiX derives from its key path, so it
       stays the same from build to build. WiX derives one only from a file or a
       registry value, so DataFolder, which holds a folder alone, names its own;
-      StartMenuShortcut names its own too.
+      the two shortcuts name their own too.
     -->
     <Feature Id="Server" Title="Prusa Connect" Level="1">
       <ComponentRef Id="ServerExecutable" />
       <ComponentRef Id="InstallerMarker" />
       <ComponentRef Id="DataFolder" />
+      <ComponentRef Id="ShortcutIcon" />
+      <ComponentRef Id="LinkPort" />
       <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
     </Feature>
 
     <Component Id="ServerExecutable" Directory="INSTALLFOLDER">
@@ -69,7 +106,7 @@
       <ServiceInstall Id="Service"
                       Name="PrusaConnect"
                       DisplayName="Prusa Connect"
-                      Description="The local server for your Prusa printers. Open http://localhost:8080 to use it."
+                      Description="The local server for your Prusa printers. Open http://localhost:[LINKPORT] to use it."
                       Type="ownProcess"
                       Start="auto"
                       ErrorControl="normal"
@@ -167,15 +204,54 @@
       </CreateFolder>
     </Component>
 
+    <!--
+      The icon of the two links: frontend/public/icons/icon.svg with rounded
+      corners, in the sizes Windows draws.
+    -->
+    <Component Id="ShortcutIcon" Directory="INSTALLFOLDER">
+      <File Id="ShortcutIcon" Source="prusa-connect.ico" Name="prusa-connect.ico" KeyPath="yes" />
+    </Component>
+
+    <Component Id="LinkPort" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKLM"
+                     Key="Software\Prusa Connect"
+                     Name="LinkPort"
+                     Type="string"
+                     Value="[LINKPORT]"
+                     KeyPath="yes" />
+    </Component>
+
+    <!--
+      The package installs for the whole machine, so both links go to the
+      folders every user shares: the desktop one is in C:\Users\Public\Desktop.
+    -->
     <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder" Guid="{A1295CBD-7831-43CA-B2C9-FC72E8E14E8A}">
       <util:InternetShortcut Id="OpenPrusaConnect"
                              Directory="ProgramMenuFolder"
                              Name="Prusa Connect"
-                             Target="http://localhost:8080/"
+                             Target="http://localhost:[LINKPORT]/"
+                             IconFile="[INSTALLFOLDER]prusa-connect.ico"
+                             IconIndex="0"
                              Type="url" />
       <RegistryValue Root="HKLM"
                      Key="Software\Prusa Connect"
                      Name="StartMenuShortcut"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+    </Component>
+
+    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="{7E0D5B42-93C6-4F1A-8D27-5A6C1B9E3F84}">
+      <util:InternetShortcut Id="OpenPrusaConnectDesktop"
+                             Directory="DesktopFolder"
+                             Name="Prusa Connect"
+                             Target="http://localhost:[LINKPORT]/"
+                             IconFile="[INSTALLFOLDER]prusa-connect.ico"
+                             IconIndex="0"
+                             Type="url" />
+      <RegistryValue Root="HKLM"
+                     Key="Software\Prusa Connect"
+                     Name="DesktopShortcut"
                      Type="integer"
                      Value="1"
                      KeyPath="yes" />

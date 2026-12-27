@@ -604,8 +604,15 @@ The installer does these things:
   > Get-NetConnectionProfile | Select InterfaceAlias, NetworkCategory
   > Set-NetConnectionProfile -InterfaceAlias "Ethernet 4" -NetworkCategory Private
   ```
-- It adds **Prusa Connect** to the Start menu. It opens
-  `http://localhost:8080`.
+- It adds **Prusa Connect** to the desktop and to the Start menu. Both open
+  `http://localhost:8080`. If you picked another port in the setup wizard, give
+  that port to the installer once. Later installs remember it:
+
+  ```text
+  > msiexec /i PrusaConnect-x64.msi LINKPORT=8471
+  ```
+
+  `LINKPORT` changes the two links only, never the port the server listens on.
 
 A service has no window, so it writes its log to
 `C:\ProgramData\PrusaConnect\logs\prusa-connect.log`. The setup code of the
