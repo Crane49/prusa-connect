@@ -1,5 +1,6 @@
 # Builds prusa-connect.exe for Windows with the drivers deploy/windows/build.yaml
-# names, stamped the way release.yml stamps the official binary.
+# names, stamped the way release.yml stamps the official binary. Beside it goes
+# prusa-connect-window.exe, the program the Start menu entry runs.
 #
 #   ./deploy/windows/build-exe.ps1 -Version 0.1.0 -Output build/prusa-connect.exe
 #
@@ -58,6 +59,20 @@ try {
     $env:GOARCH = $target.GOARCH
 }
 
+# windowsgui keeps Windows from opening a console behind the window.
+$window = Join-Path (Split-Path -Parent $output) 'prusa-connect-window.exe'
+Push-Location $root
+try {
+    $arguments = @('build')
+    if ($TrimPath) { $arguments += '-trimpath' }
+    $arguments += @('-ldflags', '-H windowsgui -s -w', '-o', $window, './cmd/prusa-connect-window')
+
+    go @arguments
+    if ($LASTEXITCODE -ne 0) { throw "building $window exited with $LASTEXITCODE" }
+} finally {
+    Pop-Location
+}
+
 # The driver is in the binary only if Go recorded its module in it.
 $modules = go version -m $output | Out-String
 if ($LASTEXITCODE -ne 0) { throw "go version -m exited with $LASTEXITCODE" }
@@ -65,4 +80,4 @@ foreach ($module in 'github.com/crane49/prusa-driver-formlabs') {
     if ($modules -notmatch [regex]::Escape($module)) { throw "$output does not carry $module" }
 }
 
-Write-Host "Wrote $output for version $Version"
+Write-Host "Wrote $output and $window for version $Version"

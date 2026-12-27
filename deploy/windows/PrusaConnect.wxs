@@ -2,11 +2,12 @@
 <!--
   The Windows installer: one MSI that installs the server as the PrusaConnect
   service (ADR-20261125-jqp). deploy/windows/build-msi.ps1 builds it with WiX 5,
-  for x64 or arm64, and passes the two values below.
+  for x64 or arm64, and passes the values below.
 
     Version  the release as Windows reads it: three numbers, such as 0.1.0.
              Windows reads no pre-release suffix, so the script removes it.
     Binary   the path of prusa-connect.exe to install.
+    Window   the path of prusa-connect-window.exe to install.
 
   The data folder, C:\ProgramData\PrusaConnect, outlives an uninstall: it holds
   the database, the accounts and the uploads, and Windows removes only a folder
@@ -34,6 +35,10 @@
                   DowngradeErrorMessage="A newer version of Prusa Connect is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
+    <!-- Windows wants the Id to end like the program the shortcut starts. -->
+    <Icon Id="PrusaConnect.exe" SourceFile="prusa-connect.ico" />
+    <Property Id="ARPPRODUCTICON" Value="PrusaConnect.exe" />
+
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Prusa Connect" />
     </StandardDirectory>
@@ -50,6 +55,7 @@
     -->
     <Feature Id="Server" Title="Prusa Connect" Level="1">
       <ComponentRef Id="ServerExecutable" />
+      <ComponentRef Id="WindowExecutable" />
       <ComponentRef Id="InstallerMarker" />
       <ComponentRef Id="DataFolder" />
       <ComponentRef Id="StartMenuShortcut" />
@@ -69,7 +75,7 @@
       <ServiceInstall Id="Service"
                       Name="PrusaConnect"
                       DisplayName="Prusa Connect"
-                      Description="The local server for your Prusa printers. Open http://localhost:8080 to use it."
+                      Description="The local server for your Prusa printers. Open Prusa Connect in the Start menu to use it."
                       Type="ownProcess"
                       Start="auto"
                       ErrorControl="normal"
@@ -167,12 +173,23 @@
       </CreateFolder>
     </Component>
 
-    <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder" Guid="{A1295CBD-7831-43CA-B2C9-FC72E8E14E8A}">
-      <util:InternetShortcut Id="OpenPrusaConnect"
-                             Directory="ProgramMenuFolder"
-                             Name="Prusa Connect"
-                             Target="http://localhost:8080/"
-                             Type="url" />
+    <!--
+      The Start menu entry runs a small program that finds the port the service
+      listens on and opens the web app in a window of its own. The server is a
+      console program that runs as a service, so it cannot open a window itself.
+    -->
+    <Component Id="WindowExecutable" Directory="INSTALLFOLDER">
+      <File Id="WindowExe" Source="$(var.Window)" Name="prusa-connect-window.exe" KeyPath="yes" />
+    </Component>
+
+    <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder" Guid="{CF5BE1D6-9B60-441E-9A04-80C880430AA7}">
+      <Shortcut Id="OpenPrusaConnect"
+                Directory="ProgramMenuFolder"
+                Name="Prusa Connect"
+                Description="Open Prusa Connect in a window of its own"
+                Target="[INSTALLFOLDER]prusa-connect-window.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="PrusaConnect.exe" />
       <RegistryValue Root="HKLM"
                      Key="Software\Prusa Connect"
                      Name="StartMenuShortcut"

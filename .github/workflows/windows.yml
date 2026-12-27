@@ -95,7 +95,7 @@ jobs:
 
     - name: Run the tests that build only on Windows
       run: |
-        go test -count=1 ./internal/kernel/winservice/... ./compose/...
+        go test -count=1 ./internal/kernel/winservice/... ./compose/... ./cmd/prusa-connect-window/...
         if ($LASTEXITCODE -ne 0) { throw "go test exited with $LASTEXITCODE" }
 
     # The drivers deploy/windows/build.yaml composes are modules of their own,
@@ -195,6 +195,16 @@ jobs:
           if ($service -ne 'PrusaConnect') { throw "the firewall rule for extensions on $network networks names the service '$service'" }
         }
 
+    # The program has no console, so its output is read through a pipe.
+    - name: Check the Start menu entry finds the server
+      run: |
+        $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Prusa Connect.lnk"
+        if (-not (Test-Path $shortcut)) { throw 'the Start menu entry is missing' }
+        $target = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
+        if ($target -ne "$env:INSTALLED\prusa-connect-window.exe") { throw "the Start menu entry runs '$target'" }
+        $address = (& $target -print 2>&1 | Out-String).Trim()
+        if ($address -ne 'http://localhost:8080/') { throw "the Start menu entry would open '$address'" }
+
     - name: Check Windows starts the service again after a crash
       run: |
         $before = (Get-CimInstance Win32_Service -Filter "Name='PrusaConnect'").ProcessId
@@ -228,6 +238,7 @@ jobs:
         if ($remove.ExitCode -ne 0) { throw "the uninstall exited with $($remove.ExitCode); build\uninstall.log says why" }
         if (Get-Service PrusaConnect -ErrorAction SilentlyContinue) { throw 'the service is still installed' }
         if (Test-Path "$env:INSTALLED\prusa-connect.exe") { throw 'prusa-connect.exe is still installed' }
+        if (Test-Path "$env:INSTALLED\prusa-connect-window.exe") { throw 'prusa-connect-window.exe is still installed' }
         if (Get-NetFirewallRule -DisplayName 'Prusa Connect*' -ErrorAction SilentlyContinue) { throw 'a Prusa Connect firewall rule is still there' }
         if (-not (Test-Path "$env:DATA\logs\prusa-connect.log")) { throw 'the uninstall removed the data folder' }
 
