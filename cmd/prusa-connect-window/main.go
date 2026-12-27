@@ -1,12 +1,18 @@
-// Command prusa-connect-window opens the web app of the Prusa Connect service
-// on this computer in a window of its own, without tabs or an address bar.
-// The Windows installer puts it behind the Start menu entry.
+// Command prusa-connect-window puts an icon for the Prusa Connect service in
+// the notification area of the Windows taskbar, the system tray, and opens the
+// web app in a window of its own, without tabs or an address bar. The Windows
+// installer puts it behind the Start menu entry and the desktop icon
+// (ADR-20261227-bkh).
 //
-// The port of the server is chosen in the setup wizard, and only an
+// The server runs as a service, and a service can show neither an icon nor a
+// window. The port of the server is chosen in the setup wizard, and only an
 // administrator may read the configuration. So the command asks Windows which
 // ports the service listens on, and opens the one that answers as the server.
 //
-// With -print it writes the address to standard output and opens nothing.
+// With -background it shows the icon and opens no window. The installer runs it
+// with -sign-in for each person who signs in, which does the same unless the
+// person turned that off. With -print it writes the address to standard output
+// and shows nothing.
 package main
 
 import (
@@ -29,7 +35,7 @@ const (
 	exitOK      = 0
 	exitFailure = 1
 
-	// startWait is how long to wait for the server before asking the person.
+	// startWait is how long -print waits for the server.
 	startWait  = 20 * time.Second
 	retryPause = time.Second
 	probeLimit = 3 * time.Second
@@ -38,10 +44,6 @@ const (
 	healthLimit = 64 << 10
 )
 
-const notAnswering = "Prusa Connect is not answering yet.\n\n" +
-	"It starts a few minutes after Windows does. Choose Retry to wait again.\n\n" +
-	"If this message comes back, open Services in Windows and start Prusa Connect."
-
 var errNoServer = errors.New("no port of the service answers as Prusa Connect")
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -49,34 +51,49 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("prusa-connect-window", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	printOnly := flags.Bool("print", false, "print the address of the server and open nothing")
+	printOnly := flags.Bool("print", false, "print the address of the server and show nothing")
+	background := flags.Bool("background", false, "show the icon and open no window")
+	service := flags.String("service", "", "start, stop or restart the service; needs an administrator")
+	signIn := flags.Bool("sign-in", false, "like -background, unless the person turned Start with Windows off")
 
 	if err := flags.Parse(args); err != nil {
 		return exitFailure
 	}
 
-	ctx := context.Background()
+	var err error
 
-	for {
-		address, err := waitForServer(ctx, startWait, serviceListeners)
-		if err == nil {
-			if *printOnly {
-				_, err = fmt.Fprintln(stdout, address)
-			} else {
-				err = openWindow(ctx, address)
-			}
-		} else if !*printOnly && askRetry(notAnswering) {
-			continue
-		}
-
-		if err != nil {
-			_, _ = fmt.Fprintln(stderr, err) // nothing is left to report a failed write to.
-
-			return exitFailure
-		}
-
-		return exitOK
+	switch {
+	case *printOnly:
+		err = printAddress(stdout)
+	case *service != "":
+		err = runServiceAction(*service)
+	case *signIn && !startsWithWindows():
+	case *signIn:
+		err = showTray(false)
+	default:
+		err = showTray(!*background)
 	}
+
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err) // nothing is left to report a failed write to.
+
+		return exitFailure
+	}
+
+	return exitOK
+}
+
+func printAddress(stdout io.Writer) error {
+	address, err := waitForServer(context.Background(), startWait, serviceListeners)
+	if err != nil {
+		return err
+	}
+
+	if _, err = fmt.Fprintln(stdout, address); err != nil {
+		return fmt.Errorf("print the address: %w", err)
+	}
+
+	return nil
 }
 
 // waitForServer looks for the server until it answers or the time is over. The

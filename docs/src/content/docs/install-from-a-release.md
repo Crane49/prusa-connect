@@ -610,6 +610,22 @@ The installer does these things:
   the port you chose in the setup wizard. The window belongs to Edge, or to
   Chrome if that is your default browser. With neither installed, the page
   opens in your default browser.
+- It puts an icon in the notification area of the taskbar, also called the
+  system tray. The icon comes up each time you sign in, so it is there after a
+  restart.
+
+The icon is orange while the server answers and grey while it does not. Click it
+to open the window. Closing the window leaves the icon and the server running.
+The window has a taskbar button of its own, apart from other web apps on this
+computer.
+
+Right-click the icon to open Prusa Connect in the browser, and to start, stop or
+restart the server. Windows asks for an administrator first. The menu also has
+**Start with Windows**: clear it, and the icon stays away at your next sign-in.
+The server starts with Windows either way.
+
+Windows 11 may put a new icon behind the arrow beside the clock. Drag it onto the
+taskbar to keep it in view.
 
 A service has no window, so it writes its log to
 `C:\ProgramData\PrusaConnect\logs\prusa-connect.log`. The setup code of the

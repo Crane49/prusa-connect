@@ -234,12 +234,27 @@ jobs:
         $state = sc.exe query PrusaConnect | Out-String
         if ($state -notmatch 'WIN32_EXIT_CODE\s*:\s*0\b') { throw "a stop reported a failure:`n$state" }
 
+    # The runner's session has a desktop, so the icon can run in it. The
+    # uninstall below must close it, or Windows keeps the file.
+    - name: Check the icon comes up at sign-in, once
+      run: |
+        $program = "$env:INSTALLED\prusa-connect-window.exe"
+        $run = (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run').PrusaConnect
+        if ($run -ne "`"$program`" -sign-in") { throw "the sign-in entry is '$run'" }
+        foreach ($start in 'first', 'second') {
+          Start-Process $program -ArgumentList '-sign-in'
+          Start-Sleep -Seconds 5
+          $count = @(Get-Process prusa-connect-window -ErrorAction SilentlyContinue).Count
+          if ($count -ne 1) { throw "after the $start start $count icon programs run, not 1" }
+        }
+
     - name: Uninstall, keeping the data
       run: |
         $remove = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/x `"$env:MSI`" /qn /l*v `"build\uninstall.log`""
         if ($remove.ExitCode -ne 0) { throw "the uninstall exited with $($remove.ExitCode); build\uninstall.log says why" }
         if (Get-Service PrusaConnect -ErrorAction SilentlyContinue) { throw 'the service is still installed' }
         if (Test-Path "$env:INSTALLED\prusa-connect.exe") { throw 'prusa-connect.exe is still installed' }
+        if (Get-Process prusa-connect-window -ErrorAction SilentlyContinue) { throw 'the uninstall left the icon program running' }
         if (Test-Path "$env:INSTALLED\prusa-connect-window.exe") { throw 'prusa-connect-window.exe is still installed' }
         foreach ($folder in 'CommonPrograms', 'CommonDesktopDirectory') {
           $shortcut = Join-Path ([Environment]::GetFolderPath($folder)) 'Prusa Connect.lnk'
