@@ -45,9 +45,9 @@ func serviceListeners() ([]netip.AddrPort, error) {
 	var found []netip.AddrPort
 
 	for _, family := range []uint32{windows.AF_INET, windows.AF_INET6} {
-		table, err := listenerTable(family)
-		if err != nil {
-			return nil, err
+		table, tableErr := listenerTable(family)
+		if tableErr != nil {
+			return nil, tableErr
 		}
 
 		found = append(found, parseListeners(table, family == windows.AF_INET6, pid)...)
@@ -108,14 +108,16 @@ func listenerTable(family uint32) ([]byte, error) {
 		code, _, _ := getExtendedTCPTable.Call(uintptr(start), uintptr(unsafe.Pointer(&size)), 0,
 			uintptr(family), tableOwnerPIDListener, 0)
 
-		switch err := windows.Errno(code); err {
-		case windows.ERROR_SUCCESS:
+		result := windows.Errno(code)
+		if result == windows.ERROR_SUCCESS {
 			return table, nil
-		case windows.ERROR_INSUFFICIENT_BUFFER:
-			table = make([]byte, size)
-		default:
-			return nil, fmt.Errorf("list the listening ports: %w", err)
 		}
+
+		if result != windows.ERROR_INSUFFICIENT_BUFFER {
+			return nil, fmt.Errorf("list the listening ports: %w", result)
+		}
+
+		table = make([]byte, size)
 	}
 }
 
@@ -129,7 +131,8 @@ func openWindow(ctx context.Context, address string) error {
 		}
 
 		// The browser outlives this command, so no cancellation reaches it.
-		command := exec.CommandContext(context.WithoutCancel(ctx), path, "--app="+address) //nolint:gosec // the path is where Windows says the browser is.
+		detached := context.WithoutCancel(ctx)
+		command := exec.CommandContext(detached, path, "--app="+address)
 		if err := command.Start(); err == nil {
 			return nil
 		}
